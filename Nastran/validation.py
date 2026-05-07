@@ -1,0 +1,95 @@
+from __future__ import annotations
+
+import csv
+from pathlib import Path
+
+from config import ProjectConfig
+from mesh.mesh_data import PreparedSurfaceMesh, PressureMappingResult, ValidationReport
+from mesh.mesh_quality import evaluate_mesh_quality
+
+
+def build_validation_report(
+    mesh: PreparedSurfaceMesh,
+    pressure_mapping: PressureMappingResult,
+    config: ProjectConfig,
+) -> ValidationReport:
+    rows, summary = evaluate_mesh_quality(
+        mesh,
+        reference_point=config.reference_point,
+        min_area=config.min_area,
+        expected_normal_direction=config.expected_normal_direction,
+    )
+
+    force_delta = tuple(
+        pressure_mapping.mapped_result.force[index] - pressure_mapping.direct_result.force[index]
+        for index in range(3)
+    )
+    moment_delta = tuple(
+        pressure_mapping.mapped_result.moment[index] - pressure_mapping.direct_result.moment[index]
+        for index in range(3)
+    )
+    summary.update(
+        {
+            "force_delta": force_delta,
+            "moment_delta": moment_delta,
+            "unit_system": config.unit_system,
+        }
+    )
+    return ValidationReport(
+        mesh_rows=rows,
+        summary=summary,
+        direct_result=pressure_mapping.direct_result,
+        mapped_result=pressure_mapping.mapped_result,
+    )
+
+
+def write_validation_csvs(
+    report: ValidationReport,
+    pressure_mapping: PressureMappingResult,
+    diagnostics_dir: str | Path,
+) -> dict[str, Path]:
+    target_dir = Path(diagnostics_dir)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    files: dict[str, Path] = {}
+
+    element_csv = target_dir / "element_quality.csv"
+    with element_csv.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(["element_ref", "zone_name", "element_type", "area", "aspect_ratio", "normal_dot"])
+        for row in report.mesh_rows:
+            writer.writerow([row.element_ref, row.zone_name, row.element_type, row.area, row.aspect_ratio, row.normal_dot])
+    files["element_quality_csv"] = element_csv
+
+    nodal_csv = target_dir / "nodal_pressure.csv"
+    with nodal_csv.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(["node_ref", "structural_nid", "aerodynamic_nid", "zone_name", "pressure", "tributary_area", "ax", "ay", "az"])
+        for record in pressure_mapping.nodal_pressures:
+            writer.writerow(
+                [
+                    record.node_ref,
+                    record.structural_nid,
+                    record.aerodynamic_nid,
+                    record.zone_name,
+                    record.pressure,
+                    record.tributary_area,
+                    record.area_vector[0],
+                    record.area_vector[1],
+                    record.area_vector[2],
+                ]
+            )
+    files["nodal_pressure_csv"] = nodal_csv
+
+    summary_csv = target_dir / "load_summary.csv"
+    with summary_csv.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(["quantity", "x", "y", "z"])
+        writer.writerow(["direct_force", *report.direct_result.force])
+        writer.writerow(["mapped_force", *report.mapped_result.force])
+        writer.writerow(["force_delta", *report.summary["force_delta"]])
+        writer.writerow(["direct_moment", *report.direct_result.moment])
+        writer.writerow(["mapped_moment", *report.mapped_result.moment])
+        writer.writerow(["moment_delta", *report.summary["moment_delta"]])
+    files["load_summary_csv"] = summary_csv
+
+    return files

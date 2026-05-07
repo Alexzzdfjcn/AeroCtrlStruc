@@ -1,0 +1,13 @@
+$ Component-wise SPLINE6 coupling definitions
+$ CAERO is blank because the aerodynamic mesh is defined by AEGRID/AETRIA3/AEQUAD4.
+$ Component zone from zone zone
+$REJECT_CARDS
+$ AELIST fields: SID, ID1, ID2, ID3, ... or THRU ranges
+AELIST   3000001    1000    THRU    1002
+AELIST   3500001    2000
+$ SET1 fields: SID, ID1, ID2, ID3, ... or THRU ranges
+SET1     4000001       1    THRU       3
+$ SPLINE6 fields (line 1): EID, CAERO, AELIST, SETG, DZ, METHOD, USAGE
+$ SPLINE6 fields (line 2): VSTYPE, VSLIST, I2VNUM, D2VNUM, METHVS, DZR, METHCON, NGRID, ELTOL, NCYCLE, AUGWEI
+SPLINE6  5000001         3000001         4000001      0.    FPS6    BOTH
+            AERO 3500001                     VS6

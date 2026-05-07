@@ -1,0 +1,561 @@
+1
+ MACHINE                          MODEL                 OPERATING SYSTEM       MSC Nastran       BUILD DATE         RUN DATE
+ AMD                              AMD Ryzen 7 5700X3D   Windows 10 Pro 6.2 920     i8 V2024.1    MAY 13, 2024       MAY  6, 2026
+
+ 
+                               ===    M S C   N a s t r a n           E X E C U T I O N   S U M M A R Y    ===
+
+ Day_Time  Elapsed     I/O_Mb      Del_Mb     CPU_Sec    Del_CPU    Subroutine
+ 
+ 17:03:42     0:00        0.0         0.0        -0.0       -0.0    SEMTRN   BGN
+ 17:03:43     0:01        0.0         0.0        -0.0        0.0    SEMTRN   END
+ 17:03:43     0:01        0.0         0.0        -0.0        0.0    DBINIT   BGN
+      ** CURRENT PROJECT ID = ' "BLANK" '  ** CURRENT VERSION ID =          1
+
+     S U M M A R Y   O F   F I L E   A S S I G N M E N T   F O R   T H E   P R I M A R Y   D A T A B A S E     ( DBSNO   1, V2024.1 )
+
+    ASSIGNED PHYSICAL FILE NAME (/ORIGINAL)      LOGICAL NAME     DBSET        STATUS    BUFFSIZE     CLUSTER SIZE      TIME STAMP
+    ---------------------------------------      ------------     -----        ------    --------     ------------     ------------
+    d:/scratch/main_sol144.T39964_33.MASTER      MASTER           MASTER       NEW          65537           1          260506170343
+    d:/scratch/main_sol144.T39964_33.DBALL       DBALL            DBALL        NEW          65537           1          260506170344
+    d:/scratch/main_sol144.T39964_33.OBJSCR      OBJSCR           OBJSCR       NEW           8193           1          260506170345
+               **** MEM FILE ****                * N/A *          SCRATCH 
+    d:/scratch/main_sol144.T39964_33.SCRATCH     SCRATCH          SCRATCH      NEW          65537           1          260506170346
+    d:/scratch/main_sol144.T39964_33.SCR300      SCR300           SCRATCH      NEW          65537           1          260506170347
+ 17:03:43     0:01        9.0         9.0         0.0        0.0    DBINIT   END
+ 17:03:43     0:01        9.0         0.0         0.0        0.0    XCSA     BGN
+
+     S U M M A R Y   O F   F I L E   A S S I G N M E N T   F O R   T H E   D E L I V E R Y   D A T A B A S E   ( DBSNO   2, V2024.1 )
+
+    ASSIGNED PHYSICAL FILE NAME (/ORIGINAL)      LOGICAL NAME     DBSET        STATUS    BUFFSIZE     CLUSTER SIZE      TIME STAMP
+    ---------------------------------------      ------------     -----        ------    --------     ------------     ------------
+    d:/program files/.../win64i8/sss.MASTERA     MASTERA          MASTER       OLD           8193           1          240513214253
+   /./sss.MASTERA                           
+    d:/program files/.../win64i8/sss.MSCOBJ      MSCOBJ           MSCOBJ       OLD           8193           1          240513214258
+   /./sss.MSCOBJ                            
+    d:/program files/.../win64i8/sss.MSCSOU      MSCSOU           MSCSOU       OLD           8193           1          240513214259
+   /./sss.MSCSOU                            
+ 17:03:43     0:01       61.0        52.0         0.1        0.0    XCSA     END
+ 17:03:43     0:01       61.0         0.0         0.1        0.0    CGPI     BGN
+ 17:03:43     0:01       61.0         0.0         0.1        0.0    CGPI     END
+ 17:03:43     0:01       61.0         0.0         0.1        0.0    LINKER   BGN
+ 17:03:43     0:01      307.0       246.0         0.1        0.0    LINKER   END
+ 
+     S U M M A R Y   O F   F I L E   A S S I G N M E N T   F O R   T H E   I F P   D A T A B A S E S
+ 
+    ASSIGNED PHYSICAL FILE NAME                                   LOGICAL   DBSNO  STATUS   ACCESS   RECL     FORM    MODE        
+    ------------------------------------------------------------  --------  -----  -------  ------  -------  ------  -----       
+    d:/scratch/main_sol144.T39964_33.IFPDAT                       IFPDAT        1   NEW      DIRECT    4096   UNFMTD   R/W            
+    d:/program files/.../2024.1/msc20241/win64i8/sss.IFPSDL       IFPSDL      N/A   OLD      DIRECT    1024   UNFMTD   R/O            
+    d:/program files/.../2024.1/msc20241/win64i8/sss.IFPDML       IFPDML      N/A   OLD      SEQ        N/A   FMTD     R/O            
+
+                    S U M M A R Y   O F   P H Y S I C A L   F I L E   I N F O R M A T I O N
+
+    ASSIGNED PHYSICAL FILE NAME                                   RECL (BYTES)  MODE  FLAGS  WSIZE  (WNUM)
+    ------------------------------------------------------------  ------------  ----  -----  -------------
+    d:/scratch/main_sol144.T39964_33.SCRATCH                            524288   R/W  M           2MB ( 4)
+    d:/scratch/main_sol144.T39964_33.OBJSCR                              65536   R/W  M         256KB ( 4)
+    d:/scratch/main_sol144.T39964_33.MASTER                             524288   R/W  M           2MB ( 4)
+    d:/scratch/main_sol144.T39964_33.DBALL                              524288   R/W  M           2MB ( 4)
+    d:/scratch/main_sol144.T39964_33.SCR300                             524288   R/W  M           2MB ( 4)
+    d:/program files/.../2024.1/msc20241/win64i8/sss.MASTERA             65536   R/O           N/A        
+    d:/program files/.../2024.1/msc20241/win64i8/sss.MSCOBJ              65536   R/O           N/A        
+
+    FLAG VALUES ARE --
+      A   ASYNCHRONOUS I/O USED TO PROCESS FILE
+      B   BUFFERED I/O USED TO PROCESS FILE
+      M   FILE MAPPING USED TO PROCESS FILE
+      R   FILE BEING ACCESSED IN 'RAW' MODE
+ 
+    ASSIGNED PHYSICAL FILE NAME                                   LOGICAL   UNIT  STATUS   ACCESS   RECL  FORM    FLAGS
+    ------------------------------------------------------------  --------  ----  -------  ------  -----  ------  -----
+    ./main_sol144.f04                                             LOGFL        4  NEW      SEQ      N/A   FMTD         
+    ./main_sol144.f06                                             PRINT        6  NEW      SEQ      N/A   FMTD         
+    d:/program files/msc.software/.../msc20241/nast/news.txt      INCLD1       9  OLD      SEQ      N/A   FMTD      R N
+    ./main_sol144.plt                                             PLOT        14  NEW      SEQ      N/A   UNFMTD   Z   
+    ./main_sol144.op2                                             OP2         12  NEW      SEQ      N/A   LTLEND   Z   
+    ./main_sol144                                                 OPCASE      22  UNKNOWN  SEQ      N/A   FMTD        N
+    ./main_sol144                                                 OUTPUT2F    19           SEQ      N/A   LTLEND      P
+    ./main_sol144.des                                             TOPDES      21  UNKNOWN  SEQ      N/A   FMTD        N
+    ./main_sol144.mnf                                             MNF             NEW      SEQ      N/A   UNFMTD       
+    ./main_sol144.pch                                             PUNCH        7  NEW      SEQ      N/A   FMTD     Z   
+    ./main_sol144.xdb                                             DBC         40  NEW      DIRECT   1024  LTLEND       
+    ./main_sol144.asm                                             ASM         16  NEW      SEQ      N/A   FMTD     Z   
+    ./main_sol144.becho                                           BULKECHO    18  NEW      SEQ      N/A   FMTD     Z   
+    ./main_sol144.aeso                                            AESO        23  NEW      SEQ      N/A   FMTD     Z   
+
+    FLAG VALUES ARE --
+      A   FILE HAS BEEN DEFINED BY AN 'ASSIGN' STATEMENT
+      D   FILE IS TO BE DELETED BEFORE RUN, IF IT EXISTS
+      N   'DEFER' SPECIFIED ON 'ASSIGN' STATEMENT OR FORCED FOR 'CHILD' PROCESSES
+      P   PREFIX FILE NAME FOR OUTPUT2F FILE(S)
+      R   FILE IS READ-ONLY
+      T   FILE IS TEMPORARY AND WILL BE DELETED AT END OF RUN
+      Z   FILE WILL BE DELETED AT END OF RUN IF ZERO-LENGTH
+
+    ** THE NATIVE MODE FOR SEQUENTIAL UNFORMATTED FILES ON THIS PLATFORM IS LITTLE-ENDIAN (64-BIT) (LTLE64)
+ 
+0    ** MASTER DIRECTORIES ARE LOADED IN MEMORY.
+        USER OPENCORE (HICORE)         =       24481  MB
+        EXECUTIVE SYSTEM WORK AREA     =           8  MB
+        MASTER(RAM)                    =           1  MB
+        SCRATCH(MEM) AREA              =          50  MB (     100 BUFFERS)
+        BUFFER POOL AREA (BPOOL4)      =        8181  MB (   16362 BUFFERS)
+        PERSISTENT MEMORY WORK AREA    =           0  MB
+
+        TOTAL MSC NASTRAN MEMORY LIMIT =       32725  MB
+
+
+ Day_Time  Elapsed     I/O_Mb      Del_Mb     CPU_Sec    Del_CPU    SubDMAP Line (S)SubDMAP/Module
+ 
+ 17:03:43     0:01      307.0         0.0         0.1        0.0    XSEMDR   BGN
+ 17:03:43     0:01      307.0         0.0         0.1        0.0    AESTAT  46   (S)SUPER1  BEGN    
+ 17:03:43     0:01      307.0         0.0         0.1        0.0    PROCESS INPUT DATA STARTED  
+ 17:03:43     0:01      307.0         0.0         0.1        0.0    SUPER1  34   (S)IFPL    BEGN    
+ 17:03:43     0:01      307.0         0.0         0.1        0.0    IFPL    7    (S)IFPLIMPLBEGN    
+ 17:03:43     0:01      307.0         0.0         0.1        0.0    IFPLIMPL119     IFP1    BEGN    
+ 17:03:43     0:01      307.0         0.0         0.1        0.0    IFPLIMPL126     PARAML  BEGN    
+ 17:03:43     0:01      307.0         0.0         0.1        0.0    IFPLIMPL144     PARAML  BEGN    
+ 17:03:43     0:01      307.0         0.0         0.1        0.0    IFPLIMPL276  (S)IFPSTAR BEGN    
+ 17:03:43     0:01      307.0         0.0         0.1        0.0    IFPSTAR 46      PARAML  BEGN    
+ 17:03:43     0:01      307.0         0.0         0.1        0.0    IFPSTAR 47      DBDELETEBEGN    
+ 17:03:43     0:01      307.0         0.0         0.1        0.0    IFPSTAR 48      NEWIFP  BEGN    
+ *** USER INFORMATION MESSAGE 200 (SCA.MDSolver.System.MemoryManager:MemoryManager::addPartition)
+A memory pool is provided by the application.
+Information: the application provided memory pool NastranMainPool will be used by the MDSolver service partition MDS00000.
+ *** SYSTEM INFORMATION MESSAGE 108 (SCA.MDSolver.Io.AccessAccess:AccessAccess)
+     The service SCA.MDSolver.Io.AccessAccess:AccessAccess has a partition name MDS00000 of size 1,200,000 bytes
+ *** USER INFORMATION MESSAGE 217 (SCA.MDSolver.Io.AccessAccess:AccessAccess::initPagingPool)
+     Static  working area for sdl : 100,000 INTEGER words, 800,000 bytes.
+ Dynamic working area for dbio: 548,744 INTEGER words, 4,389,952 bytes.
+ *** USER INFORMATION MESSAGE 218 (SCA.MDSolver.Io.AccessAccess:AccessAccess::initPagingPool)
+     AccessAccess service dbio paging pool initialized with maxbuf=4096 and maxddl=126804681
+ *** USER INFORMATION MESSAGE 207 (SCA.MDSolver.Io.AccessAccess:AccessAccess::StreamToBinary)
+     The stream input file: E:\Project\PanxDissertation\AeroCtrlStruc\output\HTFJ_case\main_sol144.bdf 
+with include files path: . 
+was converted to its binary form in: d:/scratch/main_sol144.T39964_33.IFPDAT 
+using the schema contained in: d:/program files/msc.software/msc_nastran/2024.1/msc20241/win64i8/sss.IFPSDL for product: NASTRAN, version: 2024.1
+ *** USER INFORMATION MESSAGE 200 (SCA.MDSolver.System.MemoryManager:MemoryManager::addPartition)
+A memory pool is provided by the application.
+Information: the application provided memory pool NastranMainPool will be used by the MDSolver service partition MDS00001.
+ *** SYSTEM INFORMATION MESSAGE 205 (SCA.MDSolver.Util.QueryAccess:QueryAccess)
+The service SCA.MDSolver.Util.QueryAccess:QueryAccess has a partition name MDS00001 of size 65,536 bytes
+ *       COUNT:ENTRY          COUNT:ENTRY          COUNT:ENTRY          COUNT:ENTRY          COUNT:ENTRY          COUNT:ENTRY   *
+ *       31492:AEGRID            12:AELIST             1:AEPRESS            1:AEROS              4:AESTAT         62092:AETRIA3 
+ *       62092:CTRIA3             2:DMIJ           31492:GRID               1:MAT1               6:PSHELL             6:SET1    
+ *           6:SPLINE6            1:TRIM               1:UXVEC   
+ 17:03:45     0:03      307.0         0.0         1.0        0.9    IFPSTAR 48      NEWIFP  END     
+ 17:03:45     0:03      307.0         0.0         1.0        0.0    IFPSTAR 49      PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.0        0.0    IFPSTAR 64      IFPDR   BEGN    
+ 17:03:45     0:03      307.0         0.0         1.0        0.0    IFPSTAR 79      IFPEXTRABEGN    
+ 17:03:45     0:03      307.0         0.0         1.0        0.0    IFPSTAR 105     XSORT   BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 106     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 115     IFP     BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFP     
+ *       COUNT:ENTRY          COUNT:ENTRY          COUNT:ENTRY          COUNT:ENTRY          COUNT:ENTRY          COUNT:ENTRY     *
+ *           2:DMIJ    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 116     APPEND  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 117     APPEND  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 118     APPEND  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 119     APPEND  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 121     COPY    BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 122     COPY    BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 123     COPY    BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 124     COPY    BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 125     SORTBULKBEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 126     SORTBULKBEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 127     SORTBULKBEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 128     SORTBULKBEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 159     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 167     MATGEN  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 175     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 183     NLSFLOW BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 186     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 189     IFPEXTRABEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 210     DBEQUIV BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 211     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 241     SEPR1   BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 273     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 274     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 275     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 276     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPSTAR 277     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPLIMPL277     DBEQUIV BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPLIMPL324     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPLIMPL325     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPLIMPL352     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPLIMPL387  (S)IFPMODGMBEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM123     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM228     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM229     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM279  (S)IFPS    BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    118     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    119     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    120  (S)TESTBIT BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    123     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    124     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    178     ODSCASE BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    186     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    187     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    214     IFPLC   BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    216     PVT     BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    218     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    251     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    376     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    378     GP1     BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    380     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    381     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    382     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    383     GP2     BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    384     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    393     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    559     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    582     TA0SP   BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    586     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    634     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    635     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    655     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    657     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    732     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    733     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    743     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    757     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    759     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    767     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    768     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    782     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    816     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    824     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    825     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    854     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    871     SLDSKIN BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    886     EIGNEFF BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    908     MODGM2  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    1003    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    1004    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    1005    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    1008    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    1086    M3DCONT1BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    1149    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    1151    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    1165    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    1172    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    1173    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    1174    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    1175    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    1176    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    1189    DSGRDM  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    1202    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    1204 (S)TESTBIT BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    1205 (S)TESTBIT BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    1209    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    1216    GP1     BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    1282    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    1283    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    1297    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    1298    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    1299    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    1310 (S)TESTBIT BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS    1442    DBEQUIV BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM280     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM281     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM291     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM294     SEPR1   BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM334     PROJVER BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM339     PVT     BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM380     PVT     BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM381     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM391  (S)IFPS1   BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS1   13      SOLVIT  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPS1   36      DSGRDM  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM394  (S)TESTBIT BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM500     DTIIN   BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM569     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM570     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM587     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM589     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM599  (S)TESTBIT BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM622     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM626     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM627     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM628     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM694     SERECHK BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM698     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM701     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM732     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM736     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM746     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM749     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM752     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM775     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM776     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM777     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM789     MATGEN  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM790     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPMODGM791     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPLIMPL395     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPLIMPL400     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPLIMPL401  (S)TESTBIT BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPLIMPL402  (S)TESTBIT BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPLIMPL413     MATMOD  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPLIMPL419     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPLIMPL420     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPLIMPL421     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPLIMPL422     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPLIMPL423     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    IFPLIMPL424     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PROPORTION PROGRESS BAR TIMES   
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    SUPER1  35      PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PREPARING MODEL TOPOLOGY DATA   
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    SUPER1  74      PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    SUPER1  86      DTIIN   BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    SUPER1  102     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    SUPER1  167     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    SUPER1  168     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    SUPER1  171     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    SUPER1  177  (S)PHASE0  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  149  (S)TESTBIT BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  152  (S)TESTBIT BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  153  (S)TESTBIT BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  162     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  164     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  207  (S)TESTBIT BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  212     PVT     BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  214     PROJVER BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  216     PROJVER BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  243     DTIIN   BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  245  (S)INITPOSTBEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  253  (S)TESTBIT BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  254  (S)TESTBIT BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  255  (S)TESTBIT BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  256  (S)TESTBIT BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  257  (S)TESTBIT BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  281     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  282     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  293     SEPR1   BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  481     FMI3DR  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  498     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  501     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  502     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  542     COPY    BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  543  (S)PBULK   BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PBULK   6       PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  545     SEP1X   BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  550     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  608     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  615     GP1     BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  620     GP2     BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  654     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  655     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  686     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  715     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.1        0.0    PHASE0  717     TA1     BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  718     TASNP2  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  723     SEP1    BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  784     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  814     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  815     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  837     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  838     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  839     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  840     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  841     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  842     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  843     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  844     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  845     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  859     TABPRT  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  860     SEP3    BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  874     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  895     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  897     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  898     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1073    PVT     BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1109    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1110    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1111    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1130    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1137    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1152    PVT     BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1153    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1154    PVT     BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1155    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1156    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1206    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1555    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1655    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1656    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1657    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1658    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1666    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1667    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1669    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1800    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1802 (S)DMPGROUPBEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    DMPGROUP36   (S)TESTBIT BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1949    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1959    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1960    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1971    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1977    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  1986    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2027 (S)SETQ    BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    SETQ    18      PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    SETQ    19      PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    SETQ    21      PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    SETQ    26      PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    SETQ    28      PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    SETQ    33      PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    SETQ    35      PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    SETQ    40      PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    SETQ    41      PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    SETQ    42      PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    SETQ    43      PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    SETQ    44      PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    SETQ    45      PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    SETQ    46      PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    SETQ    48      PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    SETQ    53      PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    SETQ    54      PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    SETQ    59      PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2035 (S)PHASE0R BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0R 180     MRGCSTM BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0R 199     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0R 212     GP2     BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0R 232     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0R 268     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0R 373     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0R 375     GP3     BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0R 380     LCGEN   BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0R 385     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0R 386     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0R 391     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2036    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2056    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2057 (S)TESTBIT BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2081    VECPLOT BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2129    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2130    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2131    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2132    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2213    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2217    BCDR    BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2222    CASE    BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2224    PVT     BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2225    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2235    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2296    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2331    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2375    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2376    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2378    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2379    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2380    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2381    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2422    GP4     BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2431    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2506    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2507    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2508    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2515    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2538    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2575    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2601    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2605    MATGEN  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2606    APPEND  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2654 (S)CHKNOLINBEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    CHKNOLIN6       PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2662    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2671    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2687    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2696    BCDR    BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2718    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2721    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.2        0.0    PHASE0  2722    TA1     BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    PHASE0  2723    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    PHASE0  2750    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    PHASE0  2758 (S)SELA1   BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    SELA1   241     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    PHASE0  2764    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    PHASE0  2942    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    PHASE0  2943    AEMODEL BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    PHASE0  2945    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    PHASE0  2946    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    PHASE0  2953    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    PHASE0  3018    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    PHASE0  3052    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    PHASE0  3053    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    PHASE0  3054    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    PHASE0  3067    DBDELETEBEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    PHASE0  3070    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    PHASE0  3149    GP1     BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    PHASE0  3155    PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    PHASE0  3169 (S)AERO0   BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   38      AEMODEL BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   41      PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   45      AEMODEL BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   47      APD     BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   77      PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   94      MKCSTMA BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   102     MKCSTMA BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   105     AEMODEL BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   109     AEMODEL BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   113     DMIIN   BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   114     MKCNTRL BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   115     MKCSTMA BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   118     MAKAEMONBEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   119     MAKCOMP BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   120     MAKCOMP BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   124     MAKMON  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   125     MRGMON  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   126     MONVEC  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   127     MKSTRP  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   128     MONVEC  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   129     MPYAD   BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   130     MRGMON  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   131     MONVEC  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   160     UPARTN  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   183     UPARTN  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   190     MAKMON  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   191     MRGMON  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   194     MONVEC  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   195     MONVEC  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.3        0.0    AERO0   242     MKSPLINEBEGN    
+ 17:03:45     0:03      307.0         0.0         1.4        0.0    AERO0   247     PARAML  BEGN    
+ 17:03:45     0:03      307.0         0.0         1.4        0.0    AERO0   249     GI      BEGN    
+ *** USER INFORMATION MESSAGE 4216 (UDSFA)
+     PARAMETERS FOR SPARSE UNSYM. DECOMP OF DATA BLOCK  SCRATCH ( TYPE=RSP ) FOLLOW
+                     MATRIX SIZE =  163548 ROWS             NUMBER OF NONZEROES =       0 TERMS
+          NUMBER OF ZERO COLUMNS =       0        NUMBER OF ZERO DIAGONAL TERMS =       0
+               CPU TIME ESTIMATE =       0 SEC                I/O TIME ESTIMATE =       0 SEC
+    ESTIMATED MEMORY REQUIREMENT =      16 MB                  MEMORY AVAILABLE =   24482 MB
+   EST. INTEGER MEMORY IN FACTOR =       3 MB                EST. NONZERO TERMS =     164 K TERMS
+    ESTIMATED MAXIMUM FRONT SIZE =       1 TERMS                 RANK OF UPDATE =      64
+ *** USER INFORMATION MESSAGE 6439 (UDSFA)
+     ACTUAL MEMORY AND DISK SPACE REQUIREMENTS FOR SPARSE UNSYM. DECOMPOSITION
+     SPARSE DECOMP MEMORY REQUIRED =      14 MB                MAXIMUM FRONT SIZE =       1 TERMS  
+          INTEGER MEMORY IN FACTOR =       3 MB           NONZERO TERMS IN FACTOR =     164 K TERMS
+    SPARSE DECOMP SUGGESTED MEMORY =      21 MB
+ *** USER INFORMATION MESSAGE 4234 (UDSFB)
+     UFBS METHOD S2 TIME ESTIMATE TO FORM SCRATCH  - CPU= 25857, I/O=     0, TOTAL= 25857, PASSES=   9
+ 17:10:43     7:01      307.0         0.0       417.9      416.5    FBS BEGN
+ 17:13:49    10:07      307.0         0.0       603.4      185.5    FBS END 
+ *** USER INFORMATION MESSAGE 4216 (UDSFA)
+     PARAMETERS FOR SPARSE UNSYM. DECOMP OF DATA BLOCK  SCRATCH ( TYPE=RSP ) FOLLOW
+                     MATRIX SIZE =   81774 ROWS             NUMBER OF NONZEROES = 3273444 TERMS
+          NUMBER OF ZERO COLUMNS =       0        NUMBER OF ZERO DIAGONAL TERMS =       0
+               CPU TIME ESTIMATE =     117 SEC                I/O TIME ESTIMATE =       6 SEC
+    ESTIMATED MEMORY REQUIREMENT =      34 MB                  MEMORY AVAILABLE =   24482 MB
+   EST. INTEGER MEMORY IN FACTOR =      30 MB                EST. NONZERO TERMS =   14954 K TERMS
+    ESTIMATED MAXIMUM FRONT SIZE =    1452 TERMS                 RANK OF UPDATE =      64
+ 17:13:50    10:08      307.0         0.0       604.0        0.6    USPD BGN TE=117     
+ 17:13:51    10:09      307.0         0.0       605.0        1.0    USPD END
+ *** USER INFORMATION MESSAGE 6439 (UDSFA)
+     ACTUAL MEMORY AND DISK SPACE REQUIREMENTS FOR SPARSE UNSYM. DECOMPOSITION
+     SPARSE DECOMP MEMORY REQUIRED =      34 MB                MAXIMUM FRONT SIZE =    1452 TERMS  
+          INTEGER MEMORY IN FACTOR =       5 MB           NONZERO TERMS IN FACTOR =   14954 K TERMS
+    SPARSE DECOMP SUGGESTED MEMORY =      50 MB
+ *** USER INFORMATION MESSAGE 4234 (UDSFB)
+     UFBS METHOD S2 TIME ESTIMATE TO FORM SCRATCH  - CPU= 27212, I/O=    19, TOTAL= 27231, PASSES=   3
+ 17:13:51    10:09      307.0         0.0       605.0        0.0    FBS BEGN
+ 18:17:51    74:09    44695.0     44388.0      2843.3     2238.3    FBS END 

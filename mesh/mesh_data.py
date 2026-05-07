@@ -1,0 +1,209 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+
+@dataclass
+class TecplotZoneData:
+    zone_index: int
+    zone_name: str
+    zone_type: str
+    element_type: str
+    nodes: list[tuple[float, float, float]]
+    pressures: list[float]
+    elements: list[tuple[int, ...]]
+    node_count: int
+    element_count: int
+    pressure_location: str
+    extra_variables: dict[str, list[float]] = field(default_factory=dict)
+
+
+@dataclass
+class TecplotDataset:
+    zones: list[TecplotZoneData]
+    variable_names: list[str]
+    source_file: str | None = None
+
+
+@dataclass
+class PreparedNode:
+    node_ref: int
+    zone_index: int
+    zone_name: str
+    xyz: tuple[float, float, float]
+    structural_nid: int
+    aerodynamic_nid: int
+
+
+@dataclass
+class PreparedSurfaceElement:
+    element_ref: int
+    zone_index: int
+    zone_name: str
+    element_type: str
+    node_refs: tuple[int, ...]
+    structural_eid: int
+    aerodynamic_eid: int
+    structural_pid: int
+    aerodynamic_cmpid: int
+    pressure_value: float | None
+
+
+@dataclass
+class ComponentInfo:
+    zone_index: int
+    zone_name: str
+    component_name: str
+    structural_pid: int
+    aerodynamic_cmpid: int
+    thickness: float
+    structural_node_start: int
+    structural_node_end: int
+    aerodynamic_node_start: int
+    aerodynamic_node_end: int
+    structural_element_start: int
+    structural_element_end: int
+    aerodynamic_element_start: int
+    aerodynamic_element_end: int
+    aelist_id: int
+    structural_set_id: int
+    spline_id: int
+
+
+@dataclass
+class ComponentMassEstimate:
+    zone_name: str
+    component_name: str
+    area: float
+    thickness: float
+    density: float
+    mass: float
+
+
+@dataclass
+class BeamProperty:
+    pid: int
+    mid: int
+    area: float
+    i1: float
+    i2: float
+    j: float
+    component_name: str
+
+
+@dataclass
+class BeamNode:
+    nid: int
+    xyz: tuple[float, float, float]
+    component_name: str
+    station_index: int
+
+
+@dataclass
+class BeamElement:
+    eid: int
+    pid: int
+    ga: int
+    gb: int
+    orientation: tuple[float, float, float]
+    component_name: str
+
+
+@dataclass
+class ConcentratedMass:
+    eid: int
+    nid: int
+    mass: float
+    inertia: tuple[float, float, float, float, float, float]
+    component_name: str
+
+
+@dataclass
+class Rbe3Connection:
+    eid: int
+    refgrid: int
+    independent_nids: list[int]
+    component_name: str
+
+
+@dataclass
+class EquivalentBeamModel:
+    mass_estimates: list[ComponentMassEstimate]
+    beam_properties: list[BeamProperty]
+    beam_nodes: list[BeamNode]
+    beam_elements: list[BeamElement]
+    concentrated_masses: list[ConcentratedMass]
+    rbe3_connections: list[Rbe3Connection]
+
+    @property
+    def total_mass(self) -> float:
+        return sum(item.mass for item in self.mass_estimates)
+
+
+@dataclass
+class PreparedSurfaceMesh:
+    nodes: list[PreparedNode]
+    elements: list[PreparedSurfaceElement]
+    components: list[ComponentInfo]
+    source_file: str | None = None
+
+    def node_by_ref(self, node_ref: int) -> PreparedNode:
+        return self.nodes[node_ref - 1]
+
+
+@dataclass
+class ForceMomentResult:
+    reference_point: tuple[float, float, float]
+    force: tuple[float, float, float]
+    moment: tuple[float, float, float]
+
+
+@dataclass
+class NodalPressureRecord:
+    node_ref: int
+    structural_nid: int
+    aerodynamic_nid: int
+    zone_name: str
+    pressure: float
+    tributary_area: float
+    area_vector: tuple[float, float, float]
+
+
+@dataclass
+class PressureMappingResult:
+    nodal_pressures: list[NodalPressureRecord]
+    direct_result: ForceMomentResult
+    mapped_result: ForceMomentResult
+    pressure_source: str
+    diagnostics: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class ValidationRow:
+    element_ref: int
+    zone_name: str
+    element_type: str
+    area: float
+    aspect_ratio: float
+    normal_dot: float
+
+
+@dataclass
+class ValidationReport:
+    mesh_rows: list[ValidationRow]
+    summary: dict[str, Any]
+    direct_result: ForceMomentResult
+    mapped_result: ForceMomentResult
+
+
+@dataclass
+class BuildResult:
+    dataset: TecplotDataset
+    prepared_mesh: PreparedSurfaceMesh
+    equivalent_beam_model: EquivalentBeamModel | None
+    pressure_mapping: PressureMappingResult
+    validation: ValidationReport
+    output_dir: Path
+    generated_files: dict[str, Path]

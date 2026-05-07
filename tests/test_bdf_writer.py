@@ -1,0 +1,508 @@
+from __future__ import annotations
+
+import shutil
+import unittest
+from contextlib import contextmanager
+from pathlib import Path
+from uuid import uuid4
+
+from config import MaterialProperties, ProjectConfig
+from mesh.mesh_data import (
+    ForceMomentResult,
+    NodalPressureRecord,
+    PressureMappingResult,
+    TecplotDataset,
+    TecplotZoneData,
+    ValidationReport,
+)
+from mesh.mesh_preprocess import prepare_surface_mesh
+from Nastran.aero_rigid_mesh import estimate_aeros_reference_values, write_aero_rigid_mesh
+from Nastran.aero_trim import write_aero_trim
+from Nastran.case_control import write_main_sol101, write_main_sol144
+from Nastran.dmij_writer import write_pressure_dmij
+from Nastran.equivalent_beam import build_equivalent_beam_model, format_mass_summary_lines
+from Nastran.pressure_mapping import map_element_pressure_to_nodal
+from Nastran.pynastran_adapter import is_pynastran_available, read_bdf_no_xref
+from Nastran.spline_writer import write_spline_coupling
+from Nastran.structural_model import select_free_trim_support_nodes, write_structural_model
+from Nastran.validation import build_validation_report
+
+
+PYNASTRAN_AVAILABLE = is_pynastran_available()
+TEST_TMP_ROOT = Path("output/_tmp_tests")
+
+
+@contextmanager
+def _workspace_temp_dir(prefix: str):
+    TEST_TMP_ROOT.mkdir(parents=True, exist_ok=True)
+    temp_dir = TEST_TMP_ROOT / f"{prefix}{uuid4().hex}"
+    temp_dir.mkdir(parents=True, exist_ok=False)
+    try:
+        yield str(temp_dir)
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def _config(output_dir: str) -> ProjectConfig:
+    return ProjectConfig(
+        input_dat="dummy.dat",
+        output_dir=output_dir,
+        unit_system="SI",
+        reference_point=(0.0, 0.0, 0.0),
+        p_inf=0.0,
+        rho_inf=1.0,
+        v_inf=1.0,
+        q_inf=100.0,
+        use_cp=False,
+        structural_grid_id_offset=1,
+        aero_grid_id_offset=1000,
+        structural_element_id_offset=1,
+        aero_element_id_offset=2000,
+        component_pid_map={},
+        component_cmpid_map={},
+        component_thickness_map={},
+        material_properties=MaterialProperties(),
+        case_name="writer_test",
+        bdf_field_format="small",
+        coordinate_scale=1.0,
+    )
+
+
+def _dataset() -> TecplotDataset:
+    return TecplotDataset(
+        zones=[
+            TecplotZoneData(
+                zone_index=1,
+                zone_name="zone",
+                zone_type="FETriangle",
+                element_type="CTRIA3",
+                nodes=[(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)],
+                pressures=[10.0],
+                elements=[(1, 2, 3)],
+                node_count=3,
+                element_count=1,
+                pressure_location="cell-centered",
+            )
+        ],
+        variable_names=["X", "Y", "Z", "Pressure"],
+        source_file="dummy.dat",
+    )
+
+
+def _custom_pressure_mapping(values: list[float]) -> PressureMappingResult:
+    nodal_pressures = [
+        NodalPressureRecord(
+            node_ref=index + 1,
+            structural_nid=index + 1,
+            aerodynamic_nid=1000 + index,
+            zone_name="zone",
+            pressure=value,
+            tributary_area=1.0,
+            area_vector=(0.0, 0.0, 1.0),
+        )
+        for index, value in enumerate(values)
+    ]
+    zero_result = ForceMomentResult(
+        reference_point=(0.0, 0.0, 0.0),
+        force=(0.0, 0.0, 0.0),
+        moment=(0.0, 0.0, 0.0),
+    )
+    return PressureMappingResult(
+        nodal_pressures=nodal_pressures,
+        direct_result=zero_result,
+        mapped_result=zero_result,
+        pressure_source="pressure",
+    )
+
+
+def _custom_validation() -> ValidationReport:
+    zero_result = ForceMomentResult(
+        reference_point=(0.0, 0.0, 0.0),
+        force=(0.0, 0.0, 0.0),
+        moment=(0.0, 0.0, 0.0),
+    )
+    return ValidationReport(
+        mesh_rows=[],
+        summary={"force_delta": (0.0, 0.0, 0.0), "moment_delta": (0.0, 0.0, 0.0)},
+        direct_result=zero_result,
+        mapped_result=zero_result,
+    )
+
+
+@unittest.skipUnless(PYNASTRAN_AVAILABLE, "pyNastran is not installed in the active interpreter.")
+class BdfWriterTest(unittest.TestCase):
+    def test_output_files_contain_expected_cards(self) -> None:
+        with _workspace_temp_dir("bdf_writer_") as temp_dir:
+            config = _config(temp_dir)
+            mesh = prepare_surface_mesh(_dataset(), config)
+            beam_model = build_equivalent_beam_model(mesh, config)
+            pressure_mapping = map_element_pressure_to_nodal(mesh, config)
+            validation = build_validation_report(mesh, pressure_mapping, config)
+
+            structure_path = write_structural_model(mesh, config, Path(temp_dir) / "structure_model.bdf", beam_model)
+            aero_path = write_aero_rigid_mesh(mesh, config, Path(temp_dir) / "aero_rigid_mesh.bdf")
+            trim_path = write_aero_trim(config, Path(temp_dir) / "aero_trim.bdf")
+            pressure_path = write_pressure_dmij(
+                pressure_mapping,
+                validation,
+                config,
+                Path(temp_dir) / "aero_pressure_dmij.bdf",
+            )
+            spline_path = write_spline_coupling(mesh, config, Path(temp_dir) / "spline_coupling.bdf", beam_model)
+            sol101_path = write_main_sol101(config, Path(temp_dir) / "main_sol101.bdf", structure_path.name, pressure_path.name)
+            sol144_path = write_main_sol144(
+                config,
+                Path(temp_dir) / "main_sol144.bdf",
+                structure_path.name,
+                aero_path.name,
+                trim_path.name,
+                pressure_path.name,
+                spline_path.name,
+            )
+
+            structure_model = read_bdf_no_xref(structure_path, punch=True)
+            self.assertGreaterEqual(len(structure_model.nodes), 3)
+            self.assertGreaterEqual(len(structure_model.elements), 1)
+            self.assertEqual(1, len(structure_model.materials))
+            self.assertGreaterEqual(len(structure_model.properties), 1)
+
+            structure_text = structure_path.read_text(encoding="utf-8")
+            self.assertIn("GRID", structure_text)
+            self.assertNotIn("GRID*", structure_text)
+            self.assertIn("$ MAT1 fields: MID, E, G, NU, RHO", structure_text)
+            self.assertIn("$ GRID fields: NID, CP, X1, X2, X3, CD, PS, SEID", structure_text)
+            self.assertIn("SUPORT1", structure_text)
+            self.assertIn("EIGRL", structure_text)
+            self.assertIn("PBAR", structure_text)
+            self.assertIn("CBAR", structure_text)
+            self.assertIn("CONM2", structure_text)
+            self.assertIn("$ SUPORT1 fields: SID, ID1, C1, ID2, C2, ID3, C3, ...", structure_text)
+            self.assertIn("$ EIGRL fields: SID, V1, V2, ND, MSGLVL, MAXSET, SHFSCL, NORM, ...", structure_text)
+            self.assertIn("$ PBAR fields: PID, MID, A, I1, I2, J, NSM", structure_text)
+            self.assertIn("$ CONM2 fields: EID, G, CID, M, X1, X2, X3, I11, I21, I22, I31, I32, I33", structure_text)
+            self.assertIn("$ reference_point = (0.0, 0.0, 0.0)", structure_text)
+
+            aero_text = aero_path.read_text(encoding="utf-8")
+            self.assertIn("AEROS", aero_text)
+            self.assertIn("AEGRID", aero_text)
+            self.assertIn("AETRIA3", aero_text)
+            self.assertIn("$ AEROS fields: ACSID, RCSID, CREF, BREF, SREF", aero_text)
+            self.assertIn("$ AEGRID fields: ID, CP, X, Y, Z", aero_text)
+
+            trim_text = trim_path.read_text(encoding="utf-8")
+            self.assertIn("AEPARM", trim_text)
+            self.assertIn("AESTAT", trim_text)
+            self.assertIn("UXVEC", trim_text)
+            self.assertIn("AEPRESS", trim_text)
+            self.assertIn("TRIM", trim_text)
+            self.assertIn("$ AEPARM fields: ID, LABEL, UNITS", trim_text)
+            self.assertIn("$ AESTAT fields: ID, LABEL", trim_text)
+            self.assertIn("$ UXVEC fields (line 1): ID", trim_text)
+            self.assertIn("$ UXVEC fields (line 2+): LABEL1, UX1, LABEL2, UX2, LABEL3, UX3, ...", trim_text)
+            self.assertIn("$ AEPRESS fields: MACH, SYMXZ, SYMXY, UXID, DMIJ, DMIJI", trim_text)
+            self.assertIn("$ TRIM fields (line 1): ID, MACH, Q, LABEL1, UX1, LABEL2, UX2, AEQR", trim_text)
+            self.assertIn("$ TRIM fields (line 2+): LABEL3, UX3, LABEL4, UX4, ...", trim_text)
+            self.assertNotIn("$REJECT_LINES", trim_text)
+            trim_lines = trim_text.splitlines()
+            first_aeparm_line = next(i for i, line in enumerate(trim_lines) if line.startswith("AEPARM"))
+            first_aestat_line = next(i for i, line in enumerate(trim_lines) if line.startswith("AESTAT"))
+            first_uxvec_line = next(i for i, line in enumerate(trim_lines) if line.startswith("UXVEC"))
+            first_aepress_line = next(i for i, line in enumerate(trim_lines) if line.startswith("AEPRESS"))
+            first_trim_line = next(i for i, line in enumerate(trim_lines) if line.startswith("TRIM"))
+            self.assertLess(first_aeparm_line, first_aestat_line)
+            self.assertLess(first_aestat_line, first_uxvec_line)
+            self.assertLess(first_uxvec_line, first_aepress_line)
+            self.assertLess(first_aepress_line, first_trim_line)
+            self.assertIn("ANGLEA", trim_text)
+            self.assertIn("INTERCPT", trim_text)
+            uxvec_line_index = next(i for i, line in enumerate(trim_lines) if line.startswith("UXVEC"))
+            self.assertRegex(trim_lines[uxvec_line_index], r"^UXVEC\s+\d+\s*$")
+            self.assertIn("INTERCPT", trim_lines[uxvec_line_index + 1])
+            trim_line_index = next(i for i, line in enumerate(trim_lines) if line.startswith("TRIM"))
+            trim_line_fields = trim_lines[trim_line_index].split()
+            self.assertEqual("1.", trim_line_fields[-1])
+            self.assertFalse(
+                any(line.startswith("AEPARM") and "INTERCPT" in line for line in trim_lines)
+            )
+
+            pressure_text = pressure_path.read_text(encoding="utf-8")
+            self.assertIn("DMIJ", pressure_text)
+            self.assertNotIn("AEPARM", pressure_text)
+            self.assertNotIn("UXVEC", pressure_text)
+            self.assertNotIn("AEPRESS", pressure_text)
+            self.assertNotIn("TRIM,", pressure_text)
+            self.assertNotIn("NODAL_PRESSURE_TABLE", pressure_text)
+            self.assertIn("CFDPRS", pressure_text)
+            self.assertRegex(pressure_text, r"DMIJ.*CFDPRS")
+            self.assertIn("$ DMIJ header fields: NAME, 0, IFO, TIN, TOUT, POLAR, NCOL", pressure_text)
+
+            spline_text = spline_path.read_text(encoding="utf-8")
+            self.assertIn("AELIST", spline_text)
+            self.assertIn("SET1", spline_text)
+            self.assertIn("SPLINE6", spline_text)
+            self.assertIn("RBE3", spline_text)
+            self.assertIn("THRU", spline_text)
+            self.assertIn("$ AELIST fields: SID, ID1, ID2, ID3, ... or THRU ranges", spline_text)
+            self.assertIn("$ SET1 fields: SID, ID1, ID2, ID3, ... or THRU ranges", spline_text)
+            self.assertIn("$ SPLINE6 fields (line 1): EID, CAERO, AELIST, SETG, DZ, METHOD, USAGE", spline_text)
+            self.assertIn("$ RBE3 fields: EID, REFG, REFC, WT1, C1, G1, G2, G3, ...", spline_text)
+
+            sol101_text = sol101_path.read_text(encoding="utf-8")
+            self.assertIn("SOL 101", sol101_text)
+            self.assertIn("INCLUDE 'structure_model.bdf'", sol101_text)
+            self.assertEqual(1, sol101_text.count("BEGIN BULK"))
+
+            sol144_text = sol144_path.read_text(encoding="utf-8")
+            self.assertIn("SOL 144", sol144_text)
+            self.assertIn(f"AECONFIG = {config.aeconfig_name}", sol144_text)
+            self.assertIn("TRIM = 1", sol144_text)
+            self.assertIn("SUPORT1 = 1", sol144_text)
+            self.assertIn("METHOD = 1", sol144_text)
+            self.assertIn("INCLUDE 'aero_rigid_mesh.bdf'", sol144_text)
+            self.assertIn("INCLUDE 'aero_trim.bdf'", sol144_text)
+            self.assertIn("INCLUDE 'aero_pressure_dmij.bdf'", sol144_text)
+            self.assertEqual(1, sol144_text.count("BEGIN BULK"))
+
+    def test_aeros_reference_estimation_uses_mesh_extents_and_projected_area(self) -> None:
+        config = _config("output/test_case")
+        mesh = prepare_surface_mesh(_dataset(), config)
+        cref, bref, sref = estimate_aeros_reference_values(mesh, config)
+        self.assertAlmostEqual(1.0, cref)
+        self.assertAlmostEqual(1.0, bref)
+        self.assertAlmostEqual(0.5, sref)
+
+    def test_coordinate_scale_updates_mesh_and_aeros_reference_values(self) -> None:
+        config = _config("output/test_case")
+        config.coordinate_scale = 100.0
+        mesh = prepare_surface_mesh(_dataset(), config)
+        self.assertEqual((100.0, 0.0, 0.0), mesh.nodes[1].xyz)
+        cref, bref, sref = estimate_aeros_reference_values(mesh, config)
+        self.assertAlmostEqual(100.0, cref)
+        self.assertAlmostEqual(100.0, bref)
+        self.assertAlmostEqual(5000.0, sref)
+
+    def test_equivalent_beam_model_preserves_component_mass_in_conm2(self) -> None:
+        config = _config("output/test_case")
+        mesh = prepare_surface_mesh(_dataset(), config)
+        beam_model = build_equivalent_beam_model(mesh, config)
+        self.assertIsNotNone(beam_model)
+        assert beam_model is not None
+        expected_mass = 0.5 * config.default_thickness * config.material_properties.density
+        self.assertAlmostEqual(expected_mass, beam_model.total_mass)
+        self.assertAlmostEqual(
+            beam_model.total_mass,
+            sum(item.mass for item in beam_model.concentrated_masses),
+        )
+        self.assertEqual(config.beam_default_segments + 1, len(beam_model.beam_nodes))
+        self.assertEqual(config.beam_default_segments, len(beam_model.beam_elements))
+        self.assertIn("total_shell_mass_kg", "\n".join(format_mass_summary_lines(beam_model)))
+
+    def test_select_free_trim_support_nodes_uses_reference_point_and_rejects_collinear_mesh(self) -> None:
+        config = _config("output/test_case")
+        mesh = prepare_surface_mesh(_dataset(), config)
+        node_a, node_b, node_c = select_free_trim_support_nodes(mesh, config.reference_point)
+        self.assertEqual((1, 2, 3), (node_a.structural_nid, node_b.structural_nid, node_c.structural_nid))
+
+        collinear_dataset = TecplotDataset(
+            zones=[
+                TecplotZoneData(
+                    zone_index=1,
+                    zone_name="line",
+                    zone_type="FETriangle",
+                    element_type="CTRIA3",
+                    nodes=[(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (2.0, 0.0, 0.0)],
+                    pressures=[10.0],
+                    elements=[(1, 2, 3)],
+                    node_count=3,
+                    element_count=1,
+                    pressure_location="cell-centered",
+                )
+            ],
+            variable_names=["X", "Y", "Z", "Pressure"],
+            source_file="dummy.dat",
+        )
+        collinear_mesh = prepare_surface_mesh(collinear_dataset, config)
+        with self.assertRaisesRegex(ValueError, "third non-collinear structural node"):
+            select_free_trim_support_nodes(collinear_mesh, config.reference_point)
+
+    def test_aero_trim_supports_custom_aeparm_and_multiple_uxvec_fields(self) -> None:
+        with _workspace_temp_dir("bdf_trim_custom_") as temp_dir:
+            config = _config(temp_dir)
+            config.aeparm_variables = [
+                {"id": 11, "label": "THRUST", "units": "LBS"},
+                {"id": 12, "label": "SIDESLP", "units": "DEG"},
+            ]
+            config.aestat_variables = [
+                {"id": 5001, "label": "ANGLEA"},
+                {"id": 5002, "label": "ROLL"},
+            ]
+            config.uxvec_use_structured_fields = True
+            config.uxvec_intercpt_value = 1.0
+            config.uxvec_extra_fields = [
+                {"label": "THRUST", "value": 2.5},
+                {"label": "SIDESLP", "value": 0.0},
+            ]
+            config.trim_variables = [
+                {"label": "INTERCPT", "value": 1.0},
+                {"label": "ANGLEA", "value": 2.0},
+                {"label": "ROLL", "value": 0.5},
+            ]
+            config.validate()
+
+            trim_path = write_aero_trim(config, Path(temp_dir) / "aero_trim.bdf")
+            trim_text = trim_path.read_text(encoding="utf-8")
+
+            self.assertIn("AEPARM", trim_text)
+            self.assertIn("AESTAT", trim_text)
+            self.assertIn("INTERCPT", trim_text)
+            self.assertIn("SIDESLP", trim_text)
+            self.assertIn("THRUST", trim_text)
+            self.assertIn("ANGLEA", trim_text)
+            self.assertIn("ROLL", trim_text)
+            self.assertIn("UXVEC", trim_text)
+            self.assertRegex(trim_text, r"INTERCPT")
+            self.assertRegex(trim_text, r"ANGLEA")
+            self.assertRegex(trim_text, r"SIDESLP")
+            self.assertIn("$ AEPARM fields: ID, LABEL, UNITS", trim_text)
+            self.assertIn("$ AESTAT fields: ID, LABEL", trim_text)
+            self.assertIn("$ UXVEC fields (line 1): ID", trim_text)
+            self.assertIn("$ UXVEC fields (line 2+): LABEL1, UX1, LABEL2, UX2, LABEL3, UX3, ...", trim_text)
+            trim_lines = trim_text.splitlines()
+            first_aeparm_line = next(i for i, line in enumerate(trim_lines) if line.startswith("AEPARM"))
+            first_aestat_line = next(i for i, line in enumerate(trim_lines) if line.startswith("AESTAT"))
+            first_uxvec_line = next(i for i, line in enumerate(trim_lines) if line.startswith("UXVEC"))
+            first_aepress_line = next(i for i, line in enumerate(trim_lines) if line.startswith("AEPRESS"))
+            first_trim_line = next(i for i, line in enumerate(trim_lines) if line.startswith("TRIM"))
+            self.assertLess(first_aeparm_line, first_aestat_line)
+            self.assertLess(first_aestat_line, first_uxvec_line)
+            self.assertLess(first_uxvec_line, first_aepress_line)
+            self.assertLess(first_aepress_line, first_trim_line)
+            self.assertRegex(trim_lines[first_uxvec_line], r"^UXVEC\s+\d+\s*$")
+            self.assertIn("INTERCPT", trim_lines[first_uxvec_line + 1])
+            trim_first_fields = trim_lines[first_trim_line].split()
+            self.assertEqual("1.", trim_first_fields[-1])
+            self.assertIn("ROLL", trim_lines[first_trim_line + 1])
+
+    def test_trim_aeqr_stays_in_ninth_field_and_third_variable_moves_to_continuation(self) -> None:
+        with _workspace_temp_dir("bdf_trim_aeqr_") as temp_dir:
+            config = _config(temp_dir)
+            config.aeparm_variables = []
+            config.aestat_variables = [
+                {"id": 5001, "label": "ANGLEA"},
+                {"id": 5002, "label": "PITCH"},
+                {"id": 5003, "label": "URDD3"},
+            ]
+            config.uxvec_extra_fields = []
+            config.trim_variables = [
+                {"label": "ANGLEA", "value": 0.0},
+                {"label": "PITCH", "value": 0.0},
+                {"label": "URDD3", "value": 0.0},
+            ]
+            config.trim_aeqr = 1.0
+            config.validate()
+
+            trim_path = write_aero_trim(config, Path(temp_dir) / "aero_trim.bdf")
+            trim_lines = trim_path.read_text(encoding="utf-8").splitlines()
+            trim_line_index = next(i for i, line in enumerate(trim_lines) if line.startswith("TRIM"))
+            first_trim_fields = trim_lines[trim_line_index].split()
+            self.assertEqual(["TRIM", "1", ".6", "100.", "ANGLEA", "0.", "PITCH", "0.", "1."], first_trim_fields)
+            self.assertIn("URDD3", trim_lines[trim_line_index + 1])
+
+    def test_trim_config_rejects_intercpt_in_aeparm_and_aestat(self) -> None:
+        config = _config("output/test_case")
+        config.aeparm_variables = [{"id": 1, "label": "INTERCPT", "units": ""}]
+        with self.assertRaisesRegex(ValueError, "INTERCPT cannot be used as an AEPARM label"):
+            config.validate()
+
+        config = _config("output/test_case")
+        config.aestat_variables = [{"id": 5001, "label": "INTERCPT"}]
+        with self.assertRaisesRegex(ValueError, "INTERCPT cannot be used as an AESTAT label"):
+            config.validate()
+
+    def test_trim_config_rejects_unknown_uxvec_or_trim_labels(self) -> None:
+        config = _config("output/test_case")
+        config.aestat_variables = []
+        config.uxvec_use_structured_fields = True
+        config.uxvec_extra_fields = [{"label": "UNKNOWN", "value": 1.0}]
+        with self.assertRaisesRegex(ValueError, "must match an AEPARM label"):
+            config.validate()
+
+        config = _config("output/test_case")
+        config.aestat_variables = []
+        config.trim_variables = [{"label": "UNKNOWN", "value": 1.0}]
+        with self.assertRaisesRegex(ValueError, "must be INTERCPT or a defined AEPARM/AESTAT label"):
+            config.validate()
+
+    def test_dmij_can_write_actual_pressure_values_with_even_row_count(self) -> None:
+        with _workspace_temp_dir("bdf_dmij_even_") as temp_dir:
+            config = _config(temp_dir)
+            config.dmij_value_mode = "actual_pressure"
+            pressure_mapping = _custom_pressure_mapping([10.111111, 20.222222, 30.333333, 40.444444])
+            validation = _custom_validation()
+            pressure_path = write_pressure_dmij(
+                pressure_mapping,
+                validation,
+                config,
+                Path(temp_dir) / "aero_pressure_dmij.bdf",
+            )
+            pressure_text = pressure_path.read_text(encoding="utf-8")
+            self.assertRegex(pressure_text, r"CFDPRS\s+0\s+9\s+1\s+0\s+0\s+1")
+            self.assertRegex(pressure_text, r"CFDPRS\s+1\s+1")
+            self.assertIn("1000", pressure_text)
+            self.assertIn("1001", pressure_text)
+            self.assertIn("1002", pressure_text)
+            self.assertIn("1003", pressure_text)
+            self.assertIn("10.11111", pressure_text)
+            self.assertRegex(pressure_text, r"1000\s+3")
+            self.assertRegex(pressure_text, r"1003\s+3")
+            self.assertIn("40.44444", pressure_text)
+
+    def test_dmij_rounds_cp_values_to_five_decimals_with_odd_row_count(self) -> None:
+        with _workspace_temp_dir("bdf_dmij_odd_") as temp_dir:
+            config = _config(temp_dir)
+            config.dmij_value_mode = "cp_per_q"
+            config.q_inf = 10.0
+            pressure_mapping = _custom_pressure_mapping([1.111119, 2.222229, 3.333339])
+            validation = _custom_validation()
+            pressure_path = write_pressure_dmij(
+                pressure_mapping,
+                validation,
+                config,
+                Path(temp_dir) / "aero_pressure_dmij.bdf",
+            )
+            pressure_text = pressure_path.read_text(encoding="utf-8")
+            self.assertRegex(pressure_text, r"CFDPRS\s+0\s+9\s+1\s+0\s+0\s+1")
+            self.assertRegex(pressure_text, r"CFDPRS\s+1\s+1")
+            self.assertRegex(pressure_text, r"1000\s+3")
+            self.assertRegex(pressure_text, r"1002\s+3")
+            self.assertRegex(pressure_text, r"(?<!\d)\.?11111(?!\d)")
+            self.assertRegex(pressure_text, r"(?<!\d)\.?22222(?!\d)")
+            self.assertRegex(pressure_text, r"(?<!\d)\.?33333(?!\d)")
+
+    def test_default_small_field_and_optional_large_field_outputs(self) -> None:
+        with _workspace_temp_dir("bdf_size_") as temp_dir:
+            config = _config(temp_dir)
+            mesh = prepare_surface_mesh(_dataset(), config)
+
+            small_path = write_structural_model(mesh, config, Path(temp_dir) / "structure_small.bdf")
+            small_text = small_path.read_text(encoding="utf-8")
+            self.assertIn("GRID", small_text)
+            self.assertNotIn("GRID*", small_text)
+
+            config.bdf_field_format = "large"
+            large_path = write_structural_model(mesh, config, Path(temp_dir) / "structure_large.bdf")
+            large_text = large_path.read_text(encoding="utf-8")
+            self.assertIn("GRID*", large_text)
+
+
+@unittest.skipIf(PYNASTRAN_AVAILABLE, "pyNastran is installed; missing-dependency guard is not applicable.")
+class MissingPyNastranDependencyTest(unittest.TestCase):
+    def test_writer_raises_clear_error_when_pynastran_is_missing(self) -> None:
+        with _workspace_temp_dir("bdf_missing_") as temp_dir:
+            config = _config(temp_dir)
+            with self.assertRaisesRegex(ModuleNotFoundError, "pyNastran is required for BDF creation"):
+                write_aero_trim(config, Path(temp_dir) / "aero_trim.bdf")
+
+
+if __name__ == "__main__":
+    unittest.main()

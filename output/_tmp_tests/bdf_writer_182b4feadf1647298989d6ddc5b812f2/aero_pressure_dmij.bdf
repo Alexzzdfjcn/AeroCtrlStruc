@@ -1,0 +1,25 @@
+$ External aerodynamic pressure DMIJ include
+$ Case: writer_test
+$ Unit system: SI
+$ Pressure source: pressure_area_weighted_to_nodes
+$ use_cp: False
+$ p_inf: 0.0
+$ rho_inf: 1.0
+$ v_inf: 1.0
+$ q_inf: 100.0
+$ DMIJ value mode: cp_per_q
+$ Direct force: (0.0, 0.0, -5.0)
+$ Direct moment: (-1.6666666666666665, 1.6666666666666665, 0.0)
+$ Mapped force: (0.0, 0.0, -5.0)
+$ Mapped moment: (-1.6666666666666665, 1.6666666666666665, 0.0)
+$ Force delta: (0.0, 0.0, 0.0)
+$ Moment delta: (0.0, 0.0, 0.0)
+$ DMIJ pressure-per-unit-dynamic-pressure matrix
+
+$--------------------------------------------------------------------------------
+$ DMIJ Matrix CFDPRS
+$ DMIJ header fields: NAME, 0, IFO, TIN, TOUT, POLAR, NCOL
+$ DMIJ column fields: NAME, GJ, CJ, G1, C1, A1, G2, C2, A2, ...
+DMIJ      CFDPRS       0       9       1       0       0               1
+DMIJ      CFDPRS       1       1            1000       3      .1
+            1001       3      .1            1002       3      .1

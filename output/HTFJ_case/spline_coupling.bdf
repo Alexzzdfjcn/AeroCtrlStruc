@@ -1,0 +1,43 @@
+$ Component-wise SPLINE6 coupling definitions
+$ CAERO is blank because the aerodynamic mesh is defined by AEGRID/AETRIA3/AEQUAD4.
+$ Component body from zone body
+$ Component chuiwei from zone chuiwei
+$ Component jiyi_ight from zone jiyi_ight
+$ Component jiyi_left from zone jiyi_left
+$ Component shuiwei_left from zone shuiwei_left
+$ Component shuiwei_right from zone shuiwei_right
+$REJECT_CARDS
+$ AELIST fields: SID, ID1, ID2, ID3, ... or THRU ranges
+AELIST   3000001 1000001    THRU 1013629
+AELIST   3500001 2000001    THRU 2026820
+$ SET1 fields: SID, ID1, ID2, ID3, ... or THRU ranges
+SET1     4000001       1    THRU   13629
+$ SPLINE6 fields (line 1): EID, CAERO, AELIST, SETG, DZ, METHOD, USAGE
+$ SPLINE6 fields (line 2): VSTYPE, VSLIST, I2VNUM, D2VNUM, METHVS, DZR, METHCON, NGRID, ELTOL, NCYCLE, AUGWEI
+SPLINE6  5000001         3000001         4000001      0.    FPS6    BOTH
+            AERO 3500001                     VS6
+AELIST   3000002 1013630    THRU 1015981
+AELIST   3500002 2026821    THRU 2031422
+SET1     4000002   13630    THRU   15981
+SPLINE6  5000002         3000002         4000002      0.    FPS6    BOTH
+            AERO 3500002                     VS6
+AELIST   3000003 1015982    THRU 1021628
+AELIST   3500003 2031423    THRU 2042592
+SET1     4000003   15982    THRU   21628
+SPLINE6  5000003         3000003         4000003      0.    FPS6    BOTH
+            AERO 3500003                     VS6
+AELIST   3000004 1021629    THRU 1027319
+AELIST   3500004 2042593    THRU 2053850
+SET1     4000004   21629    THRU   27319
+SPLINE6  5000004         3000004         4000004      0.    FPS6    BOTH
+            AERO 3500004                     VS6
+AELIST   3000005 1027320    THRU 1029455
+AELIST   3500005 2053851    THRU 2058072
+SET1     4000005   27320    THRU   29455
+SPLINE6  5000005         3000005         4000005      0.    FPS6    BOTH
+            AERO 3500005                     VS6
+AELIST   3000006 1029456    THRU 1031492
+AELIST   3500006 2058073    THRU 2062092
+SET1     4000006   29456    THRU   31492
+SPLINE6  5000006         3000006         4000006      0.    FPS6    BOTH
+            AERO 3500006                     VS6

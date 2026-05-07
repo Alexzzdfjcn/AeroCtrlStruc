@@ -1,0 +1,474 @@
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+
+def _as_path(path_like: str | Path) -> Path:
+    return path_like if isinstance(path_like, Path) else Path(path_like)
+
+
+def _resolve(base_dir: Path, path_like: str | Path) -> Path:
+    path = _as_path(path_like)
+    return path if path.is_absolute() else (base_dir / path).resolve()
+
+
+def _to_xyz(value: list[float] | tuple[float, float, float]) -> tuple[float, float, float]:
+    if len(value) != 3:
+        raise ValueError(f"Expected a 3-value coordinate, got: {value}")
+    return float(value[0]), float(value[1]), float(value[2])
+
+
+@dataclass
+class MaterialProperties:
+    youngs_modulus: float = 70.0e9
+    poisson_ratio: float = 0.33
+    density: float = 2700.0
+    shear_modulus: float | None = None
+
+
+@dataclass
+class ProjectConfig:
+    input_dat: str
+    output_dir: str
+    unit_system: str = "SI"
+    reference_point: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    p_inf: float = 0.0
+    rho_inf: float = 0.0
+    v_inf: float = 0.0
+    q_inf: float = 0.5*rho_inf*v_inf*v_inf
+    use_cp: bool = False
+    structural_grid_id_offset: int = 1
+    aero_grid_id_offset: int = 1000001
+    structural_element_id_offset: int = 1
+    aero_element_id_offset: int = 2000001
+    component_pid_map: dict[str, int] = field(default_factory=dict)
+    component_cmpid_map: dict[str, int] = field(default_factory=dict)
+    component_thickness_map: dict[str, float] = field(default_factory=dict)
+    material_properties: MaterialProperties = field(default_factory=MaterialProperties)
+    case_name: str = ""
+    export_csv: bool = True
+    spline_enabled: bool = True
+    sol101_enabled: bool = True
+    sol144_enabled: bool = True
+    support_mode: str = "free_trim"
+    pressure_sign: float = -1.0
+    mapping_method: str = "area_weighted"
+    coordinate_scale: float = 100.0
+    mass_model: str = "beam_conm2"
+    print_mass_summary: bool = True
+    beam_element_type: str = "CBAR"
+    beam_default_segments: int = 6
+    beam_component_axis_map: dict[str, str] = field(
+        default_factory=lambda: {
+            "body": "x",
+            "chuiwei": "z",
+            "jiyi_ight": "y",
+            "jiyi_left": "y",
+            "shuiwei_right": "y",
+            "shuiwei_left": "y",
+        }
+    )
+    beam_grid_id_offset: int = 6000001
+    beam_element_id_offset: int = 7000001
+    beam_property_id_offset: int = 8000001
+    conm2_id_offset: int = 9000001
+    rbe3_id_offset: int = 10000001
+    bdf_field_format: str = "small"
+    component_name_map: dict[str, str] = field(default_factory=dict)
+    min_area: float = 1.0e-12
+    expected_normal_direction: str = "outward"
+    structural_cp: int = 0
+    structural_cd: int = 0
+    structural_ps: str = ""
+    structural_seid: int = 0
+    aerodynamic_cp: int = 0
+    default_thickness: float = 0.01
+    material_id: int = 1
+    spline_usage: str = "BOTH"
+    spline_method: str = "FPS6"
+    spline_methvs: str = "VS6"
+    spline_vstype: str = "AERO"
+    spline_cid: int = 0
+    spline_dz: float = 0.0
+    spline_dzr: float | None = None
+    spline_methcon: str = ""
+    spline_ngrid: int | None = None
+    spline_eltol: float | None = None
+    spline_ncycle: int | None = None
+    spline_augwei: float | None = None
+    spline_aelist_id_offset: int = 3000001
+    spline_vsurface_aelist_id_offset: int = 3500001
+    spline_struct_set_id_offset: int = 4000001
+    spline_id_offset: int = 5000001
+    aeparm_variables: list[dict[str, Any]] = field(
+        default_factory=lambda: [{"id": 1, "label": "ANGLEA", "units": "RADIANS"}]
+    )
+    aestat_variables: list[dict[str, Any]] = field(
+        default_factory=lambda: [{"id": 5001, "label": "ANGLEA"}]
+    )
+    aeparm_id_offset: int = field(default=1, repr=False)
+    additional_aeparm_labels: list[str] = field(default_factory=list, repr=False)
+    aepress_mach: float = 0.6
+    aepress_symxz: str = "ASYMM"
+    aepress_symxy: str = "ASYMM"
+    aepress_dmij_name: str = "CFDPRS"
+    aepress_dmiji_name: str = ""
+    uxvec_id: int = 101
+    uxvec_use_structured_fields: bool = field(default=False, repr=False)
+    uxvec_intercpt_value: float = 0.0
+    uxvec_extra_fields: list[dict[str, Any]] = field(
+        default_factory=lambda: [{"label": "ANGLEA", "value": 1.0}]
+    )
+    uxvec_labels: list[str] = field(default_factory=lambda: ["INTERCPT"], repr=False)
+    uxvec_values: list[float] = field(default_factory=lambda: [0.0], repr=False)
+    dmij_row_component: int = 3
+    dmij_value_mode: str = "cp_per_q"
+    trim_id: int = 1
+    trim_type: str = "TRIM"
+    trim_aeqr: float = 1.0
+    suport1_id: int = 1
+    eigrl_id: int = 1
+    eigrl_v1: float = -1.0
+    eigrl_nd: int = 12
+    trim_variables: list[dict[str, Any]] = field(
+        default_factory=lambda: [{"label": "ANGLEA", "value": 1.0}]
+    )
+    trim_labels: list[str] = field(default_factory=lambda: ["ANGLEA"], repr=False)
+    trim_values: list[float] = field(default_factory=lambda: [1.0], repr=False)
+    aeconfig_name: str = "RAERO"
+    aeuxref_mode: str = "TRIM"
+    aeros_acsid: int = 0
+    aeros_rcsid: int = 0
+    aeros_cref: float | None = None
+    aeros_bref: float | None = None
+    aeros_sref: float | None = None
+    executive_lines_sol101: list[str] = field(default_factory=list)
+    executive_lines_sol144: list[str] = field(default_factory=list)
+    extra_case_control_lines_sol101: list[str] = field(default_factory=list)
+    extra_case_control_lines_sol144: list[str] = field(default_factory=list)
+    extra_pressure_comments: list[str] = field(default_factory=list)
+    config_path: Path | None = None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any], config_path: str | Path | None = None) -> "ProjectConfig":
+        payload = dict(data)
+        use_structured_uxvec = "uxvec_intercpt_value" in payload or "uxvec_extra_fields" in payload
+        if "aeparm_variables" not in payload:
+            payload["aeparm_variables"] = [
+                {
+                    "id": int(payload.get("aeparm_id_offset", 1)) + index,
+                    "label": label,
+                    "units": "",
+                }
+                for index, label in enumerate(payload.get("additional_aeparm_labels", []))
+            ]
+        payload.setdefault("aestat_variables", [])
+        if "trim_variables" not in payload:
+            payload["trim_variables"] = [
+                {"label": label, "value": value}
+                for label, value in zip(payload.get("trim_labels", []), payload.get("trim_values", []))
+            ]
+        if "reference_point" in payload:
+            payload["reference_point"] = _to_xyz(payload["reference_point"])
+        material_payload = payload.get("material_properties", {})
+        payload["material_properties"] = MaterialProperties(**material_payload)
+        payload["config_path"] = _as_path(config_path) if config_path is not None else None
+        config = cls(**payload)
+        config.uxvec_use_structured_fields = use_structured_uxvec
+        config.validate()
+        return config
+
+    @classmethod
+    def from_json(cls, path: str | Path) -> "ProjectConfig":
+        config_path = _as_path(path).resolve()
+        with config_path.open("r", encoding="utf-8") as file:
+            data = json.load(file)
+        return cls.from_dict(data, config_path=config_path)
+
+    def to_dict(self) -> dict[str, Any]:
+        payload = asdict(self)
+        payload["reference_point"] = list(self.reference_point)
+        payload.pop("config_path", None)
+        payload.pop("uxvec_use_structured_fields", None)
+        payload.pop("aeparm_id_offset", None)
+        payload.pop("additional_aeparm_labels", None)
+        payload.pop("uxvec_labels", None)
+        payload.pop("uxvec_values", None)
+        payload.pop("trim_labels", None)
+        payload.pop("trim_values", None)
+        return payload
+
+    def to_json(self, path: str | Path) -> Path:
+        target = _as_path(path)
+        with target.open("w", encoding="utf-8") as file:
+            json.dump(self.to_dict(), file, indent=2)
+        return target
+
+    @property
+    def base_dir(self) -> Path:
+        return self.config_path.parent if self.config_path is not None else Path.cwd()
+
+    @property
+    def input_dat_path(self) -> Path:
+        return _resolve(self.base_dir, self.input_dat)
+
+    @property
+    def output_dir_path(self) -> Path:
+        return _resolve(self.base_dir, self.output_dir)
+
+    @property
+    def diagnostics_dir_path(self) -> Path:
+        return self.output_dir_path / "diagnostics"
+
+    @property
+    def resolved_case_name(self) -> str:
+        return self.case_name or self.input_dat_path.stem
+
+    def validate(self) -> None:
+        if not self.input_dat:
+            raise ValueError("input_dat must be provided.")
+        if self.use_cp and self.q_inf == 0.0:
+            raise ValueError("q_inf must be non-zero when use_cp is true.")
+        if self.dmij_value_mode.lower() == "cp_per_q" and self.q_inf == 0.0:
+            raise ValueError("q_inf must be non-zero when dmij_value_mode is 'cp_per_q'.")
+        if self.mapping_method.lower() != "area_weighted":
+            raise ValueError(f"Unsupported mapping_method: {self.mapping_method}")
+        if self.coordinate_scale <= 0.0:
+            raise ValueError("coordinate_scale must be positive.")
+        if self.mass_model.lower() not in {"beam_conm2", "shell"}:
+            raise ValueError("mass_model must be either 'beam_conm2' or 'shell'.")
+        if self.beam_element_type.upper() not in {"CBAR", "CBEAM"}:
+            raise ValueError("beam_element_type must be either 'CBAR' or 'CBEAM'.")
+        if self.beam_default_segments < 1:
+            raise ValueError("beam_default_segments must be >= 1.")
+        for component_name, axis in self.beam_component_axis_map.items():
+            if str(axis).lower() not in {"x", "y", "z"}:
+                raise ValueError(
+                    f"beam_component_axis_map[{component_name!r}] must be one of x, y or z."
+                )
+        id_offsets = {
+            "structural_grid_id_offset": self.structural_grid_id_offset,
+            "aero_grid_id_offset": self.aero_grid_id_offset,
+            "structural_element_id_offset": self.structural_element_id_offset,
+            "aero_element_id_offset": self.aero_element_id_offset,
+            "beam_grid_id_offset": self.beam_grid_id_offset,
+            "beam_element_id_offset": self.beam_element_id_offset,
+            "beam_property_id_offset": self.beam_property_id_offset,
+            "conm2_id_offset": self.conm2_id_offset,
+            "rbe3_id_offset": self.rbe3_id_offset,
+        }
+        if any(value <= 0 for value in id_offsets.values()):
+            raise ValueError("All grid/element/property/mass/RBE3 ID offsets must be positive.")
+        if self.structural_grid_id_offset == self.beam_grid_id_offset:
+            raise ValueError("structural_grid_id_offset and beam_grid_id_offset must be different.")
+        element_offsets = [
+            self.structural_element_id_offset,
+            self.aero_element_id_offset,
+            self.beam_element_id_offset,
+            self.conm2_id_offset,
+            self.rbe3_id_offset,
+        ]
+        if len(set(element_offsets)) != len(element_offsets):
+            raise ValueError("Structural/aero/beam/mass/RBE3 element ID offsets must be unique.")
+        if self.bdf_field_format.lower() not in {"small", "large"}:
+            raise ValueError("bdf_field_format must be either 'small' or 'large'.")
+        if self.support_mode.lower() not in {"free_trim", "none"}:
+            raise ValueError("support_mode must be either 'free_trim' or 'none'.")
+        if self.expected_normal_direction.lower() not in {"outward", "inward"}:
+            raise ValueError(
+                "expected_normal_direction must be either 'outward' or 'inward'."
+            )
+        if self.aepress_mach <= 0.0 or self.aepress_mach == 1.0:
+            raise ValueError("aepress_mach must be > 0.0 and != 1.0.")
+        if self.aepress_symxz.upper() not in {"SYMM", "ASYMM", "ANTI"}:
+            raise ValueError("aepress_symxz must be one of SYMM, ASYMM or ANTI.")
+        if self.aepress_symxy.upper() not in {"SYMM", "ASYMM", "ANTI"}:
+            raise ValueError("aepress_symxy must be one of SYMM, ASYMM or ANTI.")
+        if len(self.aepress_dmij_name) == 0 or len(self.aepress_dmij_name) > 8:
+            raise ValueError("aepress_dmij_name must be 1 to 8 characters long.")
+        if self.aepress_dmiji_name and len(self.aepress_dmiji_name) > 8:
+            raise ValueError("aepress_dmiji_name must be at most 8 characters long.")
+        if not isinstance(self.aeparm_variables, list):
+            raise ValueError("aeparm_variables must be a list.")
+        normalized_aeparm_variables: list[dict[str, Any]] = []
+        aeparm_labels: set[str] = set()
+        aeparm_ids: set[int] = set()
+        for index, item in enumerate(self.aeparm_variables):
+            if not isinstance(item, dict):
+                raise ValueError("aeparm_variables entries must be objects with id, label and units.")
+            if "id" not in item or "label" not in item or "units" not in item:
+                raise ValueError("Each aeparm_variables entry must define id, label and units.")
+            aeparm_id = int(item["id"])
+            if aeparm_id <= 0:
+                raise ValueError(f"aeparm_variables[{index}].id must be a positive integer.")
+            label = str(item["label"]).strip()
+            units = str(item["units"])
+            if not label:
+                raise ValueError(f"aeparm_variables[{index}].label must be non-empty.")
+            if label.upper() == "INTERCPT":
+                raise ValueError("INTERCPT cannot be used as an AEPARM label.")
+            if label in aeparm_labels:
+                raise ValueError(f"Duplicate AEPARM label detected: {label}")
+            if aeparm_id in aeparm_ids:
+                raise ValueError(f"Duplicate AEPARM id detected: {aeparm_id}")
+            aeparm_labels.add(label)
+            aeparm_ids.add(aeparm_id)
+            normalized_aeparm_variables.append({"id": aeparm_id, "label": label, "units": units})
+        self.aeparm_variables = normalized_aeparm_variables
+
+        if not isinstance(self.aestat_variables, list):
+            raise ValueError("aestat_variables must be a list.")
+        normalized_aestat_variables: list[dict[str, Any]] = []
+        aestat_labels: set[str] = set()
+        aestat_ids: set[int] = set()
+        for index, item in enumerate(self.aestat_variables):
+            if not isinstance(item, dict):
+                raise ValueError("aestat_variables entries must be objects with id and label.")
+            if "id" not in item or "label" not in item:
+                raise ValueError("Each aestat_variables entry must define id and label.")
+            aestat_id = int(item["id"])
+            if aestat_id <= 0:
+                raise ValueError(f"aestat_variables[{index}].id must be a positive integer.")
+            label = str(item["label"]).strip()
+            if not label:
+                raise ValueError(f"aestat_variables[{index}].label must be non-empty.")
+            if label.upper() == "INTERCPT":
+                raise ValueError("INTERCPT cannot be used as an AESTAT label.")
+            if label in aestat_labels or label in aeparm_labels:
+                raise ValueError(f"Duplicate trim label detected across AEPARM/AESTAT: {label}")
+            if aestat_id in aestat_ids:
+                raise ValueError(f"Duplicate AESTAT id detected: {aestat_id}")
+            aestat_labels.add(label)
+            aestat_ids.add(aestat_id)
+            normalized_aestat_variables.append({"id": aestat_id, "label": label})
+        self.aestat_variables = normalized_aestat_variables
+
+        if self.uxvec_use_structured_fields:
+            if not isinstance(self.uxvec_extra_fields, list):
+                raise ValueError("uxvec_extra_fields must be a list when provided.")
+            labels = ["INTERCPT"]
+            values = [float(self.uxvec_intercpt_value)]
+            seen = {"INTERCPT"}
+            normalized_extra_fields: list[dict[str, float | str]] = []
+            for field_index, item in enumerate(self.uxvec_extra_fields):
+                if not isinstance(item, dict):
+                    raise ValueError("uxvec_extra_fields entries must be objects with 'label' and 'value'.")
+                label = str(item.get("label", "")).strip()
+                if not label:
+                    raise ValueError(f"uxvec_extra_fields[{field_index}] must define a non-empty label.")
+                if label.upper() == "INTERCPT":
+                    raise ValueError("uxvec_extra_fields cannot redefine the fixed INTERCPT label.")
+                if label not in aeparm_labels:
+                    raise ValueError(
+                        f"uxvec_extra_fields[{field_index}].label must match an AEPARM label. Got: {label}"
+                    )
+                if label in seen:
+                    raise ValueError(f"Duplicate UXVEC label detected: {label}")
+                if "value" not in item:
+                    raise ValueError(f"uxvec_extra_fields[{field_index}] must define a value.")
+                value = float(item["value"])
+                labels.append(label)
+                values.append(value)
+                seen.add(label)
+                normalized_extra_fields.append({"label": label, "value": value})
+            self.uxvec_labels = labels
+            self.uxvec_values = values
+            self.uxvec_extra_fields = normalized_extra_fields
+        else:
+            if len(self.uxvec_labels) != len(self.uxvec_values) or not self.uxvec_labels:
+                raise ValueError("uxvec_labels and uxvec_values must have the same non-zero length.")
+            normalized_labels: list[str] = []
+            normalized_values: list[float] = []
+            seen: set[str] = set()
+            for label, value in zip(self.uxvec_labels, self.uxvec_values):
+                normalized_label = str(label).strip()
+                if not normalized_label:
+                    raise ValueError("uxvec_labels cannot contain blank labels.")
+                if normalized_label in seen:
+                    raise ValueError(f"Duplicate UXVEC label detected: {normalized_label}")
+                if normalized_label.upper() != "INTERCPT" and normalized_label not in aeparm_labels:
+                    raise ValueError(
+                        f"UXVEC label '{normalized_label}' must match an AEPARM label or be the first INTERCPT entry."
+                    )
+                normalized_labels.append(normalized_label)
+                normalized_values.append(float(value))
+                seen.add(normalized_label)
+            if normalized_labels[0].upper() != "INTERCPT":
+                raise ValueError("The first UXVEC label must be the fixed value 'INTERCPT'.")
+            if any(label.upper() == "INTERCPT" for label in normalized_labels[1:]):
+                raise ValueError("Only the first UXVEC label may be INTERCPT.")
+            self.uxvec_labels = normalized_labels
+            self.uxvec_values = normalized_values
+            self.uxvec_intercpt_value = self.uxvec_values[0]
+            self.uxvec_extra_fields = [
+                {"label": label, "value": value}
+                for label, value in zip(self.uxvec_labels[1:], self.uxvec_values[1:])
+            ]
+        if not isinstance(self.trim_variables, list) or not self.trim_variables:
+            raise ValueError("trim_variables must be a non-empty list.")
+        normalized_trim_variables: list[dict[str, Any]] = []
+        trim_labels: list[str] = []
+        trim_values: list[float] = []
+        allowed_trim_labels = {"INTERCPT"} | aeparm_labels | aestat_labels
+        for index, item in enumerate(self.trim_variables):
+            if not isinstance(item, dict):
+                raise ValueError("trim_variables entries must be objects with label and value.")
+            if "label" not in item or "value" not in item:
+                raise ValueError("Each trim_variables entry must define label and value.")
+            label = str(item["label"]).strip()
+            if not label:
+                raise ValueError(f"trim_variables[{index}].label must be non-empty.")
+            if label not in allowed_trim_labels:
+                raise ValueError(
+                    f"trim_variables[{index}].label must be INTERCPT or a defined AEPARM/AESTAT label. Got: {label}"
+                )
+            value = float(item["value"])
+            normalized_trim_variables.append({"label": label, "value": value})
+            trim_labels.append(label)
+            trim_values.append(value)
+        self.trim_variables = normalized_trim_variables
+        self.trim_labels = trim_labels
+        self.trim_values = trim_values
+        if self.dmij_row_component not in {1, 2, 3, 5, 6}:
+            raise ValueError("dmij_row_component must be one of 1, 2, 3, 5 or 6.")
+        if self.dmij_value_mode.lower() not in {"cp_per_q", "actual_pressure"}:
+            raise ValueError("dmij_value_mode must be 'cp_per_q' or 'actual_pressure'.")
+        if self.trim_type.upper() != "TRIM":
+            raise ValueError("trim_type is currently limited to 'TRIM'.")
+        if self.trim_aeqr <= 0.0:
+            raise ValueError("trim_aeqr must be positive.")
+        if self.suport1_id <= 0:
+            raise ValueError("suport1_id must be positive.")
+        if self.eigrl_id <= 0:
+            raise ValueError("eigrl_id must be positive.")
+        if self.eigrl_nd <= 0:
+            raise ValueError("eigrl_nd must be positive.")
+        if self.aeros_cref is not None and self.aeros_cref <= 0.0:
+            raise ValueError("aeros_cref must be positive when provided.")
+        if self.aeros_bref is not None and self.aeros_bref <= 0.0:
+            raise ValueError("aeros_bref must be positive when provided.")
+        if self.aeros_sref is not None and self.aeros_sref <= 0.0:
+            raise ValueError("aeros_sref must be positive when provided.")
+        if self.spline_method.upper() not in {"FPS3", "FPS6"}:
+            raise ValueError("spline_method must be either FPS3 or FPS6.")
+        if self.spline_methvs.upper() not in {"VS3", "VS6"}:
+            raise ValueError("spline_methvs must be either VS3 or VS6.")
+        if self.spline_vstype.upper() not in {"AERO", "STRUC"}:
+            raise ValueError("spline_vstype must be either AERO or STRUC.")
+        if self.spline_usage.upper() not in {"FORCE", "DISP", "BOTH"}:
+            raise ValueError("spline_usage must be FORCE, DISP or BOTH.")
+        if self.spline_dz < 0.0:
+            raise ValueError("spline_dz must be non-negative.")
+        if self.spline_dzr is not None and self.spline_dzr < 0.0:
+            raise ValueError("spline_dzr must be non-negative when provided.")
+        if self.spline_eltol is not None and self.spline_eltol < 0.0:
+            raise ValueError("spline_eltol must be non-negative when provided.")
+        if self.spline_augwei is not None and self.spline_augwei < 0.0:
+            raise ValueError("spline_augwei must be non-negative when provided.")
+        if self.spline_ngrid is not None and self.spline_ngrid <= 0:
+            raise ValueError("spline_ngrid must be positive when provided.")
+        if self.spline_ncycle is not None and self.spline_ncycle <= 0:
+            raise ValueError("spline_ncycle must be positive when provided.")

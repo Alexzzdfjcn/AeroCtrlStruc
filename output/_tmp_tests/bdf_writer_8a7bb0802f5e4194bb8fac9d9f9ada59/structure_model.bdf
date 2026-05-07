@@ -1,0 +1,51 @@
+$ Structural boundary mesh generated from Tecplot surface data
+$ Unit system: SI
+$ Surface material density written as 0 kg/m^3 for mass_model=beam_conm2
+$ Free-trim support generated from the configured reference point
+$ reference_point = (0.0, 0.0, 0.0)
+$ SUPORT1 support nodes: A=1(123), B=2(23), C=3(3)
+$NODES
+$ GRID fields: NID, CP, X1, X2, X3, CD, PS, SEID
+GRID           1              0.      0.      0.
+GRID           2              1.      0.      0.
+GRID           3              0.      1.      0.
+GRID     6000001              0..3333333      0.
+GRID     6000002        .1666667.3333333      0.
+GRID     6000003        .3333333.3333333      0.
+GRID     6000004              .5.3333333      0.
+GRID     6000005        .6666667.3333333      0.
+GRID     6000006        .8333333.3333333      0.
+GRID     6000007              1..3333333      0.
+$ELEMENTS
+$ CTRIA3 fields: EID, PID, G1, G2, G3
+CTRIA3         1       1       1       2       3
+$ CBAR fields: EID, PID, GA, GB, X1, X2, X3, OFFT, PA, PB
+CBAR     7000001 8000001 6000001 6000002      0.      0.      1.
+CBAR     7000002 8000001 6000002 6000003      0.      0.      1.
+CBAR     7000003 8000001 6000003 6000004      0.      0.      1.
+CBAR     7000004 8000001 6000004 6000005      0.      0.      1.
+CBAR     7000005 8000001 6000005 6000006      0.      0.      1.
+CBAR     7000006 8000001 6000006 6000007      0.      0.      1.
+$PROPERTIES
+$ PSHELL fields: PID, MID1, T
+PSHELL         1       1     .01
+$ PBAR fields: PID, MID, A, I1, I2, J, NSM
+PBAR     8000001       1    .0054.1667-4   1.-124.1667-4
+$MATERIALS
+$ MAT1 fields: MID, E, G, NU, RHO
+MAT1           1   7.+10             .33
+$MASSES
+$ CONM2 fields: EID, G, CID, M, X1, X2, X3, I11, I21, I22, I31, I32, I33
+CONM2    9000001 6000001              0.
+CONM2    9000002 6000002              0.
+CONM2    9000003 6000003            13.5
+CONM2    9000004 6000004              0.
+CONM2    9000005 6000005              0.
+CONM2    9000006 6000006              0.
+CONM2    9000007 6000007              0.
+$DYNAMIC
+$ EIGRL fields: SID, V1, V2, ND, MSGLVL, MAXSET, SHFSCL, NORM, ...
+EIGRL          1     -1.              12
+$CONSTRAINTS
+$ SUPORT1 fields: SID, ID1, C1, ID2, C2, ID3, C3, ...
+SUPORT1        1       1     123       2      23       3       3

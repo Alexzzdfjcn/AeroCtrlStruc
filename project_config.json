@@ -1,0 +1,156 @@
+{
+  "input_dat": "data/HTFJ/HTFJ_coarse.dat",
+  "output_dir": "output/HTFJ_coarse",
+  "unit_system": "SI",
+  "reference_point": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "p_inf": 35601,
+  "rho_inf": 0.52517,
+  "v_inf": 184.8393,
+  "q_inf": 8971.365,
+  "use_cp": false,
+  "structural_grid_id_offset": 1,
+  "aero_grid_id_offset": 1000001,
+  "structural_element_id_offset": 1,
+  "aero_element_id_offset": 2000001,
+  "component_pid_map": {},
+  "component_cmpid_map": {},
+  "component_thickness_map": {},
+  "material_properties": {
+    "youngs_modulus": 70000000000.0,
+    "poisson_ratio": 0.33,
+    "density": 2700.0,
+    "shear_modulus": null
+  },
+  "case_name": "HTFJ_case",
+  "export_csv": true,
+  "spline_enabled": true,
+  "sol101_enabled": true,
+  "sol144_enabled": true,
+  "support_mode": "free_trim",
+  "pressure_sign": -1.0,
+  "mapping_method": "area_weighted",
+  "coordinate_scale": 100.0,
+  "mass_model": "beam_conm2",
+  "print_mass_summary": true,
+  "beam_element_type": "CBAR",
+  "beam_default_segments": 6,
+  "beam_component_axis_map": {
+    "body": "x",
+    "chuiwei": "z",
+    "jiyi_ight": "y",
+    "jiyi_left": "y",
+    "shuiwei_right": "y",
+    "shuiwei_left": "y"
+  },
+  "beam_grid_id_offset": 6000001,
+  "beam_element_id_offset": 7000001,
+  "beam_property_id_offset": 8000001,
+  "conm2_id_offset": 9000001,
+  "rbe3_id_offset": 10000001,
+  "bdf_field_format": "small",
+  "component_name_map": {},
+  "min_area": 1e-12,
+  "expected_normal_direction": "outward",
+  "structural_cp": 0,
+  "structural_cd": 0,
+  "structural_ps": "",
+  "structural_seid": 0,
+  "aerodynamic_cp": 0,
+  "default_thickness": 0.01,
+  "material_id": 1,
+  "spline_usage": "BOTH",
+  "spline_method": "FPS6",
+  "spline_methvs": "VS6",
+  "spline_vstype": "AERO",
+  "spline_cid": 0,
+  "spline_dz": 0.0,
+  "spline_dzr": null,
+  "spline_methcon": "",
+  "spline_ngrid": null,
+  "spline_eltol": null,
+  "spline_ncycle": null,
+  "spline_augwei": null,
+  "spline_aelist_id_offset": 3000001,
+  "spline_vsurface_aelist_id_offset": 3500001,
+  "spline_struct_set_id_offset": 4000001,
+  "spline_id_offset": 5000001,
+  "aeparm_variables": [],
+  "aestat_variables": [
+    {
+      "id": 5001,
+      "label": "ANGLEA"
+    },
+    {
+      "id": 5002,
+      "label": "PITCH"
+    },
+    {
+      "id": 5003,
+      "label": "URDD3"
+    },
+    {
+      "id": 5004,
+      "label": "URDD5"
+    }
+  ],
+  "aepress_mach": 0.6,
+  "aepress_symxz": "ASYMM",
+  "aepress_symxy": "ASYMM",
+  "aepress_dmij_name": "CFDPRS",
+  "aepress_dmiji_name": "",
+  "uxvec_id": 101,
+  "uxvec_intercpt_value": 0.0,
+  "uxvec_extra_fields": [],
+  "dmij_row_component": 3,
+  "dmij_value_mode": "cp_per_q",
+  "trim_id": 1,
+  "trim_type": "TRIM",
+  "trim_aeqr": 1.0,
+  "suport1_id": 1,
+  "eigrl_id": 1,
+  "eigrl_v1": -1.0,
+  "eigrl_nd": 12,
+  "trim_variables": [
+    {
+      "label": "ANGLEA",
+      "value": 0.0
+    },
+    {
+      "label": "PITCH ",
+      "value": 0.0
+    },
+    {
+      "label": "URDD3",
+      "value": 0.0
+    },
+    {
+      "label": "URDD5",
+      "value": 0.0
+    }
+  ],
+  "aeconfig_name": "RAERO",
+  "aeuxref_mode": "TRIM",
+  "aeros_acsid": 0,
+  "aeros_rcsid": 0,
+  "aeros_cref": null,
+  "aeros_bref": null,
+  "aeros_sref": null,
+  "executive_lines_sol101": [],
+  "executive_lines_sol144": [],
+  "extra_case_control_lines_sol101": [],
+  "extra_case_control_lines_sol144": [
+    "ECHO = NONE",
+    "SUBCASE 1",
+    "STRESS = ALL",
+    "FORCE  = ALL",
+    "AEROF  = ALL",
+    "APRES  = ALL",
+    "  DISPLACEMENT(PLOT) = ALL"],
+  "extra_pressure_comments": [
+    "External aerodynamic trim cards are written to aero_trim.bdf and the DMIJ matrix is written to aero_pressure_dmij.bdf."
+  ]
+}
