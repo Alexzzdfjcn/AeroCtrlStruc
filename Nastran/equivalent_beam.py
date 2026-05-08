@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import csv
-from collections import defaultdict
+from collections import defaultdict, deque
+from dataclasses import dataclass
 from pathlib import Path
 
 from config import ProjectConfig
@@ -9,6 +10,7 @@ from mesh.mesh_data import (
     BeamElement,
     BeamNode,
     BeamProperty,
+    ComponentInfo,
     ComponentMassEstimate,
     ConcentratedMass,
     EquivalentBeamModel,
@@ -21,6 +23,43 @@ from mesh.normals import compute_element_geometry
 
 
 AXIS_INDEX = {"x": 0, "y": 1, "z": 2}
+_BRANCH_ROLES = {"wing", "horizontal_tail", "vertical_tail"}
+
+
+@dataclass
+class _ComponentRecord:
+    component: ComponentInfo
+    nodes: list[PreparedNode]
+    elements: list[PreparedSurfaceElement]
+    role: str
+    axis: str
+    area: float
+    mass: float
+
+
+@dataclass
+class _Distribution:
+    masses: list[float]
+    inertias: list[list[float]]
+
+
+@dataclass
+class _BranchSide:
+    record: _ComponentRecord
+    root_xyz: tuple[float, float, float]
+    tip_xyz: tuple[float, float, float]
+
+
+@dataclass
+class _BranchDefinition:
+    sides: list[_BranchSide]
+    attach_x: float
+    axis: str
+    paired: bool
+
+
+def _distance_squared(point_a: tuple[float, float, float], point_b: tuple[float, float, float]) -> float:
+    return sum((coord_a - coord_b) ** 2 for coord_a, coord_b in zip(point_a, point_b))
 
 
 def _axis_for_component(component_name: str, zone_name: str, mesh_nodes: list[PreparedNode], config: ProjectConfig) -> str:
@@ -32,6 +71,26 @@ def _axis_for_component(component_name: str, zone_name: str, mesh_nodes: list[Pr
         values = [node.xyz[axis_index] for node in mesh_nodes]
         extents.append(max(values) - min(values))
     return ("x", "y", "z")[extents.index(max(extents))]
+
+
+def _role_for_component(component_name: str, zone_name: str, config: ProjectConfig) -> str:
+    configured_role = (
+        config.beam_component_role_map.get(component_name)
+        or config.beam_component_role_map.get(zone_name)
+    )
+    if configured_role:
+        return str(configured_role).lower()
+
+    lowered = component_name.lower()
+    if lowered == "body":
+        return "fuselage"
+    if "chuiwei" in lowered:
+        return "vertical_tail"
+    if "jiyi" in lowered:
+        return "wing"
+    if "shuiwei" in lowered:
+        return "horizontal_tail"
+    return "generic"
 
 
 def _beam_orientation(axis: str) -> tuple[float, float, float]:
@@ -75,13 +134,181 @@ def _transverse_extents(nodes: list[PreparedNode], axis_index: int) -> tuple[flo
     return max(extents[0], 1.0e-6), max(extents[1], 1.0e-6)
 
 
-def _element_centroid(mesh: PreparedSurfaceMesh, element: PreparedSurfaceElement) -> tuple[float, float, float]:
-    _, _, centroid = compute_element_geometry(mesh, element.node_refs)
-    return centroid
-
-
 def _component_elements(mesh: PreparedSurfaceMesh, zone_name: str) -> list[PreparedSurfaceElement]:
     return [element for element in mesh.elements if element.zone_name == zone_name]
+
+
+def _record_area_mass(mesh: PreparedSurfaceMesh, component: ComponentInfo, elements: list[PreparedSurfaceElement], config: ProjectConfig) -> tuple[float, float]:
+    area = 0.0
+    for element in elements:
+        element_area, _, _ = compute_element_geometry(mesh, element.node_refs)
+        area += element_area
+    mass = area * component.thickness * config.material_properties.density
+    return area, mass
+
+
+def _mean_xyz(nodes: list[PreparedNode]) -> tuple[float, float, float]:
+    return tuple(sum(node.xyz[index] for node in nodes) / len(nodes) for index in range(3))  # type: ignore[return-value]
+
+
+def _boundary_midpoint_by_abs_axis(nodes: list[PreparedNode], axis_index: int, use_tip: bool) -> tuple[float, float, float]:
+    abs_values = [abs(node.xyz[axis_index]) for node in nodes]
+    target = max(abs_values) if use_tip else min(abs_values)
+    span = max(abs_values) - min(abs_values)
+    tolerance = max(span * 0.05, 1.0e-8)
+    selected = [node for node in nodes if abs(abs(node.xyz[axis_index]) - target) <= tolerance]
+    if not selected:
+        selected = [min(nodes, key=lambda node: abs(abs(node.xyz[axis_index]) - target))]
+    return _mean_xyz(selected)
+
+
+def _boundary_midpoint_by_axis(nodes: list[PreparedNode], axis_index: int, use_max: bool) -> tuple[float, float, float]:
+    values = [node.xyz[axis_index] for node in nodes]
+    target = max(values) if use_max else min(values)
+    span = max(values) - min(values)
+    tolerance = max(span * 0.05, 1.0e-8)
+    selected = [node for node in nodes if abs(node.xyz[axis_index] - target) <= tolerance]
+    if not selected:
+        selected = [min(nodes, key=lambda node: abs(node.xyz[axis_index] - target))]
+    return _mean_xyz(selected)
+
+
+def _positive_y_projection(xyz: tuple[float, float, float]) -> tuple[float, float, float]:
+    return (xyz[0], abs(xyz[1]), xyz[2])
+
+
+def _symmetric_average(
+    xyz_a: tuple[float, float, float],
+    xyz_b: tuple[float, float, float],
+) -> tuple[float, float, float]:
+    pos_a = _positive_y_projection(xyz_a)
+    pos_b = _positive_y_projection(xyz_b)
+    return (
+        0.5 * (pos_a[0] + pos_b[0]),
+        0.5 * (pos_a[1] + pos_b[1]),
+        0.5 * (pos_a[2] + pos_b[2]),
+    )
+
+
+def _component_root_tip(record: _ComponentRecord) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+    if record.role in {"wing", "horizontal_tail"}:
+        return (
+            _boundary_midpoint_by_abs_axis(record.nodes, AXIS_INDEX["y"], use_tip=False),
+            _boundary_midpoint_by_abs_axis(record.nodes, AXIS_INDEX["y"], use_tip=True),
+        )
+    if record.role == "vertical_tail":
+        return (
+            _boundary_midpoint_by_axis(record.nodes, AXIS_INDEX["z"], use_max=False),
+            _boundary_midpoint_by_axis(record.nodes, AXIS_INDEX["z"], use_max=True),
+        )
+    axis_index = AXIS_INDEX[record.axis]
+    return (
+        _boundary_midpoint_by_axis(record.nodes, axis_index, use_max=False),
+        _boundary_midpoint_by_axis(record.nodes, axis_index, use_max=True),
+    )
+
+
+def _unique_sorted(values: list[float], tolerance: float) -> list[float]:
+    if not values:
+        return []
+    sorted_values = sorted(values)
+    unique = [sorted_values[0]]
+    for value in sorted_values[1:]:
+        if abs(value - unique[-1]) > tolerance:
+            unique.append(value)
+    return unique
+
+
+def _clamp(value: float, lower: float, upper: float) -> float:
+    return min(max(value, lower), upper)
+
+
+def _nearest_beam_node(point: tuple[float, float, float], beam_nodes: list[BeamNode]) -> BeamNode:
+    return min(beam_nodes, key=lambda beam_node: _distance_squared(point, beam_node.xyz))
+
+
+def _distribute_elements_to_nodes(
+    mesh: PreparedSurfaceMesh,
+    record: _ComponentRecord,
+    station_nodes: list[BeamNode],
+) -> _Distribution:
+    masses = [0.0 for _ in station_nodes]
+    inertias = [[0.0, 0.0, 0.0] for _ in station_nodes]
+    for element in record.elements:
+        area, _, centroid = compute_element_geometry(mesh, element.node_refs)
+        element_mass = area * record.component.thickness
+        # Density is applied by callers through record.mass scaling when needed.
+        station = station_nodes.index(_nearest_beam_node(centroid, station_nodes))
+        beam_xyz = station_nodes[station].xyz
+        dx = centroid[0] - beam_xyz[0]
+        dy = centroid[1] - beam_xyz[1]
+        dz = centroid[2] - beam_xyz[2]
+        masses[station] += element_mass
+        inertias[station][0] += element_mass * (dy * dy + dz * dz)
+        inertias[station][1] += element_mass * (dx * dx + dz * dz)
+        inertias[station][2] += element_mass * (dx * dx + dy * dy)
+    return _Distribution(masses=masses, inertias=inertias)
+
+
+def _scale_distribution(distribution: _Distribution, target_mass: float, density: float) -> _Distribution:
+    raw_mass = sum(distribution.masses) * density
+    if raw_mass <= 0.0:
+        return _Distribution(
+            masses=[0.0 for _ in distribution.masses],
+            inertias=[[0.0, 0.0, 0.0] for _ in distribution.inertias],
+        )
+    scale = target_mass / raw_mass
+    return _Distribution(
+        masses=[mass * density * scale for mass in distribution.masses],
+        inertias=[
+            [inertia_component * density * scale for inertia_component in inertia]
+            for inertia in distribution.inertias
+        ],
+    )
+
+
+def _combine_symmetric_distributions(distribution_a: _Distribution, distribution_b: _Distribution) -> _Distribution:
+    return _Distribution(
+        masses=[
+            0.5 * (mass_a + mass_b)
+            for mass_a, mass_b in zip(distribution_a.masses, distribution_b.masses)
+        ],
+        inertias=[
+            [
+                0.5 * (inertia_a[index] + inertia_b[index])
+                for index in range(3)
+            ]
+            for inertia_a, inertia_b in zip(distribution_a.inertias, distribution_b.inertias)
+        ],
+    )
+
+
+def _surface_nodes_by_nearest_ref(record: _ComponentRecord, ref_nodes: list[BeamNode]) -> dict[int, set[int]]:
+    groups: dict[int, set[int]] = {beam_node.nid: set() for beam_node in ref_nodes}
+    for node in record.nodes:
+        ref_node = _nearest_beam_node(node.xyz, ref_nodes)
+        groups[ref_node.nid].add(node.structural_nid)
+    return groups
+
+
+def _beam_graph_is_connected(beam_nodes: list[BeamNode], beam_elements: list[BeamElement]) -> bool:
+    if not beam_nodes:
+        return True
+    node_ids = {node.nid for node in beam_nodes}
+    graph: dict[int, set[int]] = {node_id: set() for node_id in node_ids}
+    for element in beam_elements:
+        graph.setdefault(element.ga, set()).add(element.gb)
+        graph.setdefault(element.gb, set()).add(element.ga)
+    start = beam_nodes[0].nid
+    visited = {start}
+    queue: deque[int] = deque([start])
+    while queue:
+        node_id = queue.popleft()
+        for neighbor in graph.get(node_id, set()):
+            if neighbor not in visited:
+                visited.add(neighbor)
+                queue.append(neighbor)
+    return node_ids <= visited
 
 
 def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig) -> EquivalentBeamModel | None:
@@ -101,61 +328,22 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
     next_conm2_id = config.conm2_id_offset
     next_rbe3_id = config.rbe3_id_offset
 
-    for component in mesh.components:
-        component_nodes = [
-            node
-            for node in mesh.nodes
-            if component.structural_node_start <= node.structural_nid <= component.structural_node_end
-        ]
-        component_elements = _component_elements(mesh, component.zone_name)
-        if not component_nodes or not component_elements:
-            continue
+    def add_beam_node(xyz: tuple[float, float, float], component_name: str, station_index: int) -> BeamNode:
+        nonlocal next_beam_nid
+        beam_node = BeamNode(
+            nid=next_beam_nid,
+            xyz=xyz,
+            component_name=component_name,
+            station_index=station_index,
+        )
+        beam_nodes.append(beam_node)
+        next_beam_nid += 1
+        return beam_node
 
-        axis = _axis_for_component(component.component_name, component.zone_name, component_nodes, config)
-        axis_index = AXIS_INDEX[axis]
-        axis_values = [node.xyz[axis_index] for node in component_nodes]
-        axis_min = min(axis_values)
-        axis_max = max(axis_values)
-        length = max(axis_max - axis_min, 1.0e-6)
-        segment_count = config.beam_default_segments
-        station_count = segment_count + 1
-
-        station_nodes: list[BeamNode] = []
-        for station in range(station_count):
-            beam_node = BeamNode(
-                nid=next_beam_nid,
-                xyz=_beam_node_xyz(component_nodes, axis_index, axis_min, axis_max, station, station_count),
-                component_name=component.component_name,
-                station_index=station,
-            )
-            station_nodes.append(beam_node)
-            beam_nodes.append(beam_node)
-            next_beam_nid += 1
-
-        transverse_1, transverse_2 = _transverse_extents(component_nodes, axis_index)
-        component_area = 0.0
-        nodal_masses = [0.0 for _ in range(station_count)]
-        nodal_inertia = [[0.0, 0.0, 0.0] for _ in range(station_count)]
-        surface_nodes_by_station: dict[int, set[int]] = defaultdict(set)
-
-        for element in component_elements:
-            area, _, centroid = compute_element_geometry(mesh, element.node_refs)
-            element_mass = area * component.thickness * config.material_properties.density
-            component_area += area
-            station = _station_index(centroid[axis_index], axis_min, axis_max, station_count)
-            beam_xyz = station_nodes[station].xyz
-            dx = centroid[0] - beam_xyz[0]
-            dy = centroid[1] - beam_xyz[1]
-            dz = centroid[2] - beam_xyz[2]
-            nodal_masses[station] += element_mass
-            nodal_inertia[station][0] += element_mass * (dy * dy + dz * dz)
-            nodal_inertia[station][1] += element_mass * (dx * dx + dz * dz)
-            nodal_inertia[station][2] += element_mass * (dx * dx + dy * dy)
-            for node_ref in element.node_refs:
-                surface_nodes_by_station[station].add(mesh.node_by_ref(node_ref).structural_nid)
-
-        component_mass = sum(nodal_masses)
-        beam_area = max(component_mass / max(config.material_properties.density * length, 1.0e-12), 1.0e-8)
+    def add_property(record: _ComponentRecord, mass: float, length: float, axis: str) -> BeamProperty:
+        nonlocal next_property_id
+        transverse_1, transverse_2 = _transverse_extents(record.nodes, AXIS_INDEX[axis])
+        beam_area = max(mass / max(config.material_properties.density * length, 1.0e-12), 1.0e-8)
         i1 = beam_area * transverse_1 * transverse_1 / 12.0
         i2 = beam_area * transverse_2 * transverse_2 / 12.0
         beam_property = BeamProperty(
@@ -165,58 +353,359 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
             i1=max(i1, 1.0e-12),
             i2=max(i2, 1.0e-12),
             j=max(i1 + i2, 1.0e-12),
-            component_name=component.component_name,
+            component_name=record.component.component_name,
         )
         beam_properties.append(beam_property)
         next_property_id += 1
+        return beam_property
 
-        for station in range(segment_count):
-            beam_elements.append(
-                BeamElement(
-                    eid=next_beam_eid,
-                    pid=beam_property.pid,
-                    ga=station_nodes[station].nid,
-                    gb=station_nodes[station + 1].nid,
-                    orientation=_beam_orientation(axis),
-                    component_name=component.component_name,
-                )
-            )
-            next_beam_eid += 1
-
-        for station, beam_node in enumerate(station_nodes):
-            ixx, iyy, izz = nodal_inertia[station]
-            concentrated_masses.append(
-                ConcentratedMass(
-                    eid=next_conm2_id,
-                    nid=beam_node.nid,
-                    mass=nodal_masses[station],
-                    inertia=(ixx, 0.0, iyy, 0.0, 0.0, izz),
-                    component_name=component.component_name,
-                )
-            )
-            next_conm2_id += 1
-            independent_nids = sorted(surface_nodes_by_station.get(station, set()))
-            if independent_nids:
-                rbe3_connections.append(
-                    Rbe3Connection(
-                        eid=next_rbe3_id,
-                        refgrid=beam_node.nid,
-                        independent_nids=independent_nids,
-                        component_name=component.component_name,
-                    )
-                )
-                next_rbe3_id += 1
-
-        mass_estimates.append(
-            ComponentMassEstimate(
-                zone_name=component.zone_name,
-                component_name=component.component_name,
-                area=component_area,
-                thickness=component.thickness,
-                density=config.material_properties.density,
-                mass=component_mass,
+    def add_beam_element(pid: int, ga: int, gb: int, axis: str, component_name: str) -> None:
+        nonlocal next_beam_eid
+        beam_elements.append(
+            BeamElement(
+                eid=next_beam_eid,
+                pid=pid,
+                ga=ga,
+                gb=gb,
+                orientation=_beam_orientation(axis),
+                component_name=component_name,
             )
         )
+        next_beam_eid += 1
+
+    def add_conm2(nid: int, mass: float, inertia: list[float], component_name: str) -> None:
+        nonlocal next_conm2_id
+        concentrated_masses.append(
+            ConcentratedMass(
+                eid=next_conm2_id,
+                nid=nid,
+                mass=mass,
+                inertia=(inertia[0], 0.0, inertia[1], 0.0, 0.0, inertia[2]),
+                component_name=component_name,
+            )
+        )
+        next_conm2_id += 1
+
+    def add_rbe3(refgrid: int, independent_nids: set[int], component_name: str) -> None:
+        nonlocal next_rbe3_id
+        if not independent_nids:
+            return
+        rbe3_connections.append(
+            Rbe3Connection(
+                eid=next_rbe3_id,
+                refgrid=refgrid,
+                independent_nids=sorted(independent_nids),
+                component_name=component_name,
+            )
+        )
+        next_rbe3_id += 1
+
+    records: list[_ComponentRecord] = []
+    for component in mesh.components:
+        component_nodes = [
+            node
+            for node in mesh.nodes
+            if component.structural_node_start <= node.structural_nid <= component.structural_node_end
+        ]
+        component_elements = _component_elements(mesh, component.zone_name)
+        if not component_nodes or not component_elements:
+            continue
+        area, mass = _record_area_mass(mesh, component, component_elements, config)
+        records.append(
+            _ComponentRecord(
+                component=component,
+                nodes=component_nodes,
+                elements=component_elements,
+                role=_role_for_component(component.component_name, component.zone_name, config),
+                axis=_axis_for_component(component.component_name, component.zone_name, component_nodes, config),
+                area=area,
+                mass=mass,
+            )
+        )
+
+    def add_mass_estimate(record: _ComponentRecord, area: float | None = None, mass: float | None = None) -> None:
+        mass_estimates.append(
+            ComponentMassEstimate(
+                zone_name=record.component.zone_name,
+                component_name=record.component.component_name,
+                area=record.area if area is None else area,
+                thickness=record.component.thickness,
+                density=config.material_properties.density,
+                mass=record.mass if mass is None else mass,
+            )
+        )
+
+    def add_legacy_component(record: _ComponentRecord) -> None:
+        axis_index = AXIS_INDEX[record.axis]
+        axis_values = [node.xyz[axis_index] for node in record.nodes]
+        axis_min = min(axis_values)
+        axis_max = max(axis_values)
+        length = max(axis_max - axis_min, 1.0e-6)
+        segment_count = config.beam_default_segments
+        station_count = segment_count + 1
+
+        station_nodes = [
+            add_beam_node(
+                _beam_node_xyz(record.nodes, axis_index, axis_min, axis_max, station, station_count),
+                record.component.component_name,
+                station,
+            )
+            for station in range(station_count)
+        ]
+        beam_property = add_property(record, record.mass, length, record.axis)
+        distribution = _Distribution(
+            masses=[0.0 for _ in station_nodes],
+            inertias=[[0.0, 0.0, 0.0] for _ in station_nodes],
+        )
+        surface_nodes_by_station: dict[int, set[int]] = defaultdict(set)
+        for element in record.elements:
+            area, _, centroid = compute_element_geometry(mesh, element.node_refs)
+            element_mass = area * record.component.thickness * config.material_properties.density
+            station = _station_index(centroid[axis_index], axis_min, axis_max, station_count)
+            beam_xyz = station_nodes[station].xyz
+            dx = centroid[0] - beam_xyz[0]
+            dy = centroid[1] - beam_xyz[1]
+            dz = centroid[2] - beam_xyz[2]
+            distribution.masses[station] += element_mass
+            distribution.inertias[station][0] += element_mass * (dy * dy + dz * dz)
+            distribution.inertias[station][1] += element_mass * (dx * dx + dz * dz)
+            distribution.inertias[station][2] += element_mass * (dx * dx + dy * dy)
+            for node_ref in element.node_refs:
+                surface_nodes_by_station[station].add(mesh.node_by_ref(node_ref).structural_nid)
+        for station in range(segment_count):
+            add_beam_element(
+                beam_property.pid,
+                station_nodes[station].nid,
+                station_nodes[station + 1].nid,
+                record.axis,
+                record.component.component_name,
+            )
+        for station, beam_node in enumerate(station_nodes):
+            add_conm2(
+                beam_node.nid,
+                distribution.masses[station],
+                distribution.inertias[station],
+                record.component.component_name,
+            )
+            add_rbe3(beam_node.nid, surface_nodes_by_station.get(station, set()), record.component.component_name)
+        add_mass_estimate(record)
+
+    fuselage_records = [record for record in records if record.role == "fuselage"]
+    use_branched_topology = (
+        config.beam_topology.lower() == "branched_two_segment"
+        and bool(fuselage_records)
+    )
+    if not use_branched_topology:
+        for record in records:
+            add_legacy_component(record)
+        return EquivalentBeamModel(
+            mass_estimates=mass_estimates,
+            beam_properties=beam_properties,
+            beam_nodes=beam_nodes,
+            beam_elements=beam_elements,
+            concentrated_masses=concentrated_masses,
+            rbe3_connections=rbe3_connections,
+        )
+
+    fuselage = fuselage_records[0]
+    records_by_name = {record.component.component_name: record for record in records}
+    processed_branch_names: set[str] = set()
+    branch_definitions: list[_BranchDefinition] = []
+
+    for pair in config.beam_symmetric_component_pairs:
+        if len(pair) != 2:
+            continue
+        record_a = records_by_name.get(pair[0])
+        record_b = records_by_name.get(pair[1])
+        if record_a is None or record_b is None:
+            continue
+        if record_a.role not in _BRANCH_ROLES or record_b.role not in _BRANCH_ROLES:
+            continue
+        root_a, tip_a = _component_root_tip(record_a)
+        root_b, tip_b = _component_root_tip(record_b)
+        root_standard = _symmetric_average(root_a, root_b)
+        tip_standard = _symmetric_average(tip_a, tip_b)
+        sides = []
+        for record in (record_a, record_b):
+            sign = 1.0 if _mean_xyz(record.nodes)[1] >= 0.0 else -1.0
+            sides.append(
+                _BranchSide(
+                    record=record,
+                    root_xyz=(root_standard[0], sign * root_standard[1], root_standard[2]),
+                    tip_xyz=(tip_standard[0], sign * tip_standard[1], tip_standard[2]),
+                )
+            )
+        branch_definitions.append(
+            _BranchDefinition(
+                sides=sides,
+                attach_x=root_standard[0],
+                axis="y",
+                paired=True,
+            )
+        )
+        processed_branch_names.update({record_a.component.component_name, record_b.component.component_name})
+
+    for record in records:
+        if record is fuselage or record.component.component_name in processed_branch_names:
+            continue
+        if record.role in _BRANCH_ROLES:
+            root_xyz, tip_xyz = _component_root_tip(record)
+            branch_definitions.append(
+                _BranchDefinition(
+                    sides=[_BranchSide(record=record, root_xyz=root_xyz, tip_xyz=tip_xyz)],
+                    attach_x=root_xyz[0],
+                    axis=record.axis,
+                    paired=False,
+                )
+            )
+            processed_branch_names.add(record.component.component_name)
+
+    body_x_values = [node.xyz[0] for node in fuselage.nodes]
+    body_x_min = min(body_x_values)
+    body_x_max = max(body_x_values)
+    body_station_xs = [
+        body_x_min + (body_x_max - body_x_min) * station / config.beam_default_segments
+        for station in range(config.beam_default_segments + 1)
+    ]
+    for branch in branch_definitions:
+        body_station_xs.append(_clamp(branch.attach_x, body_x_min, body_x_max))
+    body_station_xs = _unique_sorted(body_station_xs, config.beam_attach_tolerance)
+
+    body_center_z = sum(node.xyz[2] for node in fuselage.nodes) / len(fuselage.nodes)
+    body_station_nodes: list[BeamNode] = []
+    for station_index, x_value in enumerate(body_station_xs):
+        body_station_nodes.append(
+            add_beam_node((x_value, 0.0, body_center_z), fuselage.component.component_name, station_index)
+        )
+
+    body_property = add_property(fuselage, fuselage.mass, max(body_x_max - body_x_min, 1.0e-6), "x")
+    for first_node, second_node in zip(body_station_nodes, body_station_nodes[1:]):
+        add_beam_element(body_property.pid, first_node.nid, second_node.nid, "x", fuselage.component.component_name)
+
+    body_distribution = _Distribution(
+        masses=[0.0 for _ in body_station_nodes],
+        inertias=[[0.0, 0.0, 0.0] for _ in body_station_nodes],
+    )
+    body_surface_groups = _surface_nodes_by_nearest_ref(fuselage, body_station_nodes)
+    for element in fuselage.elements:
+        area, _, centroid = compute_element_geometry(mesh, element.node_refs)
+        element_mass = area * fuselage.component.thickness * config.material_properties.density
+        station = body_station_nodes.index(_nearest_beam_node(centroid, body_station_nodes))
+        beam_xyz = body_station_nodes[station].xyz
+        dx = centroid[0] - beam_xyz[0]
+        dy = centroid[1] - beam_xyz[1]
+        dz = centroid[2] - beam_xyz[2]
+        body_distribution.masses[station] += element_mass
+        body_distribution.inertias[station][0] += element_mass * (dy * dy + dz * dz)
+        body_distribution.inertias[station][1] += element_mass * (dx * dx + dz * dz)
+        body_distribution.inertias[station][2] += element_mass * (dx * dx + dy * dy)
+
+    for station, beam_node in enumerate(body_station_nodes):
+        add_conm2(
+            beam_node.nid,
+            body_distribution.masses[station],
+            body_distribution.inertias[station],
+            fuselage.component.component_name,
+        )
+        add_rbe3(beam_node.nid, body_surface_groups.get(beam_node.nid, set()), fuselage.component.component_name)
+    add_mass_estimate(fuselage)
+
+    def body_attach_node(attach_x: float) -> BeamNode:
+        clamped_x = _clamp(attach_x, body_x_min, body_x_max)
+        return min(body_station_nodes, key=lambda beam_node: abs(beam_node.xyz[0] - clamped_x))
+
+    for branch in branch_definitions:
+        attach_node = body_attach_node(branch.attach_x)
+        if branch.paired and len(branch.sides) == 2:
+            side_a, side_b = branch.sides
+            total_pair_mass = side_a.record.mass + side_b.record.mass
+            total_pair_area = side_a.record.area + side_b.record.area
+            side_mass = 0.5 * total_pair_mass
+            side_area = 0.5 * total_pair_area
+
+            side_nodes: dict[str, tuple[BeamNode, BeamNode]] = {}
+            raw_distributions: list[_Distribution] = []
+            for side in branch.sides:
+                root_node = add_beam_node(side.root_xyz, side.record.component.component_name, 0)
+                tip_node = add_beam_node(side.tip_xyz, side.record.component.component_name, 1)
+                side_nodes[side.record.component.component_name] = (root_node, tip_node)
+                raw_distributions.append(
+                    _scale_distribution(
+                        _distribute_elements_to_nodes(mesh, side.record, [root_node, tip_node]),
+                        side.record.mass,
+                        config.material_properties.density,
+                    )
+                )
+                length = (
+                    _distance_squared(attach_node.xyz, root_node.xyz) ** 0.5
+                    + _distance_squared(root_node.xyz, tip_node.xyz) ** 0.5
+                )
+                beam_property = add_property(side.record, side_mass, max(length, 1.0e-6), branch.axis)
+                add_beam_element(
+                    beam_property.pid,
+                    attach_node.nid,
+                    root_node.nid,
+                    branch.axis,
+                    side.record.component.component_name,
+                )
+                add_beam_element(
+                    beam_property.pid,
+                    root_node.nid,
+                    tip_node.nid,
+                    branch.axis,
+                    side.record.component.component_name,
+                )
+
+            symmetric_distribution = _combine_symmetric_distributions(raw_distributions[0], raw_distributions[1])
+            for side in branch.sides:
+                root_node, tip_node = side_nodes[side.record.component.component_name]
+                for station_index, beam_node in enumerate([root_node, tip_node]):
+                    add_conm2(
+                        beam_node.nid,
+                        symmetric_distribution.masses[station_index],
+                        symmetric_distribution.inertias[station_index],
+                        side.record.component.component_name,
+                    )
+                surface_groups = _surface_nodes_by_nearest_ref(side.record, [attach_node, root_node, tip_node])
+                for ref_node in [attach_node, root_node, tip_node]:
+                    add_rbe3(ref_node.nid, surface_groups.get(ref_node.nid, set()), side.record.component.component_name)
+                add_mass_estimate(side.record, area=side_area, mass=side_mass)
+        else:
+            side = branch.sides[0]
+            root_node = add_beam_node(side.root_xyz, side.record.component.component_name, 0)
+            tip_node = add_beam_node(side.tip_xyz, side.record.component.component_name, 1)
+            length = (
+                _distance_squared(attach_node.xyz, root_node.xyz) ** 0.5
+                + _distance_squared(root_node.xyz, tip_node.xyz) ** 0.5
+            )
+            beam_property = add_property(side.record, side.record.mass, max(length, 1.0e-6), branch.axis)
+            add_beam_element(beam_property.pid, attach_node.nid, root_node.nid, branch.axis, side.record.component.component_name)
+            add_beam_element(beam_property.pid, root_node.nid, tip_node.nid, branch.axis, side.record.component.component_name)
+            distribution = _scale_distribution(
+                _distribute_elements_to_nodes(mesh, side.record, [root_node, tip_node]),
+                side.record.mass,
+                config.material_properties.density,
+            )
+            for station_index, beam_node in enumerate([root_node, tip_node]):
+                add_conm2(
+                    beam_node.nid,
+                    distribution.masses[station_index],
+                    distribution.inertias[station_index],
+                    side.record.component.component_name,
+                )
+            surface_groups = _surface_nodes_by_nearest_ref(side.record, [attach_node, root_node, tip_node])
+            for ref_node in [attach_node, root_node, tip_node]:
+                add_rbe3(ref_node.nid, surface_groups.get(ref_node.nid, set()), side.record.component.component_name)
+            add_mass_estimate(side.record)
+
+    for record in records:
+        if record is fuselage or record.component.component_name in processed_branch_names:
+            continue
+        if record.role not in _BRANCH_ROLES:
+            add_legacy_component(record)
+
+    if not _beam_graph_is_connected(beam_nodes, beam_elements):
+        raise ValueError("Generated equivalent beam skeleton is disconnected.")
 
     return EquivalentBeamModel(
         mass_estimates=mass_estimates,

@@ -46,6 +46,26 @@
     "shuiwei_right": "y",
     "shuiwei_left": "y"
   },
+  "beam_topology": "branched_two_segment",
+  "beam_component_role_map": {
+    "body": "fuselage",
+    "chuiwei": "vertical_tail",
+    "jiyi_ight": "wing",
+    "jiyi_left": "wing",
+    "shuiwei_right": "horizontal_tail",
+    "shuiwei_left": "horizontal_tail"
+  },
+  "beam_symmetric_component_pairs": [
+    [
+      "jiyi_left",
+      "jiyi_ight"
+    ],
+    [
+      "shuiwei_left",
+      "shuiwei_right"
+    ]
+  ],
+  "beam_attach_tolerance": 1e-6,
   "beam_grid_id_offset": 6000001,
   "beam_element_id_offset": 7000001,
   "beam_property_id_offset": 8000001,

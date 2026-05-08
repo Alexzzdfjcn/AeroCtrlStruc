@@ -89,6 +89,90 @@ def _dataset() -> TecplotDataset:
     )
 
 
+def _quad_zone(zone_index: int, zone_name: str, nodes: list[tuple[float, float, float]]) -> TecplotZoneData:
+    return TecplotZoneData(
+        zone_index=zone_index,
+        zone_name=zone_name,
+        zone_type="FETriangle",
+        element_type="CTRIA3",
+        nodes=nodes,
+        pressures=[1.0, 1.0],
+        elements=[(1, 2, 3), (2, 4, 3)],
+        node_count=4,
+        element_count=2,
+        pressure_location="cell-centered",
+    )
+
+
+def _branched_beam_dataset() -> TecplotDataset:
+    return TecplotDataset(
+        zones=[
+            _quad_zone(
+                1,
+                "body",
+                [
+                    (0.0, -0.5, 0.0),
+                    (10.0, -0.5, 0.0),
+                    (0.0, 0.5, 0.2),
+                    (10.0, 0.5, 0.2),
+                ],
+            ),
+            _quad_zone(
+                2,
+                "jiyi_left",
+                [
+                    (4.0, 1.0, 0.0),
+                    (6.0, 1.0, 0.0),
+                    (4.0, 4.0, 0.1),
+                    (6.0, 4.0, 0.1),
+                ],
+            ),
+            _quad_zone(
+                3,
+                "jiyi_ight",
+                [
+                    (4.2, -1.2, 0.2),
+                    (6.2, -1.2, 0.2),
+                    (4.2, -4.2, 0.3),
+                    (6.2, -4.2, 0.3),
+                ],
+            ),
+            _quad_zone(
+                4,
+                "shuiwei_left",
+                [
+                    (7.0, 0.8, 0.0),
+                    (8.0, 0.8, 0.0),
+                    (7.0, 2.0, 0.1),
+                    (8.0, 2.0, 0.1),
+                ],
+            ),
+            _quad_zone(
+                5,
+                "shuiwei_right",
+                [
+                    (7.2, -0.9, 0.2),
+                    (8.2, -0.9, 0.2),
+                    (7.2, -2.1, 0.3),
+                    (8.2, -2.1, 0.3),
+                ],
+            ),
+            _quad_zone(
+                6,
+                "chuiwei",
+                [
+                    (8.0, -0.1, 0.2),
+                    (9.0, 0.1, 0.2),
+                    (8.0, -0.1, 1.5),
+                    (9.0, 0.1, 1.5),
+                ],
+            ),
+        ],
+        variable_names=["X", "Y", "Z", "Pressure"],
+        source_file="branched_dummy.dat",
+    )
+
+
 def _custom_pressure_mapping(values: list[float]) -> PressureMappingResult:
     nodal_pressures = [
         NodalPressureRecord(
@@ -296,6 +380,62 @@ class BdfWriterTest(unittest.TestCase):
         self.assertEqual(config.beam_default_segments + 1, len(beam_model.beam_nodes))
         self.assertEqual(config.beam_default_segments, len(beam_model.beam_elements))
         self.assertIn("total_shell_mass_kg", "\n".join(format_mass_summary_lines(beam_model)))
+
+    def test_branched_equivalent_beam_connects_and_symmetrizes_lifting_surfaces(self) -> None:
+        config = _config("output/test_case")
+        mesh = prepare_surface_mesh(_branched_beam_dataset(), config)
+        beam_model = build_equivalent_beam_model(mesh, config)
+        self.assertIsNotNone(beam_model)
+        assert beam_model is not None
+
+        elements_by_component: dict[str, list] = {}
+        for element in beam_model.beam_elements:
+            elements_by_component.setdefault(element.component_name, []).append(element)
+
+        for component_name in ["jiyi_left", "jiyi_ight", "shuiwei_left", "shuiwei_right", "chuiwei"]:
+            self.assertEqual(2, len(elements_by_component[component_name]))
+
+        nodes_by_component: dict[str, list] = {}
+        for node in beam_model.beam_nodes:
+            nodes_by_component.setdefault(node.component_name, []).append(node)
+
+        for left_name, right_name in [("jiyi_left", "jiyi_ight"), ("shuiwei_left", "shuiwei_right")]:
+            left_nodes = sorted(nodes_by_component[left_name], key=lambda node: node.station_index)
+            right_nodes = sorted(nodes_by_component[right_name], key=lambda node: node.station_index)
+            self.assertEqual(2, len(left_nodes))
+            self.assertEqual(2, len(right_nodes))
+            for left_node, right_node in zip(left_nodes, right_nodes):
+                self.assertAlmostEqual(left_node.xyz[0], right_node.xyz[0])
+                self.assertAlmostEqual(left_node.xyz[2], right_node.xyz[2])
+                self.assertAlmostEqual(left_node.xyz[1], -right_node.xyz[1])
+
+        body_nids = {node.nid for node in nodes_by_component["body"]}
+        for component_name in ["jiyi_left", "jiyi_ight", "shuiwei_left", "shuiwei_right", "chuiwei"]:
+            first_element = sorted(elements_by_component[component_name], key=lambda element: element.eid)[0]
+            self.assertIn(first_element.ga, body_nids)
+
+        masses = {item.component_name: item.mass for item in beam_model.mass_estimates}
+        self.assertAlmostEqual(masses["jiyi_left"], masses["jiyi_ight"])
+        self.assertAlmostEqual(masses["shuiwei_left"], masses["shuiwei_right"])
+        self.assertAlmostEqual(
+            beam_model.total_mass,
+            sum(item.mass for item in beam_model.concentrated_masses),
+        )
+
+        graph: dict[int, set[int]] = {node.nid: set() for node in beam_model.beam_nodes}
+        for element in beam_model.beam_elements:
+            graph[element.ga].add(element.gb)
+            graph[element.gb].add(element.ga)
+        start = beam_model.beam_nodes[0].nid
+        visited = {start}
+        frontier = [start]
+        while frontier:
+            node_id = frontier.pop()
+            for neighbor in graph[node_id]:
+                if neighbor not in visited:
+                    visited.add(neighbor)
+                    frontier.append(neighbor)
+        self.assertEqual(set(graph), visited)
 
     def test_select_free_trim_support_nodes_uses_reference_point_and_rejects_collinear_mesh(self) -> None:
         config = _config("output/test_case")

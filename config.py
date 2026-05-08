@@ -71,6 +71,24 @@ class ProjectConfig:
             "shuiwei_left": "y",
         }
     )
+    beam_topology: str = "branched_two_segment"
+    beam_component_role_map: dict[str, str] = field(
+        default_factory=lambda: {
+            "body": "fuselage",
+            "chuiwei": "vertical_tail",
+            "jiyi_ight": "wing",
+            "jiyi_left": "wing",
+            "shuiwei_right": "horizontal_tail",
+            "shuiwei_left": "horizontal_tail",
+        }
+    )
+    beam_symmetric_component_pairs: list[list[str]] = field(
+        default_factory=lambda: [
+            ["jiyi_left", "jiyi_ight"],
+            ["shuiwei_left", "shuiwei_right"],
+        ]
+    )
+    beam_attach_tolerance: float = 1.0e-6
     beam_grid_id_offset: int = 6000001
     beam_element_id_offset: int = 7000001
     beam_property_id_offset: int = 8000001
@@ -244,11 +262,36 @@ class ProjectConfig:
             raise ValueError("beam_element_type must be either 'CBAR' or 'CBEAM'.")
         if self.beam_default_segments < 1:
             raise ValueError("beam_default_segments must be >= 1.")
+        if self.beam_topology.lower() not in {"component_chain", "branched_two_segment"}:
+            raise ValueError("beam_topology must be either 'component_chain' or 'branched_two_segment'.")
         for component_name, axis in self.beam_component_axis_map.items():
             if str(axis).lower() not in {"x", "y", "z"}:
                 raise ValueError(
                     f"beam_component_axis_map[{component_name!r}] must be one of x, y or z."
                 )
+        allowed_roles = {"fuselage", "wing", "horizontal_tail", "vertical_tail", "generic"}
+        for component_name, role in self.beam_component_role_map.items():
+            if str(role).lower() not in allowed_roles:
+                raise ValueError(
+                    f"beam_component_role_map[{component_name!r}] must be one of "
+                    "fuselage, wing, horizontal_tail, vertical_tail or generic."
+                )
+        if self.beam_attach_tolerance <= 0.0:
+            raise ValueError("beam_attach_tolerance must be positive.")
+        normalized_pairs: list[list[str]] = []
+        for pair_index, pair in enumerate(self.beam_symmetric_component_pairs):
+            if len(pair) != 2:
+                raise ValueError(
+                    f"beam_symmetric_component_pairs[{pair_index}] must contain exactly two component names."
+                )
+            left_name = str(pair[0]).strip()
+            right_name = str(pair[1]).strip()
+            if not left_name or not right_name:
+                raise ValueError("beam_symmetric_component_pairs entries cannot contain blank names.")
+            if left_name == right_name:
+                raise ValueError("beam_symmetric_component_pairs entries must contain two different names.")
+            normalized_pairs.append([left_name, right_name])
+        self.beam_symmetric_component_pairs = normalized_pairs
         id_offsets = {
             "structural_grid_id_offset": self.structural_grid_id_offset,
             "aero_grid_id_offset": self.aero_grid_id_offset,
