@@ -12,6 +12,7 @@ SUBCASE 1
     APRES = ALL
     DISPLACEMENT(PLOT) = ALL
     FORCE = ALL
+    PARAM,POST,-1
     STRESS = ALL
 BEGIN BULK
 INCLUDE 'structure_model.bdf'
