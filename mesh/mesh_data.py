@@ -136,6 +136,9 @@ class EquivalentBeamModel:
     beam_elements: list[BeamElement]
     concentrated_masses: list[ConcentratedMass]
     rbe3_connections: list[Rbe3Connection]
+    center_of_gravity_xyz: tuple[float, float, float] | None = None
+    reference_grid_id: int | None = None
+    reference_point_xyz: tuple[float, float, float] | None = None
 
     @property
     def total_mass(self) -> float:

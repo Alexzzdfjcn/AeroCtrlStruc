@@ -12,9 +12,15 @@ def write_main_sol101(
     structure_filename: str,
     pressure_filename: str,
 ) -> Path:
+    support_case_lines = (
+        [f"  SPC = {config.spc_id}"]
+        if config.support_mode.lower() == "cg_spc_suport"
+        else []
+    )
     case_control_lines = [
         "ECHO = NONE",
         "SUBCASE 1",
+        *support_case_lines,
         *config.extra_case_control_lines_sol101,
     ]
     bulk_lines = [
@@ -44,6 +50,7 @@ def write_main_sol144(
         f"  AECONFIG = {config.aeconfig_name}",
         f"  TRIM = {config.trim_id}",
         f"  AEUXREF = {config.aeuxref_mode}",
+        *((f"  SPC = {config.spc_id}",) if config.support_mode.lower() == "cg_spc_suport" else ()),
         *((
             f"  SUPORT1 = {config.suport1_id}",
             f"  METHOD = {config.eigrl_id}",

@@ -53,7 +53,7 @@ class ProjectConfig:
     spline_enabled: bool = True
     sol101_enabled: bool = True
     sol144_enabled: bool = True
-    support_mode: str = "free_trim"
+    support_mode: str = "cg_spc_suport"
     pressure_sign: float = -1.0
     mapping_method: str = "area_weighted"
     coordinate_scale: float = 100.0
@@ -147,6 +147,10 @@ class ProjectConfig:
     trim_id: int = 1
     trim_type: str = "TRIM"
     trim_aeqr: float = 1.0
+    spc_id: int = 1
+    reference_spc_components: str = "1246"
+    body_spc1_components: str = "246"
+    reference_suport_components: str = "35"
     suport1_id: int = 1
     eigrl_id: int = 1
     eigrl_v1: float = -1.0
@@ -318,8 +322,19 @@ class ProjectConfig:
             raise ValueError("Structural/aero/beam/mass/RBE3 element ID offsets must be unique.")
         if self.bdf_field_format.lower() not in {"small", "large"}:
             raise ValueError("bdf_field_format must be either 'small' or 'large'.")
-        if self.support_mode.lower() not in {"free_trim", "none"}:
-            raise ValueError("support_mode must be either 'free_trim' or 'none'.")
+        if self.support_mode.lower() not in {"cg_spc_suport", "free_trim", "none"}:
+            raise ValueError("support_mode must be 'cg_spc_suport', 'free_trim' or 'none'.")
+        if self.spc_id <= 0:
+            raise ValueError("spc_id must be positive.")
+        for field_name in (
+            "reference_spc_components",
+            "body_spc1_components",
+            "reference_suport_components",
+        ):
+            components = str(getattr(self, field_name)).strip()
+            if not components or any(component not in "123456" for component in components):
+                raise ValueError(f"{field_name} must contain only component numbers 1 through 6.")
+            setattr(self, field_name, components)
         if self.expected_normal_direction.lower() not in {"outward", "inward"}:
             raise ValueError(
                 "expected_normal_direction must be either 'outward' or 'inward'."

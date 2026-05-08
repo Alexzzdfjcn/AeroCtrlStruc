@@ -65,6 +65,7 @@ def _config(output_dir: str) -> ProjectConfig:
         case_name="writer_test",
         bdf_field_format="small",
         coordinate_scale=1.0,
+        component_name_map={"zone": "body"},
     )
 
 
@@ -279,8 +280,13 @@ class BdfWriterTest(unittest.TestCase):
             structure_text = structure_path.read_text(encoding="utf-8")
             self.assertIn("GRID", structure_text)
             self.assertNotIn("GRID*", structure_text)
-            self.assertIn("SUPORT1", structure_text)
-            self.assertIn("EIGRL", structure_text)
+            self.assertIn("PARAM", structure_text)
+            self.assertIn("GRDPNT", structure_text)
+            self.assertIn("SPC", structure_text)
+            self.assertIn("SPC1", structure_text)
+            self.assertIn("SUPORT", structure_text)
+            self.assertNotIn("SUPORT1", structure_text)
+            self.assertNotIn("EIGRL", structure_text)
             self.assertIn("PBAR", structure_text)
             self.assertIn("CBAR", structure_text)
             self.assertIn("CONM2", structure_text)
@@ -288,11 +294,13 @@ class BdfWriterTest(unittest.TestCase):
             self.assertNotIn("$REJECT_LINES", structure_text)
             _assert_aligned_comment(self, structure_text, "MAT1", ["MID", "E", "G", "NU", "RHO"])
             _assert_aligned_comment(self, structure_text, "GRID", ["NID", "CP", "X1", "X2", "X3"])
-            _assert_aligned_comment(self, structure_text, "SUPORT1", ["SID", "ID1", "C1", "ID2", "C2"])
-            _assert_aligned_comment(self, structure_text, "EIGRL", ["SID", "V1", "V2", "ND"])
+            _assert_aligned_comment(self, structure_text, "PARAM", ["N", "V1"])
+            _assert_aligned_comment(self, structure_text, "SPC", ["SID", "G1", "C1", "D1"])
+            _assert_aligned_comment(self, structure_text, "SPC1", ["SID", "C", "G1"])
+            _assert_aligned_comment(self, structure_text, "SUPORT", ["ID1", "C1"])
             _assert_aligned_comment(self, structure_text, "PBAR", ["PID", "MID", "A", "I1"])
             _assert_aligned_comment(self, structure_text, "CONM2", ["EID", "G", "CID", "M"])
-            self.assertIn("$ reference_point = (0.0, 0.0, 0.0)", structure_text)
+            self.assertIn("$ CG-based reference support", structure_text)
 
             aero_text = aero_path.read_text(encoding="utf-8")
             self.assertIn("AEROS", aero_text)
@@ -363,9 +371,16 @@ class BdfWriterTest(unittest.TestCase):
             _assert_aligned_comment(self, spline_text, "SET1", ["SID", "ID1", "ID2"])
             _assert_aligned_comment(self, spline_text, "SPLINE6", ["EID", "CAERO", "AELIST"])
             _assert_aligned_comment(self, spline_text, "RBE3", ["EID", "REFG", "REFC"])
+            assert beam_model is not None
+            beam_grid_ids = {node.nid for node in beam_model.beam_nodes}
+            self.assertTrue(beam_model.rbe3_connections)
+            for connection in beam_model.rbe3_connections:
+                self.assertNotIn(connection.refgrid, beam_grid_ids)
+                self.assertTrue(set(connection.independent_nids) <= beam_grid_ids)
 
             sol101_text = sol101_path.read_text(encoding="utf-8")
             self.assertIn("SOL 101", sol101_text)
+            self.assertIn("SPC = 1", sol101_text)
             self.assertIn("INCLUDE 'structure_model.bdf'", sol101_text)
             self.assertEqual(1, sol101_text.count("BEGIN BULK"))
 
@@ -373,8 +388,9 @@ class BdfWriterTest(unittest.TestCase):
             self.assertIn("SOL 144", sol144_text)
             self.assertIn(f"AECONFIG = {config.aeconfig_name}", sol144_text)
             self.assertIn("TRIM = 1", sol144_text)
-            self.assertIn("SUPORT1 = 1", sol144_text)
-            self.assertIn("METHOD = 1", sol144_text)
+            self.assertIn("SPC = 1", sol144_text)
+            self.assertNotIn("SUPORT1 =", sol144_text)
+            self.assertNotIn("METHOD =", sol144_text)
             self.assertIn("INCLUDE 'aero_rigid_mesh.bdf'", sol144_text)
             self.assertIn("INCLUDE 'aero_trim.bdf'", sol144_text)
             self.assertIn("INCLUDE 'aero_pressure_dmij.bdf'", sol144_text)
@@ -413,6 +429,9 @@ class BdfWriterTest(unittest.TestCase):
         self.assertEqual(config.beam_default_segments + 1, len(beam_model.beam_nodes))
         self.assertEqual(config.beam_default_segments, len(beam_model.beam_elements))
         self.assertIn("total_shell_mass_kg", "\n".join(format_mass_summary_lines(beam_model)))
+        self.assertIsNotNone(beam_model.center_of_gravity_xyz)
+        self.assertIsNotNone(beam_model.reference_grid_id)
+        self.assertIsNotNone(beam_model.reference_point_xyz)
 
     def test_branched_equivalent_beam_connects_and_symmetrizes_lifting_surfaces(self) -> None:
         config = _config("output/test_case")
@@ -442,7 +461,23 @@ class BdfWriterTest(unittest.TestCase):
                 self.assertAlmostEqual(left_node.xyz[2], right_node.xyz[2])
                 self.assertAlmostEqual(left_node.xyz[1], -right_node.xyz[1])
 
+        chuiwei_nodes = sorted(nodes_by_component["chuiwei"], key=lambda node: node.station_index)
+        self.assertAlmostEqual(8.5, chuiwei_nodes[0].xyz[0])
+        self.assertAlmostEqual(0.0, chuiwei_nodes[0].xyz[1])
+        self.assertAlmostEqual(0.2, chuiwei_nodes[0].xyz[2])
+
+        shuiwei_left_nodes = sorted(nodes_by_component["shuiwei_left"], key=lambda node: node.station_index)
+        shuiwei_right_nodes = sorted(nodes_by_component["shuiwei_right"], key=lambda node: node.station_index)
+        self.assertAlmostEqual(7.6, shuiwei_left_nodes[0].xyz[0])
+        self.assertAlmostEqual(0.85, shuiwei_left_nodes[0].xyz[1])
+        self.assertAlmostEqual(0.1, shuiwei_left_nodes[0].xyz[2])
+        self.assertAlmostEqual(7.6, shuiwei_right_nodes[0].xyz[0])
+        self.assertAlmostEqual(-0.85, shuiwei_right_nodes[0].xyz[1])
+        self.assertAlmostEqual(0.1, shuiwei_right_nodes[0].xyz[2])
+
         body_nids = {node.nid for node in nodes_by_component["body"]}
+        beam_grid_ids = {node.nid for node in beam_model.beam_nodes}
+        surface_grid_ids = {node.structural_nid for node in mesh.nodes}
         for component_name in ["jiyi_left", "jiyi_ight", "shuiwei_left", "shuiwei_right", "chuiwei"]:
             first_element = sorted(elements_by_component[component_name], key=lambda element: element.eid)[0]
             self.assertIn(first_element.ga, body_nids)
@@ -454,6 +489,14 @@ class BdfWriterTest(unittest.TestCase):
             beam_model.total_mass,
             sum(item.mass for item in beam_model.concentrated_masses),
         )
+        self.assertIsNotNone(beam_model.center_of_gravity_xyz)
+        self.assertIsNotNone(beam_model.reference_grid_id)
+        self.assertIn(beam_model.reference_grid_id, body_nids)
+        self.assertEqual(len(mesh.nodes), len(beam_model.rbe3_connections))
+        for connection in beam_model.rbe3_connections:
+            self.assertIn(connection.refgrid, surface_grid_ids)
+            self.assertNotIn(connection.refgrid, beam_grid_ids)
+            self.assertTrue(set(connection.independent_nids) <= beam_grid_ids)
 
         graph: dict[int, set[int]] = {node.nid: set() for node in beam_model.beam_nodes}
         for element in beam_model.beam_elements:
@@ -658,13 +701,14 @@ class BdfWriterTest(unittest.TestCase):
             config = _config(temp_dir)
             mesh = prepare_surface_mesh(_dataset(), config)
 
-            small_path = write_structural_model(mesh, config, Path(temp_dir) / "structure_small.bdf")
+            beam_model = build_equivalent_beam_model(mesh, config)
+            small_path = write_structural_model(mesh, config, Path(temp_dir) / "structure_small.bdf", beam_model)
             small_text = small_path.read_text(encoding="utf-8")
             self.assertIn("GRID", small_text)
             self.assertNotIn("GRID*", small_text)
 
             config.bdf_field_format = "large"
-            large_path = write_structural_model(mesh, config, Path(temp_dir) / "structure_large.bdf")
+            large_path = write_structural_model(mesh, config, Path(temp_dir) / "structure_large.bdf", beam_model)
             large_text = large_path.read_text(encoding="utf-8")
             self.assertIn("GRID*", large_text)
 

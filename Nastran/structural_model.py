@@ -63,6 +63,21 @@ def select_free_trim_support_nodes(
     return node_a, node_b, node_c
 
 
+def _is_fuselage_component(component_name: str, config: ProjectConfig) -> bool:
+    role = config.beam_component_role_map.get(component_name, "").lower()
+    return role == "fuselage" or component_name.lower() == "body"
+
+
+def _body_cbar_grid_ids(beam_model: EquivalentBeamModel, config: ProjectConfig, reference_grid_id: int) -> list[int]:
+    grid_ids: set[int] = set()
+    for beam_element in beam_model.beam_elements:
+        if _is_fuselage_component(beam_element.component_name, config):
+            grid_ids.add(beam_element.ga)
+            grid_ids.add(beam_element.gb)
+    grid_ids.discard(reference_grid_id)
+    return sorted(grid_ids)
+
+
 def write_structural_model(
     mesh: PreparedSurfaceMesh,
     config: ProjectConfig,
@@ -164,7 +179,40 @@ def write_structural_model(
             )
 
     support_comment_lines: list[str] = []
-    if config.support_mode.lower() == "free_trim":
+    support_mode = config.support_mode.lower()
+    support_card_names: tuple[str, ...] = ()
+    if support_mode == "cg_spc_suport":
+        if beam_model is None or beam_model.reference_grid_id is None or beam_model.reference_point_xyz is None:
+            raise ValueError(
+                "support_mode='cg_spc_suport' requires an equivalent beam model with a reference GRID."
+            )
+        reference_grid_id = beam_model.reference_grid_id
+        body_grid_ids = _body_cbar_grid_ids(beam_model, config, reference_grid_id)
+        if not body_grid_ids:
+            raise ValueError("No fuselage CBAR GRID points were found for SPC1 generation.")
+
+        model.add_param("GRDPNT", [reference_grid_id])
+        model.add_spc(
+            config.spc_id,
+            [reference_grid_id],
+            [config.reference_spc_components],
+            [0.0],
+        )
+        model.add_spc1(config.spc_id, config.body_spc1_components, body_grid_ids)
+        model.add_suport([reference_grid_id], [config.reference_suport_components])
+        support_card_names = ("PARAM", "SPC", "SPC1", "SUPORT")
+
+        support_comment_lines = [
+            "$ CG-based reference support generated from equivalent beam model\n",
+            f"$ center_of_gravity_xyz = {beam_model.center_of_gravity_xyz}\n",
+            f"$ reference_grid_id = {reference_grid_id}\n",
+            f"$ reference_point = {beam_model.reference_point_xyz}\n",
+            f"$ PARAM GRDPNT uses reference_grid_id={reference_grid_id}\n",
+            f"$ SPC {config.spc_id}: GRID {reference_grid_id} components {config.reference_spc_components}\n",
+            f"$ SPC1 {config.spc_id}: body CBAR GRID components {config.body_spc1_components}\n",
+            f"$ SUPORT: GRID {reference_grid_id} components {config.reference_suport_components}\n",
+        ]
+    elif support_mode == "free_trim":
         node_a, node_b, node_c = select_free_trim_support_nodes(mesh, config.reference_point)
         model.add_suport1(
             config.suport1_id,
@@ -184,6 +232,7 @@ def write_structural_model(
             f"B={node_b.structural_nid}(23), "
             f"C={node_c.structural_nid}(3)\n",
         ]
+        support_card_names = ("SUPORT1", "EIGRL")
 
     prefix_lines = [
         "$ Structural boundary mesh generated from Tecplot surface data\n",
@@ -207,7 +256,6 @@ def write_structural_model(
             beam_property_card_name,
             beam_card_name,
             "CONM2",
-            "SUPORT1",
-            "EIGRL",
+            *support_card_names,
         ),
     )

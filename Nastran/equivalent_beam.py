@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import csv
-from collections import defaultdict, deque
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -147,6 +147,30 @@ def _record_area_mass(mesh: PreparedSurfaceMesh, component: ComponentInfo, eleme
     return area, mass
 
 
+def _records_center_of_gravity(
+    mesh: PreparedSurfaceMesh,
+    records: list[_ComponentRecord],
+    config: ProjectConfig,
+) -> tuple[float, float, float] | None:
+    total_mass = 0.0
+    weighted_xyz = [0.0, 0.0, 0.0]
+    for record in records:
+        for element in record.elements:
+            area, _, centroid = compute_element_geometry(mesh, element.node_refs)
+            element_mass = area * record.component.thickness * config.material_properties.density
+            total_mass += element_mass
+            weighted_xyz[0] += element_mass * centroid[0]
+            weighted_xyz[1] += element_mass * centroid[1]
+            weighted_xyz[2] += element_mass * centroid[2]
+    if total_mass <= 0.0:
+        return None
+    return (
+        weighted_xyz[0] / total_mass,
+        weighted_xyz[1] / total_mass,
+        weighted_xyz[2] / total_mass,
+    )
+
+
 def _mean_xyz(nodes: list[PreparedNode]) -> tuple[float, float, float]:
     return tuple(sum(node.xyz[index] for node in nodes) / len(nodes) for index in range(3))  # type: ignore[return-value]
 
@@ -227,6 +251,17 @@ def _nearest_beam_node(point: tuple[float, float, float], beam_nodes: list[BeamN
     return min(beam_nodes, key=lambda beam_node: _distance_squared(point, beam_node.xyz))
 
 
+def _nearest_beam_node_ids(
+    point: tuple[float, float, float],
+    beam_nodes: list[BeamNode],
+    count: int = 2,
+) -> list[int]:
+    if not beam_nodes:
+        return []
+    sorted_nodes = sorted(beam_nodes, key=lambda beam_node: _distance_squared(point, beam_node.xyz))
+    return [beam_node.nid for beam_node in sorted_nodes[:max(1, min(count, len(sorted_nodes)))]]
+
+
 def _distribute_elements_to_nodes(
     mesh: PreparedSurfaceMesh,
     record: _ComponentRecord,
@@ -281,14 +316,6 @@ def _combine_symmetric_distributions(distribution_a: _Distribution, distribution
             for inertia_a, inertia_b in zip(distribution_a.inertias, distribution_b.inertias)
         ],
     )
-
-
-def _surface_nodes_by_nearest_ref(record: _ComponentRecord, ref_nodes: list[BeamNode]) -> dict[int, set[int]]:
-    groups: dict[int, set[int]] = {beam_node.nid: set() for beam_node in ref_nodes}
-    for node in record.nodes:
-        ref_node = _nearest_beam_node(node.xyz, ref_nodes)
-        groups[ref_node.nid].add(node.structural_nid)
-    return groups
 
 
 def _beam_graph_is_connected(beam_nodes: list[BeamNode], beam_elements: list[BeamElement]) -> bool:
@@ -400,6 +427,14 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
         )
         next_rbe3_id += 1
 
+    def add_surface_to_beam_rbe3(record: _ComponentRecord, candidate_beam_nodes: list[BeamNode]) -> None:
+        for node in record.nodes:
+            add_rbe3(
+                node.structural_nid,
+                set(_nearest_beam_node_ids(node.xyz, candidate_beam_nodes, count=2)),
+                record.component.component_name,
+            )
+
     records: list[_ComponentRecord] = []
     for component in mesh.components:
         component_nodes = [
@@ -422,6 +457,8 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
                 mass=mass,
             )
         )
+
+    center_of_gravity_xyz = _records_center_of_gravity(mesh, records, config)
 
     def add_mass_estimate(record: _ComponentRecord, area: float | None = None, mass: float | None = None) -> None:
         mass_estimates.append(
@@ -457,7 +494,6 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
             masses=[0.0 for _ in station_nodes],
             inertias=[[0.0, 0.0, 0.0] for _ in station_nodes],
         )
-        surface_nodes_by_station: dict[int, set[int]] = defaultdict(set)
         for element in record.elements:
             area, _, centroid = compute_element_geometry(mesh, element.node_refs)
             element_mass = area * record.component.thickness * config.material_properties.density
@@ -470,8 +506,6 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
             distribution.inertias[station][0] += element_mass * (dy * dy + dz * dz)
             distribution.inertias[station][1] += element_mass * (dx * dx + dz * dz)
             distribution.inertias[station][2] += element_mass * (dx * dx + dy * dy)
-            for node_ref in element.node_refs:
-                surface_nodes_by_station[station].add(mesh.node_by_ref(node_ref).structural_nid)
         for station in range(segment_count):
             add_beam_element(
                 beam_property.pid,
@@ -487,7 +521,7 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
                 distribution.inertias[station],
                 record.component.component_name,
             )
-            add_rbe3(beam_node.nid, surface_nodes_by_station.get(station, set()), record.component.component_name)
+        add_surface_to_beam_rbe3(record, station_nodes)
         add_mass_estimate(record)
 
     fuselage_records = [record for record in records if record.role == "fuselage"]
@@ -505,6 +539,7 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
             beam_elements=beam_elements,
             concentrated_masses=concentrated_masses,
             rbe3_connections=rbe3_connections,
+            center_of_gravity_xyz=center_of_gravity_xyz,
         )
 
     fuselage = fuselage_records[0]
@@ -569,6 +604,8 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
     ]
     for branch in branch_definitions:
         body_station_xs.append(_clamp(branch.attach_x, body_x_min, body_x_max))
+    if center_of_gravity_xyz is not None:
+        body_station_xs.append(_clamp(center_of_gravity_xyz[0], body_x_min, body_x_max))
     body_station_xs = _unique_sorted(body_station_xs, config.beam_attach_tolerance)
 
     body_center_z = sum(node.xyz[2] for node in fuselage.nodes) / len(fuselage.nodes)
@@ -578,6 +615,11 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
             add_beam_node((x_value, 0.0, body_center_z), fuselage.component.component_name, station_index)
         )
 
+    reference_node = None
+    if center_of_gravity_xyz is not None:
+        reference_x = _clamp(center_of_gravity_xyz[0], body_x_min, body_x_max)
+        reference_node = min(body_station_nodes, key=lambda beam_node: abs(beam_node.xyz[0] - reference_x))
+
     body_property = add_property(fuselage, fuselage.mass, max(body_x_max - body_x_min, 1.0e-6), "x")
     for first_node, second_node in zip(body_station_nodes, body_station_nodes[1:]):
         add_beam_element(body_property.pid, first_node.nid, second_node.nid, "x", fuselage.component.component_name)
@@ -586,7 +628,6 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
         masses=[0.0 for _ in body_station_nodes],
         inertias=[[0.0, 0.0, 0.0] for _ in body_station_nodes],
     )
-    body_surface_groups = _surface_nodes_by_nearest_ref(fuselage, body_station_nodes)
     for element in fuselage.elements:
         area, _, centroid = compute_element_geometry(mesh, element.node_refs)
         element_mass = area * fuselage.component.thickness * config.material_properties.density
@@ -607,7 +648,7 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
             body_distribution.inertias[station],
             fuselage.component.component_name,
         )
-        add_rbe3(beam_node.nid, body_surface_groups.get(beam_node.nid, set()), fuselage.component.component_name)
+    add_surface_to_beam_rbe3(fuselage, body_station_nodes)
     add_mass_estimate(fuselage)
 
     def body_attach_node(attach_x: float) -> BeamNode:
@@ -666,9 +707,7 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
                         symmetric_distribution.inertias[station_index],
                         side.record.component.component_name,
                     )
-                surface_groups = _surface_nodes_by_nearest_ref(side.record, [attach_node, root_node, tip_node])
-                for ref_node in [attach_node, root_node, tip_node]:
-                    add_rbe3(ref_node.nid, surface_groups.get(ref_node.nid, set()), side.record.component.component_name)
+                add_surface_to_beam_rbe3(side.record, [attach_node, root_node, tip_node])
                 add_mass_estimate(side.record, area=side_area, mass=side_mass)
         else:
             side = branch.sides[0]
@@ -693,9 +732,7 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
                     distribution.inertias[station_index],
                     side.record.component.component_name,
                 )
-            surface_groups = _surface_nodes_by_nearest_ref(side.record, [attach_node, root_node, tip_node])
-            for ref_node in [attach_node, root_node, tip_node]:
-                add_rbe3(ref_node.nid, surface_groups.get(ref_node.nid, set()), side.record.component.component_name)
+            add_surface_to_beam_rbe3(side.record, [attach_node, root_node, tip_node])
             add_mass_estimate(side.record)
 
     for record in records:
@@ -714,6 +751,9 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
         beam_elements=beam_elements,
         concentrated_masses=concentrated_masses,
         rbe3_connections=rbe3_connections,
+        center_of_gravity_xyz=center_of_gravity_xyz,
+        reference_grid_id=reference_node.nid if reference_node is not None else None,
+        reference_point_xyz=reference_node.xyz if reference_node is not None else None,
     )
 
 
@@ -726,6 +766,10 @@ def write_mass_summary_csv(beam_model: EquivalentBeamModel, output_path: str | P
         for item in beam_model.mass_estimates:
             writer.writerow([item.zone_name, item.component_name, item.area, item.thickness, item.density, item.mass])
         writer.writerow(["TOTAL", "TOTAL", "", "", "", beam_model.total_mass])
+        if beam_model.center_of_gravity_xyz is not None:
+            writer.writerow(["CENTER_OF_GRAVITY", "", beam_model.center_of_gravity_xyz[0], beam_model.center_of_gravity_xyz[1], beam_model.center_of_gravity_xyz[2], ""])
+        if beam_model.reference_grid_id is not None and beam_model.reference_point_xyz is not None:
+            writer.writerow(["REFERENCE_GRID", beam_model.reference_grid_id, beam_model.reference_point_xyz[0], beam_model.reference_point_xyz[1], beam_model.reference_point_xyz[2], ""])
     return target
 
 
@@ -734,6 +778,15 @@ def format_mass_summary_lines(beam_model: EquivalentBeamModel) -> list[str]:
         "Mass estimate:",
         f"  total_shell_mass_kg: {beam_model.total_mass:.3f}",
     ]
+    if beam_model.center_of_gravity_xyz is not None:
+        x_value, y_value, z_value = beam_model.center_of_gravity_xyz
+        lines.append(f"  center_of_gravity_xyz_m: ({x_value:.6g}, {y_value:.6g}, {z_value:.6g})")
+    if beam_model.reference_grid_id is not None and beam_model.reference_point_xyz is not None:
+        x_value, y_value, z_value = beam_model.reference_point_xyz
+        lines.append(
+            f"  reference_grid_id: {beam_model.reference_grid_id}, "
+            f"reference_point_xyz_m: ({x_value:.6g}, {y_value:.6g}, {z_value:.6g})"
+        )
     for item in beam_model.mass_estimates:
         lines.append(
             "  "

@@ -34,6 +34,8 @@ def run_case_from_config(config: ProjectConfig) -> BuildResult:
     dataset = read_tecplot_surface(config.input_dat_path)
     prepared_mesh = prepare_surface_mesh(dataset, config)
     equivalent_beam_model = build_equivalent_beam_model(prepared_mesh, config)
+    if equivalent_beam_model is not None and equivalent_beam_model.reference_point_xyz is not None:
+        config.reference_point = equivalent_beam_model.reference_point_xyz
     pressure_mapping = map_element_pressure_to_nodal(prepared_mesh, config)
     validation = build_validation_report(prepared_mesh, pressure_mapping, config)
 

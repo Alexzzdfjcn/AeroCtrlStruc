@@ -4,8 +4,7 @@ TITLE = HTFJ_case SOL144 aeroelastic framework
 AECONFIG = RAERO
 AEUXREF = TRIM
 ECHO = NONE
-METHOD = 1
-SUPORT1 = 1
+SPC = 1
 TRIM = 1
 SUBCASE 1
     AEROF = ALL

@@ -12,7 +12,7 @@ $
 $          ID
 $        LABEL1   UX1    LABEL2   UX2    LABEL3   UX3    LABEL4   UX4
 UXVEC        101
-        INTERCPT      0.
+        INTERCPT     1.0
 $STATIC AERO
 $
 $         MACH   SYMXZ   SYMXY    UXID    DMIJ   DMIJI

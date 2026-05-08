@@ -3,7 +3,7 @@ CEND
 TITLE = HTFJ_case SOL101 structural framework
 ECHO = NONE
 SUBCASE 1
-    ECHO = NONE
+    SPC = 1
 BEGIN BULK
 INCLUDE 'structure_model.bdf'
 $ Pressure include retained for load-traceability: aero_pressure_dmij.bdf
