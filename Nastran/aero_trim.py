@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from config import ProjectConfig
-from Nastran.card_comments import select_card_comments
+from Nastran.card_comments import format_card_comment_lines
 from Nastran.pynastran_adapter import (
     fields_need_large,
     format_bdf_card,
@@ -63,9 +63,10 @@ def _render_card_group(
     card_fields_group: list[list[object]],
     size: int,
 ) -> list[str]:
+    if not card_fields_group:
+        return []
     lines: list[str] = []
-    for comment_line in select_card_comments(card_name).get(card_name, []):
-        lines.append(comment_line)
+    lines.extend(format_card_comment_lines(card_name, size=size))
     for card_fields in card_fields_group:
         lines.extend(format_bdf_card(card_fields, size=size))
     return lines
@@ -93,8 +94,7 @@ def _render_uxvec_group(config: ProjectConfig, size: int) -> list[str]:
         payload_fields.extend([label, value])
 
     lines: list[str] = []
-    for comment_line in select_card_comments("UXVEC").get("UXVEC", []):
-        lines.append(comment_line)
+    lines.extend(format_card_comment_lines("UXVEC", size=size))
     lines.append(first_line)
     for index in range(0, len(payload_fields), chunk_size):
         chunk = payload_fields[index:index + chunk_size]

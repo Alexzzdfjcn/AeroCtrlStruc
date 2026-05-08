@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Iterable, Sequence
 
 from interpreter import project_python_path
+from Nastran.card_comments import CardCommentSpec, format_card_comment_lines
 from project_io.bdf_writer import write_lines
 
 
@@ -82,20 +83,20 @@ def _reject_cards_need_large(model) -> bool:
     return False
 
 
+def _resolved_render_size(model, size: int) -> int:
+    return 16 if size == 8 and _reject_cards_need_large(model) else size
+
+
 def render_bulk_data_lines(model, size: int = 8, is_double: bool = False) -> list[str]:
-    resolved_size = 16 if size == 8 and _reject_cards_need_large(model) else size
+    resolved_size = _resolved_render_size(model, size)
+    reject_cards = list(getattr(model, "reject_cards", []))
+    reject_lines = list(getattr(model, "reject_lines", []))
+    if hasattr(model, "reject_cards"):
+        model.reject_cards = []
+    if hasattr(model, "reject_lines"):
+        model.reject_lines = []
     bdf_buffer = StringIO()
     try:
-        model.write_bulk_data(
-            bdf_buffer,
-            size=resolved_size,
-            is_double=is_double,
-            interspersed=False,
-            enddata=False,
-            close=False,
-            sort_cards=False,
-        )
-    except TypeError:
         try:
             model.write_bulk_data(
                 bdf_buffer,
@@ -104,31 +105,54 @@ def render_bulk_data_lines(model, size: int = 8, is_double: bool = False) -> lis
                 interspersed=False,
                 enddata=False,
                 close=False,
+                sort_cards=False,
             )
         except TypeError:
-            model.write_bulk_data(
-                bdf_buffer,
-                size=resolved_size,
-                is_double=is_double,
-                interspersed=False,
-                enddata=False,
-            )
-    return bdf_buffer.getvalue().splitlines(keepends=True)
+            try:
+                model.write_bulk_data(
+                    bdf_buffer,
+                    size=resolved_size,
+                    is_double=is_double,
+                    interspersed=False,
+                    enddata=False,
+                    close=False,
+                )
+            except TypeError:
+                model.write_bulk_data(
+                    bdf_buffer,
+                    size=resolved_size,
+                    is_double=is_double,
+                    interspersed=False,
+                    enddata=False,
+                )
+    finally:
+        if hasattr(model, "reject_cards"):
+            model.reject_cards = reject_cards
+        if hasattr(model, "reject_lines"):
+            model.reject_lines = reject_lines
+
+    lines = bdf_buffer.getvalue().splitlines(keepends=True)
+    for reject_line in reject_lines:
+        line = str(reject_line)
+        if "$REJECT" in line.upper():
+            continue
+        lines.append(line if line.endswith("\n") else line + "\n")
+    for reject_card in reject_cards:
+        lines.extend(format_bdf_card(reject_card, size=resolved_size))
+    return lines
 
 
 def inject_card_comments(
     lines: Iterable[str],
-    card_comments: dict[str, list[str]] | None = None,
+    card_comments: dict[str, CardCommentSpec] | None = None,
+    size: int = 8,
 ) -> list[str]:
     if not card_comments:
         return list(lines)
 
     normalized_comments = {
-        card_name: [
-            comment if comment.endswith("\n") else comment + "\n"
-            for comment in comments
-        ]
-        for card_name, comments in card_comments.items()
+        card_name: format_card_comment_lines(card_name, size=size)
+        for card_name in card_comments
     }
     inserted: set[str] = set()
     output_lines: list[str] = []
@@ -163,13 +187,15 @@ def write_bulk_include(
     suffix_lines: Iterable[str] = (),
     size: int = 8,
     is_double: bool = False,
-    card_comments: dict[str, list[str]] | None = None,
+    card_comments: dict[str, CardCommentSpec] | None = None,
 ) -> Path:
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
+    resolved_size = _resolved_render_size(model, size)
     bulk_lines = inject_card_comments(
-        render_bulk_data_lines(model, size=size, is_double=is_double),
+        render_bulk_data_lines(model, size=resolved_size, is_double=is_double),
         card_comments=card_comments,
+        size=resolved_size,
     )
     with output.open("w", encoding="utf-8", newline="") as bdf_file:
         for line in prefix_lines:

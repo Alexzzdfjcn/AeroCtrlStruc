@@ -1,0 +1,15 @@
+SOL 144
+CEND
+TITLE = writer_test SOL144 aeroelastic framework
+AECONFIG = RAERO
+AEUXREF = TRIM
+METHOD = 1
+SUPORT1 = 1
+TRIM = 1
+BEGIN BULK
+INCLUDE 'structure_model.bdf'
+INCLUDE 'aero_rigid_mesh.bdf'
+INCLUDE 'aero_trim.bdf'
+INCLUDE 'aero_pressure_dmij.bdf'
+INCLUDE 'spline_coupling.bdf'
+ENDDATA

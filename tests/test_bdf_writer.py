@@ -68,6 +68,32 @@ def _config(output_dir: str) -> ProjectConfig:
     )
 
 
+def _assert_aligned_comment(test_case: unittest.TestCase, text: str, card_name: str, labels: list[str], width: int = 8) -> None:
+    lines = text.splitlines()
+    card_index = next(i for i, line in enumerate(lines) if line.lstrip().startswith(card_name))
+    candidates = [
+        line
+        for line in lines[max(0, card_index - 6):card_index]
+        if line.startswith("$") and labels[0] in line
+    ]
+    test_case.assertTrue(candidates, f"Missing aligned comment for {card_name}.")
+    comment_line = next(
+        (
+            line
+            for line in candidates
+            if all(
+                line[8 + index * width:8 + (index + 1) * width].strip() == label
+                for index, label in enumerate(labels)
+            )
+        ),
+        candidates[-1],
+    )
+    for index, label in enumerate(labels):
+        start = 8 + index * width
+        end = start + width
+        test_case.assertEqual(label, comment_line[start:end].strip())
+
+
 def _dataset() -> TecplotDataset:
     return TecplotDataset(
         zones=[
@@ -253,25 +279,29 @@ class BdfWriterTest(unittest.TestCase):
             structure_text = structure_path.read_text(encoding="utf-8")
             self.assertIn("GRID", structure_text)
             self.assertNotIn("GRID*", structure_text)
-            self.assertIn("$ MAT1 fields: MID, E, G, NU, RHO", structure_text)
-            self.assertIn("$ GRID fields: NID, CP, X1, X2, X3, CD, PS, SEID", structure_text)
             self.assertIn("SUPORT1", structure_text)
             self.assertIn("EIGRL", structure_text)
             self.assertIn("PBAR", structure_text)
             self.assertIn("CBAR", structure_text)
             self.assertIn("CONM2", structure_text)
-            self.assertIn("$ SUPORT1 fields: SID, ID1, C1, ID2, C2, ID3, C3, ...", structure_text)
-            self.assertIn("$ EIGRL fields: SID, V1, V2, ND, MSGLVL, MAXSET, SHFSCL, NORM, ...", structure_text)
-            self.assertIn("$ PBAR fields: PID, MID, A, I1, I2, J, NSM", structure_text)
-            self.assertIn("$ CONM2 fields: EID, G, CID, M, X1, X2, X3, I11, I21, I22, I31, I32, I33", structure_text)
+            self.assertNotIn("$REJECT_CARDS", structure_text)
+            self.assertNotIn("$REJECT_LINES", structure_text)
+            _assert_aligned_comment(self, structure_text, "MAT1", ["MID", "E", "G", "NU", "RHO"])
+            _assert_aligned_comment(self, structure_text, "GRID", ["NID", "CP", "X1", "X2", "X3"])
+            _assert_aligned_comment(self, structure_text, "SUPORT1", ["SID", "ID1", "C1", "ID2", "C2"])
+            _assert_aligned_comment(self, structure_text, "EIGRL", ["SID", "V1", "V2", "ND"])
+            _assert_aligned_comment(self, structure_text, "PBAR", ["PID", "MID", "A", "I1"])
+            _assert_aligned_comment(self, structure_text, "CONM2", ["EID", "G", "CID", "M"])
             self.assertIn("$ reference_point = (0.0, 0.0, 0.0)", structure_text)
 
             aero_text = aero_path.read_text(encoding="utf-8")
             self.assertIn("AEROS", aero_text)
             self.assertIn("AEGRID", aero_text)
             self.assertIn("AETRIA3", aero_text)
-            self.assertIn("$ AEROS fields: ACSID, RCSID, CREF, BREF, SREF", aero_text)
-            self.assertIn("$ AEGRID fields: ID, CP, X, Y, Z", aero_text)
+            self.assertNotIn("$REJECT_CARDS", aero_text)
+            self.assertNotIn("$REJECT_LINES", aero_text)
+            _assert_aligned_comment(self, aero_text, "AEROS", ["ACSID", "RCSID", "CREF", "BREF"])
+            _assert_aligned_comment(self, aero_text, "AEGRID", ["ID", "CP", "X", "Y", "Z"])
 
             trim_text = trim_path.read_text(encoding="utf-8")
             self.assertIn("AEPARM", trim_text)
@@ -279,14 +309,13 @@ class BdfWriterTest(unittest.TestCase):
             self.assertIn("UXVEC", trim_text)
             self.assertIn("AEPRESS", trim_text)
             self.assertIn("TRIM", trim_text)
-            self.assertIn("$ AEPARM fields: ID, LABEL, UNITS", trim_text)
-            self.assertIn("$ AESTAT fields: ID, LABEL", trim_text)
-            self.assertIn("$ UXVEC fields (line 1): ID", trim_text)
-            self.assertIn("$ UXVEC fields (line 2+): LABEL1, UX1, LABEL2, UX2, LABEL3, UX3, ...", trim_text)
-            self.assertIn("$ AEPRESS fields: MACH, SYMXZ, SYMXY, UXID, DMIJ, DMIJI", trim_text)
-            self.assertIn("$ TRIM fields (line 1): ID, MACH, Q, LABEL1, UX1, LABEL2, UX2, AEQR", trim_text)
-            self.assertIn("$ TRIM fields (line 2+): LABEL3, UX3, LABEL4, UX4, ...", trim_text)
+            self.assertNotIn("$REJECT_CARDS", trim_text)
             self.assertNotIn("$REJECT_LINES", trim_text)
+            _assert_aligned_comment(self, trim_text, "AEPARM", ["ID", "LABEL", "UNITS"])
+            _assert_aligned_comment(self, trim_text, "AESTAT", ["ID", "LABEL"])
+            _assert_aligned_comment(self, trim_text, "UXVEC", ["ID"])
+            _assert_aligned_comment(self, trim_text, "AEPRESS", ["MACH", "SYMXZ", "SYMXY", "UXID"])
+            _assert_aligned_comment(self, trim_text, "TRIM", ["ID", "MACH", "Q", "LABEL1", "UX1", "LABEL2", "UX2", "AEQR"])
             trim_lines = trim_text.splitlines()
             first_aeparm_line = next(i for i, line in enumerate(trim_lines) if line.startswith("AEPARM"))
             first_aestat_line = next(i for i, line in enumerate(trim_lines) if line.startswith("AESTAT"))
@@ -318,7 +347,9 @@ class BdfWriterTest(unittest.TestCase):
             self.assertNotIn("NODAL_PRESSURE_TABLE", pressure_text)
             self.assertIn("CFDPRS", pressure_text)
             self.assertRegex(pressure_text, r"DMIJ.*CFDPRS")
-            self.assertIn("$ DMIJ header fields: NAME, 0, IFO, TIN, TOUT, POLAR, NCOL", pressure_text)
+            self.assertNotIn("$REJECT_CARDS", pressure_text)
+            self.assertNotIn("$REJECT_LINES", pressure_text)
+            _assert_aligned_comment(self, pressure_text, "DMIJ", ["NAME", "0", "IFO", "TIN"])
 
             spline_text = spline_path.read_text(encoding="utf-8")
             self.assertIn("AELIST", spline_text)
@@ -326,10 +357,12 @@ class BdfWriterTest(unittest.TestCase):
             self.assertIn("SPLINE6", spline_text)
             self.assertIn("RBE3", spline_text)
             self.assertIn("THRU", spline_text)
-            self.assertIn("$ AELIST fields: SID, ID1, ID2, ID3, ... or THRU ranges", spline_text)
-            self.assertIn("$ SET1 fields: SID, ID1, ID2, ID3, ... or THRU ranges", spline_text)
-            self.assertIn("$ SPLINE6 fields (line 1): EID, CAERO, AELIST, SETG, DZ, METHOD, USAGE", spline_text)
-            self.assertIn("$ RBE3 fields: EID, REFG, REFC, WT1, C1, G1, G2, G3, ...", spline_text)
+            self.assertNotIn("$REJECT_CARDS", spline_text)
+            self.assertNotIn("$REJECT_LINES", spline_text)
+            _assert_aligned_comment(self, spline_text, "AELIST", ["SID", "ID1", "ID2"])
+            _assert_aligned_comment(self, spline_text, "SET1", ["SID", "ID1", "ID2"])
+            _assert_aligned_comment(self, spline_text, "SPLINE6", ["EID", "CAERO", "AELIST"])
+            _assert_aligned_comment(self, spline_text, "RBE3", ["EID", "REFG", "REFC"])
 
             sol101_text = sol101_path.read_text(encoding="utf-8")
             self.assertIn("SOL 101", sol101_text)
@@ -503,10 +536,11 @@ class BdfWriterTest(unittest.TestCase):
             self.assertRegex(trim_text, r"INTERCPT")
             self.assertRegex(trim_text, r"ANGLEA")
             self.assertRegex(trim_text, r"SIDESLP")
-            self.assertIn("$ AEPARM fields: ID, LABEL, UNITS", trim_text)
-            self.assertIn("$ AESTAT fields: ID, LABEL", trim_text)
-            self.assertIn("$ UXVEC fields (line 1): ID", trim_text)
-            self.assertIn("$ UXVEC fields (line 2+): LABEL1, UX1, LABEL2, UX2, LABEL3, UX3, ...", trim_text)
+            self.assertNotIn("$REJECT_CARDS", trim_text)
+            self.assertNotIn("$REJECT_LINES", trim_text)
+            _assert_aligned_comment(self, trim_text, "AEPARM", ["ID", "LABEL", "UNITS"])
+            _assert_aligned_comment(self, trim_text, "AESTAT", ["ID", "LABEL"])
+            _assert_aligned_comment(self, trim_text, "UXVEC", ["ID"])
             trim_lines = trim_text.splitlines()
             first_aeparm_line = next(i for i, line in enumerate(trim_lines) if line.startswith("AEPARM"))
             first_aestat_line = next(i for i, line in enumerate(trim_lines) if line.startswith("AESTAT"))

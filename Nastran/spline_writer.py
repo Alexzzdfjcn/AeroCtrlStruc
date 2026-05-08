@@ -111,13 +111,18 @@ def write_spline_coupling(
             prefix_lines.append(
                 f"$ Component {connection.component_name}: surface nodes to beam GRID {connection.refgrid}\n"
             )
-            model.add_rbe3(
-                connection.eid,
-                connection.refgrid,
-                "123456",
-                weights=[1.0],
-                comps=["123456"],
-                Gijs=[connection.independent_nids],
+            add_reject_card_fields(
+                model,
+                [
+                    "RBE3",
+                    connection.eid,
+                    None,
+                    connection.refgrid,
+                    "123456",
+                    1.0,
+                    "123456",
+                    *connection.independent_nids,
+                ],
             )
 
     return write_bulk_include(

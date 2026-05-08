@@ -28,8 +28,46 @@ $ Component shuiwei_right: surface nodes to beam GRID 6000017
 $ Component shuiwei_right: surface nodes to beam GRID 6000018
 $ Component chuiwei: surface nodes to beam GRID 6000019
 $ Component chuiwei: surface nodes to beam GRID 6000020
-$RIGID ELEMENTS
-$ RBE3 fields: EID, REFG, REFC, WT1, C1, G1, G2, G3, ...
+$
+$         SID     ID1     ID2     ID3     THRU    IDN
+AELIST   3000001 1000001    THRU 1002726
+AELIST   3500001 2000001    THRU 2005262
+$
+$         SID     ID1     ID2     ID3     THRU    IDN
+SET1     4000001       1    THRU    2726
+$
+$         EID    CAERO   AELIST           SETG     DZ    METHOD  USAGE
+$        VSTYPE  VSLIST  I2VNUM  D2VNUM  METHVS   DZR   METHCON  NGRID
+$        ELTOL   NCYCLE  AUGWEI
+SPLINE6  5000001         3000001         4000001      0.    FPS6    BOTH
+            AERO 3500001                     VS6
+AELIST   3000002 1002727    THRU 1003283
+AELIST   3500002 2005263    THRU 2006350
+SET1     4000002    2727    THRU    3283
+SPLINE6  5000002         3000002         4000002      0.    FPS6    BOTH
+            AERO 3500002                     VS6
+AELIST   3000003 1003284    THRU 1004531
+AELIST   3500003 2006351    THRU 2008784
+SET1     4000003    3284    THRU    4531
+SPLINE6  5000003         3000003         4000003      0.    FPS6    BOTH
+            AERO 3500003                     VS6
+AELIST   3000004 1004532    THRU 1005854
+AELIST   3500004 2008785    THRU 2011368
+SET1     4000004    4532    THRU    5854
+SPLINE6  5000004         3000004         4000004      0.    FPS6    BOTH
+            AERO 3500004                     VS6
+AELIST   3000005 1005855    THRU 1006526
+AELIST   3500005 2011369    THRU 2012684
+SET1     4000005    5855    THRU    6526
+SPLINE6  5000005         3000005         4000005      0.    FPS6    BOTH
+            AERO 3500005                     VS6
+AELIST   3000006 1006527    THRU 1007191
+AELIST   3500006 2012685    THRU 2013986
+SET1     4000006    6527    THRU    7191
+SPLINE6  5000006         3000006         4000006      0.    FPS6    BOTH
+            AERO 3500006                     VS6
+$
+$         EID     REFG    REFC    WT1      C1      G1      G2      G3
 RBE3    10000001         6000001  123456      1.  123456     437     438
              440     441     442     443     444     445     446     447
              448     449     450     451     452     453     454     455
@@ -952,38 +990,3 @@ RBE3    10000020         6000020  123456      1.  123456    2832    2833
             3250    3251    3252    3253    3254    3255    3256    3257
             3258    3259    3260    3261    3262    3263    3264    3265
             3266    3267    3268    3273
-$REJECT_CARDS
-$ AELIST fields: SID, ID1, ID2, ID3, ... or THRU ranges
-AELIST   3000001 1000001    THRU 1002726
-AELIST   3500001 2000001    THRU 2005262
-$ SET1 fields: SID, ID1, ID2, ID3, ... or THRU ranges
-SET1     4000001       1    THRU    2726
-$ SPLINE6 fields (line 1): EID, CAERO, AELIST, SETG, DZ, METHOD, USAGE
-$ SPLINE6 fields (line 2): VSTYPE, VSLIST, I2VNUM, D2VNUM, METHVS, DZR, METHCON, NGRID, ELTOL, NCYCLE, AUGWEI
-SPLINE6  5000001         3000001         4000001      0.    FPS6    BOTH
-            AERO 3500001                     VS6
-AELIST   3000002 1002727    THRU 1003283
-AELIST   3500002 2005263    THRU 2006350
-SET1     4000002    2727    THRU    3283
-SPLINE6  5000002         3000002         4000002      0.    FPS6    BOTH
-            AERO 3500002                     VS6
-AELIST   3000003 1003284    THRU 1004531
-AELIST   3500003 2006351    THRU 2008784
-SET1     4000003    3284    THRU    4531
-SPLINE6  5000003         3000003         4000003      0.    FPS6    BOTH
-            AERO 3500003                     VS6
-AELIST   3000004 1004532    THRU 1005854
-AELIST   3500004 2008785    THRU 2011368
-SET1     4000004    4532    THRU    5854
-SPLINE6  5000004         3000004         4000004      0.    FPS6    BOTH
-            AERO 3500004                     VS6
-AELIST   3000005 1005855    THRU 1006526
-AELIST   3500005 2011369    THRU 2012684
-SET1     4000005    5855    THRU    6526
-SPLINE6  5000005         3000005         4000005      0.    FPS6    BOTH
-            AERO 3500005                     VS6
-AELIST   3000006 1006527    THRU 1007191
-AELIST   3500006 2012685    THRU 2013986
-SET1     4000006    6527    THRU    7191
-SPLINE6  5000006         3000006         4000006      0.    FPS6    BOTH
-            AERO 3500006                     VS6

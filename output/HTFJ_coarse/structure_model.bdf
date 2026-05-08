@@ -5,7 +5,8 @@ $ Free-trim support generated from the configured reference point
 $ reference_point = (0.0, 0.0, 0.0)
 $ SUPORT1 support nodes: A=2564(123), B=2634(23), C=2600(3)
 $NODES
-$ GRID fields: NID, CP, X1, X2, X3, CD, PS, SEID
+$
+$         NID      CP      X1      X2      X3      CD      PS     SEID
 GRID           1        5.609039 2.96837-9.53-10
 GRID           2        5.6100542.968414.0086061
 GRID           3        5.8948882.937279.4126139
@@ -7218,7 +7219,8 @@ GRID     6000018        22.98243-5.93447-.010712
 GRID     6000019        22.80773-3.514-61.697379
 GRID     6000020        23.26907-5.314-33.976279
 $ELEMENTS
-$ CTRIA3 fields: EID, PID, G1, G2, G3
+$
+$         EID     PID      G1      G2      G3
 CTRIA3         1       1     198     199     197
 CTRIA3         2       1     200     201     197
 CTRIA3         3       1     199     200     197
@@ -21205,7 +21207,8 @@ CTRIA3     13983       6    6612    6613    7164
 CTRIA3     13984       6    7016    7017    7149
 CTRIA3     13985       6    7021    7022    7141
 CTRIA3     13986       6    7022    7023    7141
-$ CBAR fields: EID, PID, GA, GB, X1, X2, X3, OFFT, PA, PB
+$
+$         EID     PID      GA      GB      X1      X2      X3     OFFT     PA      PB
 CBAR     7000001 8000001 6000001 6000002      0.      0.      1.
 CBAR     7000002 8000001 6000002 6000003      0.      0.      1.
 CBAR     7000003 8000001 6000003 6000004      0.      0.      1.
@@ -21226,14 +21229,16 @@ CBAR     7000017 8000005 6000017 6000018      0.      0.      1.
 CBAR     7000018 8000006 6000009 6000019      1.      0.      0.
 CBAR     7000019 8000006 6000019 6000020      1.      0.      0.
 $PROPERTIES
-$ PSHELL fields: PID, MID1, T
+$
+$         PID     MID1     T
 PSHELL         1       1     .01
 PSHELL         2       1     .01
 PSHELL         3       1     .01
 PSHELL         4       1     .01
 PSHELL         5       1     .01
 PSHELL         6       1     .01
-$ PBAR fields: PID, MID, A, I1, I2, J, NSM
+$
+$         PID     MID      A       I1      I2      J      NSM
 PBAR     8000001       1.1254239.3728896.1756965.5485862
 PBAR     8000002       1.10816841.493803.03843761.532241
 PBAR     8000003       1.10816841.493802 .0384391.532241
@@ -21241,10 +21246,13 @@ PBAR     8000004       1.0450874.0877914.0020002.0897916
 PBAR     8000005       1.0450874.0877905    .002.0897905
 PBAR     8000006       1.0410905.0985006.0018138.1003144
 $MATERIALS
-$ MAT1 fields: MID, E, G, NU, RHO
+$
+$         MID      E       G       NU     RHO      A      TREF     GE
 MAT1           1   7.+10             .33
 $MASSES
-$ CONM2 fields: EID, G, CID, M, X1, X2, X3, I11, I21, I22, I31, I32, I33
+$
+$         EID      G      CID      M       X1      X2      X3
+$         I11     I21     I22     I31     I32     I33
 CONM2    9000001 6000001        313.6423
         260.4738        729.6739                810.0708
 CONM2    9000002 6000002        1467.177
@@ -21286,8 +21294,10 @@ CONM2    9000019 6000019        276.3717
 CONM2    9000020 6000020        161.6039
         58.72743        180.4358                 125.733
 $DYNAMIC
-$ EIGRL fields: SID, V1, V2, ND, MSGLVL, MAXSET, SHFSCL, NORM, ...
+$
+$         SID      V1      V2      ND    MSGLVL  MAXSET  SHFSCL   NORM
 EIGRL          1     -1.              12
 $CONSTRAINTS
-$ SUPORT1 fields: SID, ID1, C1, ID2, C2, ID3, C3, ...
+$
+$         SID     ID1      C1     ID2      C2     ID3      C3
 SUPORT1        1    2564     123    2634      23    2600       3

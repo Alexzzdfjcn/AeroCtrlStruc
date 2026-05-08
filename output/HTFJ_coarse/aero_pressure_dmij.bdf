@@ -19,8 +19,9 @@ $ DMIJ pressure-per-unit-dynamic-pressure matrix
 
 $--------------------------------------------------------------------------------
 $ DMIJ Matrix CFDPRS
-$ DMIJ header fields: NAME, 0, IFO, TIN, TOUT, POLAR, NCOL
-$ DMIJ column fields: NAME, GJ, CJ, G1, C1, A1, G2, C2, A2, ...
+$
+$         NAME     0      IFO     TIN     TOUT   POLAR            NCOL
+$         NAME     GJ      CJ              GI      CI      Ai      Bi
 DMIJ      CFDPRS       0       9       1       0       0               1
 DMIJ      CFDPRS       1       1         1000001       3 4.00523
          1000002       3  4.0885         1000003       3 3.93799

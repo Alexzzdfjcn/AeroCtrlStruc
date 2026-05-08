@@ -1,10 +1,11 @@
 $ External rigid aerodynamic mesh generated from Tecplot surface data
 $ Unit system: SI
 $STATIC AERO
-$ AEROS fields: ACSID, RCSID, CREF, BREF, SREF
+$
+$            ACSID           RCSID            CREF            BREF            SREF
 AEROS          0       026.23302    23.8558.4718
-$REJECT_CARDS
-$ AEGRID fields: ID, CP, X, Y, Z
+$
+$              ID              CP              X               Y               Z
 AEGRID*          1000001               0       5.6090389     2.968369721
 *        -9.534496481-10
 AEGRID*          1000002               0     5.610054126     2.968413893
@@ -14387,7 +14388,8 @@ AEGRID*          1007190               0     22.13023622    -3.423826985
 *           -.2203804237
 AEGRID*          1007191               0     22.33236139    -2.875354924
 *           -.2103112067
-$ AETRIA3 fields: EID, CMPID, G1, G2, G3
+$
+$             EID            CMPID             G1              G2              G3
 AETRIA3*         2000001               1         1000198         1000199
 *                1000197
 AETRIA3*         2000002               1         1000200         1000201
