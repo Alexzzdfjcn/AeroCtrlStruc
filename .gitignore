@@ -1,0 +1,9 @@
+# Python 缓存
+__pycache__/
+*.pyc
+
+# Nastran 大文件
+output/
+
+# VSCode 配置文件
+.vscode/
