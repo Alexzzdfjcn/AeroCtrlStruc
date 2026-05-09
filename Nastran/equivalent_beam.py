@@ -251,17 +251,6 @@ def _nearest_beam_node(point: tuple[float, float, float], beam_nodes: list[BeamN
     return min(beam_nodes, key=lambda beam_node: _distance_squared(point, beam_node.xyz))
 
 
-def _nearest_beam_node_ids(
-    point: tuple[float, float, float],
-    beam_nodes: list[BeamNode],
-    count: int = 2,
-) -> list[int]:
-    if not beam_nodes:
-        return []
-    sorted_nodes = sorted(beam_nodes, key=lambda beam_node: _distance_squared(point, beam_node.xyz))
-    return [beam_node.nid for beam_node in sorted_nodes[:max(1, min(count, len(sorted_nodes)))]]
-
-
 def _distribute_elements_to_nodes(
     mesh: PreparedSurfaceMesh,
     record: _ComponentRecord,
@@ -348,12 +337,18 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
     beam_elements: list[BeamElement] = []
     concentrated_masses: list[ConcentratedMass] = []
     rbe3_connections: list[Rbe3Connection] = []
+    rbe3_section_nodes_by_component: dict[str, list[BeamNode]] = {}
+    rbe3_section_map: dict[int, list[int]] = {}
+    reference_section_shell_nids: list[int] = []
+    body_section_shell_nids: list[int] = []
 
     next_beam_nid = config.beam_grid_id_offset
     next_beam_eid = config.beam_element_id_offset
     next_property_id = config.beam_property_id_offset
     next_conm2_id = config.conm2_id_offset
     next_rbe3_id = config.rbe3_id_offset
+    fuselage: _ComponentRecord | None = None
+    reference_node: BeamNode | None = None
 
     def add_beam_node(xyz: tuple[float, float, float], component_name: str, station_index: int) -> BeamNode:
         nonlocal next_beam_nid
@@ -413,27 +408,99 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
         )
         next_conm2_id += 1
 
-    def add_rbe3(refgrid: int, independent_nids: set[int], component_name: str) -> None:
+    def add_rbe3(section_beam_node: BeamNode, independent_nids: list[int], component_name: str) -> None:
         nonlocal next_rbe3_id
         if not independent_nids:
             return
         rbe3_connections.append(
             Rbe3Connection(
                 eid=next_rbe3_id,
-                refgrid=refgrid,
-                independent_nids=sorted(independent_nids),
+                refgrid=section_beam_node.nid,
+                independent_nids=sorted(set(independent_nids)),
                 component_name=component_name,
+                section_beam_nid=section_beam_node.nid,
             )
         )
         next_rbe3_id += 1
 
-    def add_surface_to_beam_rbe3(record: _ComponentRecord, candidate_beam_nodes: list[BeamNode]) -> None:
-        for node in record.nodes:
-            add_rbe3(
-                node.structural_nid,
-                set(_nearest_beam_node_ids(node.xyz, candidate_beam_nodes, count=2)),
-                record.component.component_name,
+    def add_surface_to_beam_rbe3(record: _ComponentRecord, section_nodes: list[BeamNode]) -> None:
+        if not section_nodes:
+            return
+        rbe3_section_nodes_by_component[record.component.component_name] = list(section_nodes)
+
+    def _supplement_shell_nodes(
+        record: _ComponentRecord,
+        section_node: BeamNode,
+        current_nids: list[int],
+        minimum_count: int = 3,
+    ) -> list[int]:
+        unique_nids = list(dict.fromkeys(current_nids))
+        if len(unique_nids) >= minimum_count:
+            return unique_nids
+        current_set = set(unique_nids)
+        for shell_node in sorted(record.nodes, key=lambda node: _distance_squared(node.xyz, section_node.xyz)):
+            if shell_node.structural_nid not in current_set:
+                unique_nids.append(shell_node.structural_nid)
+                current_set.add(shell_node.structural_nid)
+            if len(unique_nids) >= minimum_count:
+                break
+        return unique_nids
+
+    def generate_surface_to_section_rbe3(records_to_connect: list[_ComponentRecord]) -> None:
+        nonlocal next_rbe3_id, reference_section_shell_nids, body_section_shell_nids
+        rbe3_connections.clear()
+        rbe3_section_map.clear()
+        next_rbe3_id = config.rbe3_id_offset
+        for record in records_to_connect:
+            section_nodes = rbe3_section_nodes_by_component.get(record.component.component_name)
+            if not section_nodes:
+                raise ValueError(
+                    f"Missing RBE3 section beam nodes for component {record.component.component_name!r}."
+                )
+            axis_index = AXIS_INDEX[record.axis]
+            shell_nids_by_section = {section_node.nid: [] for section_node in section_nodes}
+            for node in record.nodes:
+                section_beam_node = min(
+                    section_nodes,
+                    key=lambda beam_node: abs(node.xyz[axis_index] - beam_node.xyz[axis_index]),
+                )
+                shell_nids_by_section[section_beam_node.nid].append(node.structural_nid)
+
+            for section_node in section_nodes:
+                independent_nids = _supplement_shell_nodes(
+                    record,
+                    section_node,
+                    shell_nids_by_section[section_node.nid],
+                )
+                if len(independent_nids) < 3:
+                    raise ValueError(
+                        f"RBE3 section {section_node.nid} for component "
+                        f"{record.component.component_name!r} has fewer than 3 shell nodes."
+                    )
+                rbe3_section_map[section_node.nid] = sorted(set(independent_nids))
+                add_rbe3(section_node, independent_nids, record.component.component_name)
+
+        expected_count = sum(
+            len(rbe3_section_nodes_by_component.get(record.component.component_name, []))
+            for record in records_to_connect
+        )
+        if len(rbe3_connections) != expected_count:
+            raise ValueError(
+                f"Generated {len(rbe3_connections)} RBE3 connections, expected {expected_count}."
             )
+
+        if reference_node is not None:
+            reference_section_shell_nids = rbe3_section_map.get(reference_node.nid, [])
+
+        body_shell_nids: set[int] = set()
+        if fuselage is not None:
+            for section_node in rbe3_section_nodes_by_component.get(fuselage.component.component_name, []):
+                if reference_node is not None and section_node.nid == reference_node.nid:
+                    continue
+                body_shell_nids.update(rbe3_section_map.get(section_node.nid, []))
+        body_section_shell_nids = sorted(body_shell_nids - set(reference_section_shell_nids))
+        if not body_section_shell_nids and body_shell_nids:
+            body_section_shell_nids = sorted(body_shell_nids)
 
     records: list[_ComponentRecord] = []
     for component in mesh.components:
@@ -532,6 +599,7 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
     if not use_branched_topology:
         for record in records:
             add_legacy_component(record)
+        generate_surface_to_section_rbe3(records)
         return EquivalentBeamModel(
             mass_estimates=mass_estimates,
             beam_properties=beam_properties,
@@ -540,6 +608,9 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
             concentrated_masses=concentrated_masses,
             rbe3_connections=rbe3_connections,
             center_of_gravity_xyz=center_of_gravity_xyz,
+            reference_section_shell_nids=reference_section_shell_nids,
+            body_section_shell_nids=body_section_shell_nids,
+            rbe3_section_map=rbe3_section_map,
         )
 
     fuselage = fuselage_records[0]
@@ -615,7 +686,6 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
             add_beam_node((x_value, 0.0, body_center_z), fuselage.component.component_name, station_index)
         )
 
-    reference_node = None
     if center_of_gravity_xyz is not None:
         reference_x = _clamp(center_of_gravity_xyz[0], body_x_min, body_x_max)
         reference_node = min(body_station_nodes, key=lambda beam_node: abs(beam_node.xyz[0] - reference_x))
@@ -707,7 +777,7 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
                         symmetric_distribution.inertias[station_index],
                         side.record.component.component_name,
                     )
-                add_surface_to_beam_rbe3(side.record, [attach_node, root_node, tip_node])
+                add_surface_to_beam_rbe3(side.record, [root_node, tip_node])
                 add_mass_estimate(side.record, area=side_area, mass=side_mass)
         else:
             side = branch.sides[0]
@@ -732,7 +802,7 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
                     distribution.inertias[station_index],
                     side.record.component.component_name,
                 )
-            add_surface_to_beam_rbe3(side.record, [attach_node, root_node, tip_node])
+            add_surface_to_beam_rbe3(side.record, [root_node, tip_node])
             add_mass_estimate(side.record)
 
     for record in records:
@@ -744,6 +814,8 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
     if not _beam_graph_is_connected(beam_nodes, beam_elements):
         raise ValueError("Generated equivalent beam skeleton is disconnected.")
 
+    generate_surface_to_section_rbe3(records)
+
     return EquivalentBeamModel(
         mass_estimates=mass_estimates,
         beam_properties=beam_properties,
@@ -754,6 +826,9 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
         center_of_gravity_xyz=center_of_gravity_xyz,
         reference_grid_id=reference_node.nid if reference_node is not None else None,
         reference_point_xyz=reference_node.xyz if reference_node is not None else None,
+        reference_section_shell_nids=reference_section_shell_nids,
+        body_section_shell_nids=body_section_shell_nids,
+        rbe3_section_map=rbe3_section_map,
     )
 
 

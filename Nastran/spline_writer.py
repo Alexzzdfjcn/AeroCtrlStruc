@@ -107,7 +107,8 @@ def write_spline_coupling(
 
     if beam_model is not None and beam_model.rbe3_connections:
         prefix_lines.append("$ SURFACE_TO_BEAM_RBE3\n")
-        prefix_lines.append("$ RBE3 REFGRID is a surface GRID; independent G fields are beam skeleton GRID(s).\n")
+        prefix_lines.append("$ RBE3 REFGRID is the center beam GRID.\n")
+        prefix_lines.append("$ Independent G fields are shell GRID nodes on the same section ring.\n")
         for connection in beam_model.rbe3_connections:
             add_reject_card_fields(
                 model,
@@ -116,9 +117,9 @@ def write_spline_coupling(
                     connection.eid,
                     None,
                     connection.refgrid,
-                    "123456",
+                    "123",
                     1.0,
-                    "123456",
+                    "123",
                     *connection.independent_nids,
                 ],
             )

@@ -187,20 +187,19 @@ def write_structural_model(
                 "support_mode='cg_spc_suport' requires an equivalent beam model with a reference GRID."
             )
         reference_grid_id = beam_model.reference_grid_id
-        body_grid_ids = _body_cbar_grid_ids(beam_model, config, reference_grid_id)
-        if not body_grid_ids:
-            raise ValueError("No fuselage CBAR GRID points were found for SPC1 generation.")
+        reference_shell_nids = sorted(set(beam_model.reference_section_shell_nids))
+        body_shell_nids = sorted(set(beam_model.body_section_shell_nids))
+        if not reference_shell_nids:
+            raise ValueError("No reference-section shell GRID points were found for SPC generation.")
+        if not body_shell_nids:
+            raise ValueError("No fuselage section shell GRID points were found for SPC1 generation.")
+        suport_grid_id = reference_shell_nids[0]
 
         model.add_param("GRDPNT", [reference_grid_id])
-        model.add_spc(
-            config.spc_id,
-            [reference_grid_id],
-            [config.reference_spc_components],
-            [0.0],
-        )
-        model.add_spc1(config.spc_id, config.body_spc1_components, body_grid_ids)
-        model.add_suport([reference_grid_id], [config.reference_suport_components])
-        support_card_names = ("PARAM", "SPC", "SPC1", "SUPORT")
+        model.add_spc1(config.spc_id, config.reference_spc_components, reference_shell_nids)
+        model.add_spc1(config.spc_id, config.body_spc1_components, body_shell_nids)
+        model.add_suport([suport_grid_id], [config.reference_suport_components])
+        support_card_names = ("PARAM", "SPC1", "SUPORT")
 
         support_comment_lines = [
             "$ CG-based reference support generated from equivalent beam model\n",
@@ -208,9 +207,12 @@ def write_structural_model(
             f"$ reference_grid_id = {reference_grid_id}\n",
             f"$ reference_point = {beam_model.reference_point_xyz}\n",
             f"$ PARAM GRDPNT uses reference_grid_id={reference_grid_id}\n",
-            f"$ SPC {config.spc_id}: GRID {reference_grid_id} components {config.reference_spc_components}\n",
-            f"$ SPC1 {config.spc_id}: body CBAR GRID components {config.body_spc1_components}\n",
-            f"$ SUPORT: GRID {reference_grid_id} components {config.reference_suport_components}\n",
+            f"$ SPC1 {config.spc_id}: reference-section shell GRID count "
+            f"{len(reference_shell_nids)} components {config.reference_spc_components}\n",
+            f"$ SPC1 {config.spc_id}: fuselage-section shell GRID count "
+            f"{len(body_shell_nids)} components {config.body_spc1_components}\n",
+            f"$ SUPORT: representative shell GRID {suport_grid_id} "
+            f"components {config.reference_suport_components}\n",
         ]
     elif support_mode == "free_trim":
         node_a, node_b, node_c = select_free_trim_support_nodes(mesh, config.reference_point)

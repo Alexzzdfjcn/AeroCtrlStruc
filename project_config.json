@@ -103,18 +103,6 @@
     {
       "id": 5001,
       "label": "ANGLEA"
-    },
-    {
-      "id": 5002,
-      "label": "PITCH"
-    },
-    {
-      "id": 5003,
-      "label": "URDD3"
-    },
-    {
-      "id": 5004,
-      "label": "URDD5"
     }
   ],
   "aepress_mach": 0.6,
@@ -124,7 +112,12 @@
   "aepress_dmiji_name": "",
   "uxvec_id": 101,
   "uxvec_intercpt_value": 1.0,
-  "uxvec_extra_fields": [],
+  "uxvec_extra_fields": [
+    {
+      "label": "ANGLEA",
+      "value": 1.0
+    }
+  ],
   "dmij_row_component": 3,
   "dmij_value_mode": "cp_per_q",
   "trim_id": 1,
@@ -141,18 +134,6 @@
   "trim_variables": [
     {
       "label": "ANGLEA",
-      "value": 0.0
-    },
-    {
-      "label": "PITCH ",
-      "value": 0.0
-    },
-    {
-      "label": "URDD3",
-      "value": 0.0
-    },
-    {
-      "label": "URDD5",
       "value": 0.0
     }
   ],

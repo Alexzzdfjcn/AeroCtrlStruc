@@ -126,6 +126,7 @@ class Rbe3Connection:
     refgrid: int
     independent_nids: list[int]
     component_name: str
+    section_beam_nid: int | None = None
 
 
 @dataclass
@@ -139,6 +140,9 @@ class EquivalentBeamModel:
     center_of_gravity_xyz: tuple[float, float, float] | None = None
     reference_grid_id: int | None = None
     reference_point_xyz: tuple[float, float, float] | None = None
+    reference_section_shell_nids: list[int] = field(default_factory=list)
+    body_section_shell_nids: list[int] = field(default_factory=list)
+    rbe3_section_map: dict[int, list[int]] = field(default_factory=dict)
 
     @property
     def total_mass(self) -> float:

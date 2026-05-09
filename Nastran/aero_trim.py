@@ -145,7 +145,7 @@ def write_aero_trim(
     lines = [
         "$ External aerodynamic trim/control include\n",
         f"$ Case: {config.resolved_case_name}\n",
-        "$ AEPARM/AESTAT definitions referenced by UXVEC/TRIM labels\n",
+        "$ Trim/control definitions referenced by UXVEC/TRIM labels\n",
         "$AERO CONTROL SURFACES\n",
     ]
     lines.extend(_render_card_group("AEPARM", aeparm_group, size))

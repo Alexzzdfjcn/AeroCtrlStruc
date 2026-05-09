@@ -282,7 +282,6 @@ class BdfWriterTest(unittest.TestCase):
             self.assertNotIn("GRID*", structure_text)
             self.assertIn("PARAM", structure_text)
             self.assertIn("GRDPNT", structure_text)
-            self.assertIn("SPC", structure_text)
             self.assertIn("SPC1", structure_text)
             self.assertIn("SUPORT", structure_text)
             self.assertNotIn("SUPORT1", structure_text)
@@ -295,12 +294,14 @@ class BdfWriterTest(unittest.TestCase):
             _assert_aligned_comment(self, structure_text, "MAT1", ["MID", "E", "G", "NU", "RHO"])
             _assert_aligned_comment(self, structure_text, "GRID", ["NID", "CP", "X1", "X2", "X3"])
             _assert_aligned_comment(self, structure_text, "PARAM", ["N", "V1"])
-            _assert_aligned_comment(self, structure_text, "SPC", ["SID", "G1", "C1", "D1"])
             _assert_aligned_comment(self, structure_text, "SPC1", ["SID", "C", "G1"])
             _assert_aligned_comment(self, structure_text, "SUPORT", ["ID1", "C1"])
             _assert_aligned_comment(self, structure_text, "PBAR", ["PID", "MID", "A", "I1"])
             _assert_aligned_comment(self, structure_text, "CONM2", ["EID", "G", "CID", "M"])
             self.assertIn("$ CG-based reference support", structure_text)
+            self.assertFalse(any(line.startswith("SPC ") for line in structure_text.splitlines()))
+            self.assertTrue(any(line.startswith("SPC1") and "1246" in line for line in structure_text.splitlines()))
+            self.assertTrue(any(line.startswith("SPC1") and "246" in line for line in structure_text.splitlines()))
 
             aero_text = aero_path.read_text(encoding="utf-8")
             self.assertIn("AEROS", aero_text)
@@ -312,39 +313,36 @@ class BdfWriterTest(unittest.TestCase):
             _assert_aligned_comment(self, aero_text, "AEGRID", ["ID", "CP", "X", "Y", "Z"])
 
             trim_text = trim_path.read_text(encoding="utf-8")
-            self.assertIn("AEPARM", trim_text)
+            self.assertNotIn("AEPARM", trim_text)
             self.assertIn("AESTAT", trim_text)
             self.assertIn("UXVEC", trim_text)
             self.assertIn("AEPRESS", trim_text)
             self.assertIn("TRIM", trim_text)
             self.assertNotIn("$REJECT_CARDS", trim_text)
             self.assertNotIn("$REJECT_LINES", trim_text)
-            _assert_aligned_comment(self, trim_text, "AEPARM", ["ID", "LABEL", "UNITS"])
             _assert_aligned_comment(self, trim_text, "AESTAT", ["ID", "LABEL"])
             _assert_aligned_comment(self, trim_text, "UXVEC", ["ID"])
             _assert_aligned_comment(self, trim_text, "AEPRESS", ["MACH", "SYMXZ", "SYMXY", "UXID"])
             _assert_aligned_comment(self, trim_text, "TRIM", ["ID", "MACH", "Q", "LABEL1", "UX1", "LABEL2", "UX2", "AEQR"])
             trim_lines = trim_text.splitlines()
-            first_aeparm_line = next(i for i, line in enumerate(trim_lines) if line.startswith("AEPARM"))
             first_aestat_line = next(i for i, line in enumerate(trim_lines) if line.startswith("AESTAT"))
             first_uxvec_line = next(i for i, line in enumerate(trim_lines) if line.startswith("UXVEC"))
             first_aepress_line = next(i for i, line in enumerate(trim_lines) if line.startswith("AEPRESS"))
             first_trim_line = next(i for i, line in enumerate(trim_lines) if line.startswith("TRIM"))
-            self.assertLess(first_aeparm_line, first_aestat_line)
             self.assertLess(first_aestat_line, first_uxvec_line)
             self.assertLess(first_uxvec_line, first_aepress_line)
             self.assertLess(first_aepress_line, first_trim_line)
-            self.assertIn("ANGLEA", trim_text)
             self.assertIn("INTERCPT", trim_text)
+            self.assertFalse(any(line.startswith("AEPARM") and "INTERCPT" in line for line in trim_lines))
             uxvec_line_index = next(i for i, line in enumerate(trim_lines) if line.startswith("UXVEC"))
             self.assertRegex(trim_lines[uxvec_line_index], r"^UXVEC\s+\d+\s*$")
             self.assertIn("INTERCPT", trim_lines[uxvec_line_index + 1])
             trim_line_index = next(i for i, line in enumerate(trim_lines) if line.startswith("TRIM"))
             trim_line_fields = trim_lines[trim_line_index].split()
             self.assertEqual("1.", trim_line_fields[-1])
-            self.assertFalse(
-                any(line.startswith("AEPARM") and "INTERCPT" in line for line in trim_lines)
-            )
+            self.assertIn("ANGLEA", trim_lines[trim_line_index])
+            self.assertNotIn("INTERCPT", trim_lines[trim_line_index])
+            self.assertNotIn("URDD", trim_text)
 
             pressure_text = pressure_path.read_text(encoding="utf-8")
             self.assertIn("DMIJ", pressure_text)
@@ -367,16 +365,27 @@ class BdfWriterTest(unittest.TestCase):
             self.assertIn("THRU", spline_text)
             self.assertNotIn("$REJECT_CARDS", spline_text)
             self.assertNotIn("$REJECT_LINES", spline_text)
+            self.assertNotIn("123456", spline_text)
             _assert_aligned_comment(self, spline_text, "AELIST", ["SID", "ID1", "ID2"])
             _assert_aligned_comment(self, spline_text, "SET1", ["SID", "ID1", "ID2"])
             _assert_aligned_comment(self, spline_text, "SPLINE6", ["EID", "CAERO", "AELIST"])
             _assert_aligned_comment(self, spline_text, "RBE3", ["EID", "REFG", "REFC"])
             assert beam_model is not None
             beam_grid_ids = {node.nid for node in beam_model.beam_nodes}
+            surface_grid_ids = {node.structural_nid for node in mesh.nodes}
             self.assertTrue(beam_model.rbe3_connections)
             for connection in beam_model.rbe3_connections:
-                self.assertNotIn(connection.refgrid, beam_grid_ids)
-                self.assertTrue(set(connection.independent_nids) <= beam_grid_ids)
+                self.assertIn(connection.refgrid, beam_grid_ids)
+                self.assertEqual(connection.section_beam_nid, connection.refgrid)
+                self.assertGreaterEqual(len(connection.independent_nids), 3)
+                self.assertTrue(set(connection.independent_nids) <= surface_grid_ids)
+            support_lines = [
+                line
+                for line in structure_text.splitlines()
+                if line.startswith(("SPC ", "SPC1", "SUPORT"))
+            ]
+            for connection in beam_model.rbe3_connections:
+                self.assertFalse(any(str(connection.refgrid) in line for line in support_lines))
 
             sol101_text = sol101_path.read_text(encoding="utf-8")
             self.assertIn("SOL 101", sol101_text)
@@ -492,11 +501,43 @@ class BdfWriterTest(unittest.TestCase):
         self.assertIsNotNone(beam_model.center_of_gravity_xyz)
         self.assertIsNotNone(beam_model.reference_grid_id)
         self.assertIn(beam_model.reference_grid_id, body_nids)
-        self.assertEqual(len(mesh.nodes), len(beam_model.rbe3_connections))
+        section_nodes_by_component = {
+            "body": nodes_by_component["body"],
+            "jiyi_left": nodes_by_component["jiyi_left"],
+            "jiyi_ight": nodes_by_component["jiyi_ight"],
+            "shuiwei_left": nodes_by_component["shuiwei_left"],
+            "shuiwei_right": nodes_by_component["shuiwei_right"],
+            "chuiwei": nodes_by_component["chuiwei"],
+        }
+        axis_by_component = {
+            "body": 0,
+            "jiyi_left": 1,
+            "jiyi_ight": 1,
+            "shuiwei_left": 1,
+            "shuiwei_right": 1,
+            "chuiwei": 2,
+        }
+        expected_rbe3_count = sum(len(nodes) for nodes in section_nodes_by_component.values())
+        self.assertEqual(expected_rbe3_count, len(beam_model.rbe3_connections))
+        self.assertTrue(beam_model.reference_section_shell_nids)
+        self.assertTrue(beam_model.body_section_shell_nids)
+        self.assertTrue(set(beam_model.reference_section_shell_nids) <= surface_grid_ids)
+        self.assertTrue(set(beam_model.body_section_shell_nids) <= surface_grid_ids)
+        independent_shell_union: set[int] = set()
         for connection in beam_model.rbe3_connections:
-            self.assertIn(connection.refgrid, surface_grid_ids)
-            self.assertNotIn(connection.refgrid, beam_grid_ids)
-            self.assertTrue(set(connection.independent_nids) <= beam_grid_ids)
+            self.assertIn(connection.refgrid, beam_grid_ids)
+            self.assertEqual(connection.section_beam_nid, connection.refgrid)
+            self.assertGreaterEqual(len(connection.independent_nids), 3)
+            self.assertTrue(set(connection.independent_nids) <= surface_grid_ids)
+            independent_shell_union.update(connection.independent_nids)
+            section_nodes = section_nodes_by_component[connection.component_name]
+            self.assertIn(connection.refgrid, {node.nid for node in section_nodes})
+            self.assertIn(connection.refgrid, beam_model.rbe3_section_map)
+            self.assertEqual(
+                sorted(set(connection.independent_nids)),
+                beam_model.rbe3_section_map[connection.refgrid],
+            )
+        self.assertTrue(surface_grid_ids <= independent_shell_union)
 
         graph: dict[int, set[int]] = {node.nid: set() for node in beam_model.beam_nodes}
         for element in beam_model.beam_elements:
@@ -551,6 +592,7 @@ class BdfWriterTest(unittest.TestCase):
             config.aestat_variables = [
                 {"id": 5001, "label": "ANGLEA"},
                 {"id": 5002, "label": "ROLL"},
+                {"id": 5003, "label": "PITCH"},
             ]
             config.uxvec_use_structured_fields = True
             config.uxvec_intercpt_value = 1.0
@@ -559,9 +601,9 @@ class BdfWriterTest(unittest.TestCase):
                 {"label": "SIDESLP", "value": 0.0},
             ]
             config.trim_variables = [
-                {"label": "INTERCPT", "value": 1.0},
                 {"label": "ANGLEA", "value": 2.0},
                 {"label": "ROLL", "value": 0.5},
+                {"label": "PITCH", "value": 0.0},
             ]
             config.validate()
 
@@ -575,6 +617,7 @@ class BdfWriterTest(unittest.TestCase):
             self.assertIn("THRUST", trim_text)
             self.assertIn("ANGLEA", trim_text)
             self.assertIn("ROLL", trim_text)
+            self.assertIn("PITCH", trim_text)
             self.assertIn("UXVEC", trim_text)
             self.assertRegex(trim_text, r"INTERCPT")
             self.assertRegex(trim_text, r"ANGLEA")
@@ -598,7 +641,7 @@ class BdfWriterTest(unittest.TestCase):
             self.assertIn("INTERCPT", trim_lines[first_uxvec_line + 1])
             trim_first_fields = trim_lines[first_trim_line].split()
             self.assertEqual("1.", trim_first_fields[-1])
-            self.assertIn("ROLL", trim_lines[first_trim_line + 1])
+            self.assertIn("PITCH", trim_lines[first_trim_line + 1])
 
     def test_trim_aeqr_stays_in_ninth_field_and_third_variable_moves_to_continuation(self) -> None:
         with _workspace_temp_dir("bdf_trim_aeqr_") as temp_dir:
@@ -625,7 +668,7 @@ class BdfWriterTest(unittest.TestCase):
             self.assertEqual(["TRIM", "1", ".6", "100.", "ANGLEA", "0.", "PITCH", "0.", "1."], first_trim_fields)
             self.assertIn("URDD3", trim_lines[trim_line_index + 1])
 
-    def test_trim_config_rejects_intercpt_in_aeparm_and_aestat(self) -> None:
+    def test_trim_config_rejects_intercpt_as_control_variable(self) -> None:
         config = _config("output/test_case")
         config.aeparm_variables = [{"id": 1, "label": "INTERCPT", "units": ""}]
         with self.assertRaisesRegex(ValueError, "INTERCPT cannot be used as an AEPARM label"):
@@ -636,18 +679,31 @@ class BdfWriterTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "INTERCPT cannot be used as an AESTAT label"):
             config.validate()
 
+        config = _config("output/test_case")
+        config.trim_variables = [{"label": "INTERCPT", "value": 1.0}]
+        with self.assertRaisesRegex(ValueError, "must be a defined AEPARM/AESTAT label"):
+            config.validate()
+
     def test_trim_config_rejects_unknown_uxvec_or_trim_labels(self) -> None:
         config = _config("output/test_case")
         config.aestat_variables = []
         config.uxvec_use_structured_fields = True
         config.uxvec_extra_fields = [{"label": "UNKNOWN", "value": 1.0}]
-        with self.assertRaisesRegex(ValueError, "must match an AEPARM label"):
+        with self.assertRaisesRegex(ValueError, "must match an AEPARM/AESTAT label"):
+            config.validate()
+
+        config = _config("output/test_case")
+        config.uxvec_use_structured_fields = True
+        config.uxvec_extra_fields = [{"label": "ANGLEA", "value": 0.5}]
+        with self.assertRaisesRegex(ValueError, "must be 1.0 when the label references AESTAT"):
             config.validate()
 
         config = _config("output/test_case")
         config.aestat_variables = []
+        config.uxvec_labels = ["INTERCPT"]
+        config.uxvec_values = [1.0]
         config.trim_variables = [{"label": "UNKNOWN", "value": 1.0}]
-        with self.assertRaisesRegex(ValueError, "must be INTERCPT or a defined AEPARM/AESTAT label"):
+        with self.assertRaisesRegex(ValueError, "must be a defined AEPARM/AESTAT label"):
             config.validate()
 
     def test_dmij_can_write_actual_pressure_values_with_even_row_count(self) -> None:

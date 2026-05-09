@@ -121,9 +121,7 @@ class ProjectConfig:
     spline_vsurface_aelist_id_offset: int = 3500001
     spline_struct_set_id_offset: int = 4000001
     spline_id_offset: int = 5000001
-    aeparm_variables: list[dict[str, Any]] = field(
-        default_factory=lambda: [{"id": 1, "label": "ANGLEA", "units": "RADIANS"}]
-    )
+    aeparm_variables: list[dict[str, Any]] = field(default_factory=list)
     aestat_variables: list[dict[str, Any]] = field(
         default_factory=lambda: [{"id": 5001, "label": "ANGLEA"}]
     )
@@ -136,12 +134,12 @@ class ProjectConfig:
     aepress_dmiji_name: str = ""
     uxvec_id: int = 101
     uxvec_use_structured_fields: bool = field(default=False, repr=False)
-    uxvec_intercpt_value: float = 0.0
+    uxvec_intercpt_value: float = 1.0
     uxvec_extra_fields: list[dict[str, Any]] = field(
         default_factory=lambda: [{"label": "ANGLEA", "value": 1.0}]
     )
-    uxvec_labels: list[str] = field(default_factory=lambda: ["INTERCPT"], repr=False)
-    uxvec_values: list[float] = field(default_factory=lambda: [0.0], repr=False)
+    uxvec_labels: list[str] = field(default_factory=lambda: ["INTERCPT", "ANGLEA"], repr=False)
+    uxvec_values: list[float] = field(default_factory=lambda: [1.0, 1.0], repr=False)
     dmij_row_component: int = 3
     dmij_value_mode: str = "cp_per_q"
     trim_id: int = 1
@@ -156,10 +154,10 @@ class ProjectConfig:
     eigrl_v1: float = -1.0
     eigrl_nd: int = 12
     trim_variables: list[dict[str, Any]] = field(
-        default_factory=lambda: [{"label": "ANGLEA", "value": 1.0}]
+        default_factory=lambda: [{"label": "ANGLEA", "value": 0.0}]
     )
     trim_labels: list[str] = field(default_factory=lambda: ["ANGLEA"], repr=False)
-    trim_values: list[float] = field(default_factory=lambda: [1.0], repr=False)
+    trim_values: list[float] = field(default_factory=lambda: [0.0], repr=False)
     aeconfig_name: str = "RAERO"
     aeuxref_mode: str = "TRIM"
     aeros_acsid: int = 0
@@ -187,12 +185,15 @@ class ProjectConfig:
                 }
                 for index, label in enumerate(payload.get("additional_aeparm_labels", []))
             ]
-        payload.setdefault("aestat_variables", [])
+        payload.setdefault("aestat_variables", [{"id": 5001, "label": "ANGLEA"}])
         if "trim_variables" not in payload:
-            payload["trim_variables"] = [
-                {"label": label, "value": value}
-                for label, value in zip(payload.get("trim_labels", []), payload.get("trim_values", []))
-            ]
+            if "trim_labels" in payload or "trim_values" in payload:
+                payload["trim_variables"] = [
+                    {"label": label, "value": value}
+                    for label, value in zip(payload.get("trim_labels", []), payload.get("trim_values", []))
+                ]
+            else:
+                payload["trim_variables"] = [{"label": "ANGLEA", "value": 0.0}]
         if "reference_point" in payload:
             payload["reference_point"] = _to_xyz(payload["reference_point"])
         material_payload = payload.get("material_properties", {})
@@ -419,15 +420,19 @@ class ProjectConfig:
                     raise ValueError(f"uxvec_extra_fields[{field_index}] must define a non-empty label.")
                 if label.upper() == "INTERCPT":
                     raise ValueError("uxvec_extra_fields cannot redefine the fixed INTERCPT label.")
-                if label not in aeparm_labels:
+                if label not in aeparm_labels and label not in aestat_labels:
                     raise ValueError(
-                        f"uxvec_extra_fields[{field_index}].label must match an AEPARM label. Got: {label}"
+                        f"uxvec_extra_fields[{field_index}].label must match an AEPARM/AESTAT label. Got: {label}"
                     )
                 if label in seen:
                     raise ValueError(f"Duplicate UXVEC label detected: {label}")
                 if "value" not in item:
                     raise ValueError(f"uxvec_extra_fields[{field_index}] must define a value.")
                 value = float(item["value"])
+                if label in aestat_labels and value != 1.0:
+                    raise ValueError(
+                        f"uxvec_extra_fields[{field_index}].value must be 1.0 when the label references AESTAT."
+                    )
                 labels.append(label)
                 values.append(value)
                 seen.add(label)
@@ -447,9 +452,17 @@ class ProjectConfig:
                     raise ValueError("uxvec_labels cannot contain blank labels.")
                 if normalized_label in seen:
                     raise ValueError(f"Duplicate UXVEC label detected: {normalized_label}")
-                if normalized_label.upper() != "INTERCPT" and normalized_label not in aeparm_labels:
+                if (
+                    normalized_label.upper() != "INTERCPT"
+                    and normalized_label not in aeparm_labels
+                    and normalized_label not in aestat_labels
+                ):
                     raise ValueError(
-                        f"UXVEC label '{normalized_label}' must match an AEPARM label or be the first INTERCPT entry."
+                        f"UXVEC label '{normalized_label}' must match an AEPARM/AESTAT label or be the first INTERCPT entry."
+                    )
+                if normalized_label in aestat_labels and float(value) != 1.0:
+                    raise ValueError(
+                        f"UXVEC label '{normalized_label}' references AESTAT and must have value 1.0."
                     )
                 normalized_labels.append(normalized_label)
                 normalized_values.append(float(value))
@@ -470,7 +483,7 @@ class ProjectConfig:
         normalized_trim_variables: list[dict[str, Any]] = []
         trim_labels: list[str] = []
         trim_values: list[float] = []
-        allowed_trim_labels = {"INTERCPT"} | aeparm_labels | aestat_labels
+        allowed_trim_labels = aeparm_labels | aestat_labels
         for index, item in enumerate(self.trim_variables):
             if not isinstance(item, dict):
                 raise ValueError("trim_variables entries must be objects with label and value.")
@@ -481,7 +494,7 @@ class ProjectConfig:
                 raise ValueError(f"trim_variables[{index}].label must be non-empty.")
             if label not in allowed_trim_labels:
                 raise ValueError(
-                    f"trim_variables[{index}].label must be INTERCPT or a defined AEPARM/AESTAT label. Got: {label}"
+                    f"trim_variables[{index}].label must be a defined AEPARM/AESTAT label. Got: {label}"
                 )
             value = float(item["value"])
             normalized_trim_variables.append({"label": label, "value": value})
