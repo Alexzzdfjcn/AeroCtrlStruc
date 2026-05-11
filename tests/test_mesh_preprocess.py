@@ -78,6 +78,85 @@ class MeshPreprocessTest(unittest.TestCase):
         self.assertEqual("wing", mesh.components[0].component_name)
         self.assertEqual("CQUAD4", mesh.elements[1].element_type)
 
+    def test_prepare_surface_mesh_merges_exact_structural_nodes_across_zones(self) -> None:
+        dataset = TecplotDataset(
+            zones=[
+                TecplotZoneData(
+                    zone_index=1,
+                    zone_name="zoneA",
+                    zone_type="FETriangle",
+                    element_type="CTRIA3",
+                    nodes=[(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)],
+                    pressures=[1.0],
+                    elements=[(1, 2, 3)],
+                    node_count=3,
+                    element_count=1,
+                    pressure_location="cell-centered",
+                ),
+                TecplotZoneData(
+                    zone_index=2,
+                    zone_name="zoneB",
+                    zone_type="FETriangle",
+                    element_type="CTRIA3",
+                    nodes=[(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (1.0, 1.0, 0.0)],
+                    pressures=[2.0],
+                    elements=[(1, 2, 3)],
+                    node_count=3,
+                    element_count=1,
+                    pressure_location="cell-centered",
+                ),
+            ],
+            variable_names=["X", "Y", "Z", "Pressure"],
+            source_file="shared_edge.dat",
+        )
+
+        mesh = prepare_surface_mesh(dataset, _config())
+
+        self.assertEqual(6, len(mesh.nodes))
+        self.assertEqual(4, len({node.structural_nid for node in mesh.nodes}))
+        self.assertEqual([10, 11, 12], mesh.components[0].structural_node_ids)
+        self.assertEqual([11, 12, 13], mesh.components[1].structural_node_ids)
+        self.assertEqual(mesh.nodes[1].structural_nid, mesh.nodes[3].structural_nid)
+        self.assertEqual(mesh.nodes[2].structural_nid, mesh.nodes[4].structural_nid)
+
+    def test_prepare_surface_mesh_does_not_merge_non_exact_structural_nodes(self) -> None:
+        dataset = TecplotDataset(
+            zones=[
+                TecplotZoneData(
+                    zone_index=1,
+                    zone_name="zoneA",
+                    zone_type="FETriangle",
+                    element_type="CTRIA3",
+                    nodes=[(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)],
+                    pressures=[1.0],
+                    elements=[(1, 2, 3)],
+                    node_count=3,
+                    element_count=1,
+                    pressure_location="cell-centered",
+                ),
+                TecplotZoneData(
+                    zone_index=2,
+                    zone_name="zoneB",
+                    zone_type="FETriangle",
+                    element_type="CTRIA3",
+                    nodes=[(1.0, 0.0, 1.0e-9), (0.0, 1.0, 0.0), (1.0, 1.0, 0.0)],
+                    pressures=[2.0],
+                    elements=[(1, 2, 3)],
+                    node_count=3,
+                    element_count=1,
+                    pressure_location="cell-centered",
+                ),
+            ],
+            variable_names=["X", "Y", "Z", "Pressure"],
+            source_file="near_shared_edge.dat",
+        )
+
+        mesh = prepare_surface_mesh(dataset, _config())
+
+        self.assertEqual(5, len({node.structural_nid for node in mesh.nodes}))
+        self.assertNotEqual(mesh.nodes[1].structural_nid, mesh.nodes[3].structural_nid)
+        self.assertEqual(mesh.nodes[2].structural_nid, mesh.nodes[4].structural_nid)
+
 
 if __name__ == "__main__":
     unittest.main()

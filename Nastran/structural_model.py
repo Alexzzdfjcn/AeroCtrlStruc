@@ -78,6 +78,40 @@ def _body_cbar_grid_ids(beam_model: EquivalentBeamModel, config: ProjectConfig, 
     return sorted(grid_ids)
 
 
+def _cg_support_data(
+    config: ProjectConfig,
+    beam_model: EquivalentBeamModel | None,
+) -> tuple[int, list[int], list[int], int, list[str]]:
+    if beam_model is None or beam_model.reference_grid_id is None or beam_model.reference_point_xyz is None:
+        raise ValueError(
+            "support_mode='cg_spc_suport' requires an equivalent beam model with a reference GRID."
+        )
+    reference_grid_id = beam_model.reference_grid_id
+    reference_shell_nids = sorted(set(beam_model.reference_section_shell_nids))
+    body_shell_nids = sorted(set(beam_model.body_section_shell_nids))
+    if not reference_shell_nids:
+        raise ValueError("No reference-section shell GRID points were found for SPC generation.")
+    if not body_shell_nids:
+        raise ValueError("No fuselage section shell GRID points were found for SPC1 generation.")
+    suport_grid_id = reference_shell_nids[0]
+    shared_comment_lines = [
+        "$ CG-based reference support generated from equivalent beam model\n",
+        f"$ center_of_gravity_xyz = {beam_model.center_of_gravity_xyz}\n",
+        f"$ reference_grid_id = {reference_grid_id}\n",
+        f"$ reference_point = {beam_model.reference_point_xyz}\n",
+        f"$ SPC1 {config.spc_id}: reference-section shell GRID count "
+        f"{len(reference_shell_nids)} components {config.reference_spc_components}\n",
+        f"$ SPC1 {config.spc_id}: fuselage-section shell GRID count "
+        f"{len(body_shell_nids)} components {config.body_spc1_components}\n",
+    ]
+    trim_comment_lines = [
+        *shared_comment_lines,
+        f"$ SUPORT representative shell GRID = {suport_grid_id}, "
+        f"components {config.reference_suport_components}\n",
+    ]
+    return reference_grid_id, reference_shell_nids, body_shell_nids, suport_grid_id, shared_comment_lines, trim_comment_lines
+
+
 def write_structural_model(
     mesh: PreparedSurfaceMesh,
     config: ProjectConfig,
@@ -101,9 +135,20 @@ def write_structural_model(
             t=component.thickness,
         )
 
+    unique_structural_nodes: dict[int, PreparedNode] = {}
     for node in mesh.nodes:
+        existing_node = unique_structural_nodes.get(node.structural_nid)
+        if existing_node is not None and existing_node.xyz != node.xyz:
+            raise ValueError(
+                f"Structural GRID {node.structural_nid} maps to inconsistent coordinates: "
+                f"{existing_node.xyz} vs {node.xyz}."
+            )
+        unique_structural_nodes.setdefault(node.structural_nid, node)
+
+    for structural_nid in sorted(unique_structural_nodes):
+        node = unique_structural_nodes[structural_nid]
         model.add_grid(
-            node.structural_nid,
+            structural_nid,
             node.xyz,
             cp=config.structural_cp,
             cd=config.structural_cd,
@@ -178,69 +223,10 @@ def write_structural_model(
                 I=list(concentrated_mass.inertia),
             )
 
-    support_comment_lines: list[str] = []
-    support_mode = config.support_mode.lower()
-    support_card_names: tuple[str, ...] = ()
-    if support_mode == "cg_spc_suport":
-        if beam_model is None or beam_model.reference_grid_id is None or beam_model.reference_point_xyz is None:
-            raise ValueError(
-                "support_mode='cg_spc_suport' requires an equivalent beam model with a reference GRID."
-            )
-        reference_grid_id = beam_model.reference_grid_id
-        reference_shell_nids = sorted(set(beam_model.reference_section_shell_nids))
-        body_shell_nids = sorted(set(beam_model.body_section_shell_nids))
-        if not reference_shell_nids:
-            raise ValueError("No reference-section shell GRID points were found for SPC generation.")
-        if not body_shell_nids:
-            raise ValueError("No fuselage section shell GRID points were found for SPC1 generation.")
-        suport_grid_id = reference_shell_nids[0]
-
-        model.add_param("GRDPNT", [reference_grid_id])
-        model.add_spc1(config.spc_id, config.reference_spc_components, reference_shell_nids)
-        model.add_spc1(config.spc_id, config.body_spc1_components, body_shell_nids)
-        model.add_suport([suport_grid_id], [config.reference_suport_components])
-        support_card_names = ("PARAM", "SPC1", "SUPORT")
-
-        support_comment_lines = [
-            "$ CG-based reference support generated from equivalent beam model\n",
-            f"$ center_of_gravity_xyz = {beam_model.center_of_gravity_xyz}\n",
-            f"$ reference_grid_id = {reference_grid_id}\n",
-            f"$ reference_point = {beam_model.reference_point_xyz}\n",
-            f"$ PARAM GRDPNT uses reference_grid_id={reference_grid_id}\n",
-            f"$ SPC1 {config.spc_id}: reference-section shell GRID count "
-            f"{len(reference_shell_nids)} components {config.reference_spc_components}\n",
-            f"$ SPC1 {config.spc_id}: fuselage-section shell GRID count "
-            f"{len(body_shell_nids)} components {config.body_spc1_components}\n",
-            f"$ SUPORT: representative shell GRID {suport_grid_id} "
-            f"components {config.reference_suport_components}\n",
-        ]
-    elif support_mode == "free_trim":
-        node_a, node_b, node_c = select_free_trim_support_nodes(mesh, config.reference_point)
-        model.add_suport1(
-            config.suport1_id,
-            [node_a.structural_nid, node_b.structural_nid, node_c.structural_nid],
-            ["123", "23", "3"],
-        )
-        model.add_eigrl(
-            config.eigrl_id,
-            v1=config.eigrl_v1,
-            nd=config.eigrl_nd,
-        )
-        support_comment_lines = [
-            "$ Free-trim support generated from the configured reference point\n",
-            f"$ reference_point = {config.reference_point}\n",
-            "$ SUPORT1 support nodes: "
-            f"A={node_a.structural_nid}(123), "
-            f"B={node_b.structural_nid}(23), "
-            f"C={node_c.structural_nid}(3)\n",
-        ]
-        support_card_names = ("SUPORT1", "EIGRL")
-
     prefix_lines = [
         "$ Structural boundary mesh generated from Tecplot surface data\n",
         f"$ Unit system: {config.unit_system}\n",
         f"$ Surface material density written as {material_density:g} kg/m^3 for mass_model={config.mass_model}\n",
-        *support_comment_lines,
     ]
     beam_card_name = "CBEAM" if config.beam_element_type.upper() == "CBEAM" else "CBAR"
     beam_property_card_name = "PBEAM" if config.beam_element_type.upper() == "CBEAM" else "PBAR"
@@ -258,6 +244,150 @@ def write_structural_model(
             beam_property_card_name,
             beam_card_name,
             "CONM2",
-            *support_card_names,
         ),
+    )
+
+
+def write_structure_constraints_spc(
+    config: ProjectConfig,
+    output_path: str | Path,
+    mesh: PreparedSurfaceMesh,
+    beam_model: EquivalentBeamModel | None = None,
+) -> Path:
+    model = new_bulk_model()
+    prefix_lines = ["$ Structural SPC-only constraints for SOL101/SOL103\n"]
+    card_names: tuple[str, ...] = ()
+
+    support_mode = config.support_mode.lower()
+    if support_mode == "cg_spc_suport":
+        _, reference_shell_nids, body_shell_nids, _, support_comment_lines, _ = _cg_support_data(config, beam_model)
+        model.add_spc1(config.spc_id, config.reference_spc_components, reference_shell_nids)
+        model.add_spc1(config.spc_id, config.body_spc1_components, body_shell_nids)
+        prefix_lines.extend(support_comment_lines)
+        card_names = ("SPC1",)
+    elif support_mode == "none":
+        prefix_lines.append("$ No structural SPC constraints requested by support_mode='none'.\n")
+    elif support_mode == "free_trim":
+        prefix_lines.append("$ No SPC constraints written for support_mode='free_trim'.\n")
+    else:
+        raise ValueError(f"Unsupported support_mode: {config.support_mode}")
+
+    return write_bulk_include(
+        model,
+        output_path,
+        prefix_lines=prefix_lines,
+        size=resolve_bulk_field_size(config),
+        card_comments=select_card_comments(*card_names),
+    )
+
+
+def write_structure_constraints_modal(
+    config: ProjectConfig,
+    output_path: str | Path,
+    mesh: PreparedSurfaceMesh,
+    beam_model: EquivalentBeamModel | None = None,
+) -> Path:
+    del mesh
+    model = new_bulk_model()
+    prefix_lines = ["$ Structural modal constraints for SOL103\n"]
+    card_names: tuple[str, ...] = ()
+
+    support_mode = config.support_mode.lower()
+    if support_mode == "cg_spc_suport":
+        if beam_model is None or beam_model.reference_grid_id is None:
+            raise ValueError("SOL103 modal constraints require an equivalent beam model with a reference GRID.")
+        reference_grid_id = beam_model.reference_grid_id
+        body_beam_grid_ids = _body_cbar_grid_ids(beam_model, config, reference_grid_id)
+        model.add_spc1(config.spc_id, config.reference_spc_components, [reference_grid_id])
+        if body_beam_grid_ids:
+            model.add_spc1(config.spc_id, config.body_spc1_components, body_beam_grid_ids)
+        prefix_lines.extend(
+            [
+                "$ Beam-only modal constraints generated for SOL103\n",
+                f"$ reference_grid_id = {reference_grid_id}, components {config.reference_spc_components}\n",
+                f"$ fuselage_beam_grid_count = {len(body_beam_grid_ids)}, components {config.body_spc1_components}\n",
+            ]
+        )
+        card_names = ("SPC1",)
+    elif support_mode == "none":
+        prefix_lines.append("$ No structural modal constraints requested by support_mode='none'.\n")
+    elif support_mode == "free_trim":
+        prefix_lines.append("$ No SOL103 modal SPC constraints written for support_mode='free_trim'.\n")
+    else:
+        raise ValueError(f"Unsupported support_mode: {config.support_mode}")
+
+    return write_bulk_include(
+        model,
+        output_path,
+        prefix_lines=prefix_lines,
+        size=resolve_bulk_field_size(config),
+        card_comments=select_card_comments(*card_names),
+    )
+
+
+def write_structure_constraints_trim(
+    config: ProjectConfig,
+    output_path: str | Path,
+    mesh: PreparedSurfaceMesh,
+    beam_model: EquivalentBeamModel | None = None,
+) -> Path:
+    model = new_bulk_model()
+    prefix_lines = ["$ Structural trim constraints for SOL144\n"]
+    card_names: tuple[str, ...] = ()
+
+    support_mode = config.support_mode.lower()
+    if support_mode == "cg_spc_suport":
+        (
+            reference_grid_id,
+            reference_shell_nids,
+            body_shell_nids,
+            suport_grid_id,
+            _,
+            support_comment_lines,
+        ) = _cg_support_data(config, beam_model)
+        model.add_param("GRDPNT", [reference_grid_id])
+        model.add_spc1(config.spc_id, config.reference_spc_components, reference_shell_nids)
+        model.add_spc1(config.spc_id, config.body_spc1_components, body_shell_nids)
+        model.add_suport([suport_grid_id], [config.reference_suport_components])
+        prefix_lines.extend(
+            [
+                *support_comment_lines,
+                f"$ PARAM GRDPNT uses reference_grid_id={reference_grid_id}\n",
+            ]
+        )
+        card_names = ("PARAM", "SPC1", "SUPORT")
+    elif support_mode == "free_trim":
+        node_a, node_b, node_c = select_free_trim_support_nodes(mesh, config.reference_point)
+        model.add_suport1(
+            config.suport1_id,
+            [node_a.structural_nid, node_b.structural_nid, node_c.structural_nid],
+            ["123", "23", "3"],
+        )
+        model.add_eigrl(
+            config.eigrl_id,
+            v1=config.eigrl_v1,
+            nd=config.eigrl_nd,
+        )
+        prefix_lines.extend(
+            [
+                "$ Free-trim support generated from the configured reference point\n",
+                f"$ reference_point = {config.reference_point}\n",
+                "$ SUPORT1 support nodes: "
+                f"A={node_a.structural_nid}(123), "
+                f"B={node_b.structural_nid}(23), "
+                f"C={node_c.structural_nid}(3)\n",
+            ]
+        )
+        card_names = ("SUPORT1", "EIGRL")
+    elif support_mode == "none":
+        prefix_lines.append("$ No structural trim constraints requested by support_mode='none'.\n")
+    else:
+        raise ValueError(f"Unsupported support_mode: {config.support_mode}")
+
+    return write_bulk_include(
+        model,
+        output_path,
+        prefix_lines=prefix_lines,
+        size=resolve_bulk_field_size(config),
+        card_comments=select_card_comments(*card_names),
     )

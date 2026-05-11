@@ -53,10 +53,15 @@ class ProjectConfig:
     spline_enabled: bool = True
     sol101_enabled: bool = True
     sol144_enabled: bool = True
+    sol103_enabled: bool = True
+    sol103_internal_coupling: str = "rigid_section_spider"
+    sol103_internal_coupling_card: str = "RBE2"
+    sol103_internal_coupling_components: str = "123456"
     support_mode: str = "cg_spc_suport"
     pressure_sign: float = -1.0
     mapping_method: str = "area_weighted"
     coordinate_scale: float = 100.0
+    merge_structural_coincident_nodes: bool = True
     mass_model: str = "beam_conm2"
     print_mass_summary: bool = True
     beam_element_type: str = "CBAR"
@@ -167,8 +172,10 @@ class ProjectConfig:
     aeros_sref: float | None = None
     executive_lines_sol101: list[str] = field(default_factory=list)
     executive_lines_sol144: list[str] = field(default_factory=list)
+    executive_lines_sol103: list[str] = field(default_factory=list)
     extra_case_control_lines_sol101: list[str] = field(default_factory=list)
     extra_case_control_lines_sol144: list[str] = field(default_factory=list)
+    extra_case_control_lines_sol103: list[str] = field(default_factory=list)
     extra_pressure_comments: list[str] = field(default_factory=list)
     config_path: Path | None = None
 

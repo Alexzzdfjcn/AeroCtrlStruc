@@ -53,6 +53,7 @@ CARD_COMMENT_FIELDS: dict[str, CardCommentSpec] = {
         ["VSTYPE", "VSLIST", "I2VNUM", "D2VNUM", "METHVS", "DZR", "METHCON", "NGRID"],
         ["ELTOL", "NCYCLE", "AUGWEI"],
     ],
+    "RBE2": [["EID", "GN", "CM", "GM1", "GM2", "GM3", "GM4", "GM5"]],
     "RBE3": [["EID", "REFG", "REFC", "WT1", "C1", "G1", "G2", "G3"]],
 }
 

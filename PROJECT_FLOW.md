@@ -102,15 +102,19 @@ Tecplot 当前假定原始坐标含义为：
 
 8. `Nastran/spline_writer.py`
    - `write_spline_coupling(mesh, config, output_path)`
+   - `write_surface_beam_rbe3(config, output_path, beam_model)`
    - 生成 `spline_coupling.bdf`
+   - 生成 `surface_beam_rbe3.bdf`
    - `AELIST/SET1` 优先压缩为 `THRU`
-   - `SPLINE6` 通过 generic card 写出
+   - `SPLINE6/RBE3` 通过 generic card 写出
 
 9. `Nastran/case_control.py`
    - `write_main_sol101(...)`
+   - `write_main_sol103(...)`
    - `write_main_sol144(...)`
    - 生成：
      - `main_sol101.bdf`
+     - `main_sol103.bdf`
      - `main_sol144.bdf`
 
 10. `Nastran/validation.py`
@@ -154,11 +158,15 @@ Tecplot 当前假定原始坐标含义为：
 每个案例默认生成：
 
 - `structure_model.bdf`
+- `structure_constraints_spc.bdf`
+- `structure_constraints_trim.bdf`
 - `aero_rigid_mesh.bdf`
 - `aero_trim.bdf`
 - `aero_pressure_dmij.bdf`
+- `surface_beam_rbe3.bdf`
 - `spline_coupling.bdf`
 - `main_sol101.bdf`
+- `main_sol103.bdf`
 - `main_sol144.bdf`
 
 可选诊断文件：

@@ -6,10 +6,43 @@ from config import ProjectConfig
 from Nastran.pynastran_adapter import write_case_control_deck
 
 
+def write_main_sol103(
+    config: ProjectConfig,
+    output_path: str | Path,
+    structure_filename: str,
+    surface_beam_rbe3_filename: str,
+    structure_constraints_filename: str,
+) -> Path:
+    case_control_lines = [
+        "ECHO = NONE",
+        "SUBCASE 1",
+        f"  SPC = {config.spc_id}",
+        f"  METHOD = {config.eigrl_id}",
+        "  DISPLACEMENT(PLOT) = ALL",
+        *config.extra_case_control_lines_sol103,
+    ]
+    bulk_lines = [
+        f"INCLUDE '{structure_filename}'",
+        f"INCLUDE '{surface_beam_rbe3_filename}'",
+        f"INCLUDE '{structure_constraints_filename}'",
+        f"EIGRL,{config.eigrl_id},{config.eigrl_v1},,{config.eigrl_nd}",
+    ]
+    return write_case_control_deck(
+        output_path,
+        sol=103,
+        title=f"{config.resolved_case_name} SOL103 structural modal analysis",
+        executive_lines=config.executive_lines_sol103,
+        case_control_lines=case_control_lines,
+        bulk_lines=bulk_lines,
+    )
+
+
 def write_main_sol101(
     config: ProjectConfig,
     output_path: str | Path,
     structure_filename: str,
+    surface_beam_rbe3_filename: str,
+    structure_constraints_filename: str,
     pressure_filename: str,
 ) -> Path:
     support_case_lines = (
@@ -25,6 +58,8 @@ def write_main_sol101(
     ]
     bulk_lines = [
         f"INCLUDE '{structure_filename}'",
+        f"INCLUDE '{surface_beam_rbe3_filename}'",
+        f"INCLUDE '{structure_constraints_filename}'",
         f"$ Pressure include retained for load-traceability: {pressure_filename}",
     ]
     return write_case_control_deck(
@@ -41,6 +76,8 @@ def write_main_sol144(
     config: ProjectConfig,
     output_path: str | Path,
     structure_filename: str,
+    surface_beam_rbe3_filename: str,
+    structure_constraints_filename: str,
     aero_filename: str,
     trim_filename: str,
     pressure_filename: str,
@@ -59,6 +96,8 @@ def write_main_sol144(
     ]
     bulk_lines = [
         f"INCLUDE '{structure_filename}'",
+        f"INCLUDE '{surface_beam_rbe3_filename}'",
+        f"INCLUDE '{structure_constraints_filename}'",
         f"INCLUDE '{aero_filename}'",
         f"INCLUDE '{trim_filename}'",
         f"INCLUDE '{pressure_filename}'",

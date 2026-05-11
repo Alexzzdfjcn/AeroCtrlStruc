@@ -66,9 +66,7 @@ def write_spline_coupling(
             [
                 "SET1",
                 component.structural_set_id,
-                *compress_ids_to_thru_fields(
-                    list(range(component.structural_node_start, component.structural_node_end + 1))
-                ),
+                *compress_ids_to_thru_fields(component.structural_node_ids),
             ],
         )
 
@@ -105,10 +103,30 @@ def write_spline_coupling(
             )
         add_reject_card_fields(model, spline_fields)
 
-    if beam_model is not None and beam_model.rbe3_connections:
-        prefix_lines.append("$ SURFACE_TO_BEAM_RBE3\n")
-        prefix_lines.append("$ RBE3 REFGRID is the center beam GRID.\n")
-        prefix_lines.append("$ Independent G fields are shell GRID nodes on the same section ring.\n")
+    return write_bulk_include(
+        model,
+        output_path,
+        prefix_lines=prefix_lines,
+        size=resolve_bulk_field_size(config),
+        card_comments=select_card_comments("AELIST", "SET1", "SPLINE6"),
+    )
+
+
+def write_surface_beam_rbe3(
+    config: ProjectConfig,
+    output_path: str | Path,
+    beam_model: EquivalentBeamModel | None,
+) -> Path:
+    model = new_bulk_model()
+    prefix_lines = [
+        "$ Surface shell to equivalent beam RBE3 coupling definitions\n",
+        "$ STRUCTURE_INTERNAL_SURFACE_TO_BEAM_RBE3\n",
+        "$ RBE3 REFGRID is the center beam GRID.\n",
+        "$ Independent G fields are shell GRID nodes on the same section ring.\n",
+    ]
+    if beam_model is None or not beam_model.rbe3_connections:
+        prefix_lines.append("$ No equivalent beam RBE3 connections were generated.\n")
+    else:
         for connection in beam_model.rbe3_connections:
             add_reject_card_fields(
                 model,
@@ -129,5 +147,52 @@ def write_spline_coupling(
         output_path,
         prefix_lines=prefix_lines,
         size=resolve_bulk_field_size(config),
-        card_comments=select_card_comments("AELIST", "SET1", "SPLINE6", "RBE3"),
+        card_comments=select_card_comments("RBE3"),
+    )
+
+
+def write_surface_beam_modal_coupling(
+    config: ProjectConfig,
+    output_path: str | Path,
+    beam_model: EquivalentBeamModel | None,
+) -> Path:
+    model = new_bulk_model()
+    prefix_lines = [
+        "$ Surface shell to equivalent beam modal coupling definitions\n",
+        "$ SOL103_MODAL_INTERNAL_COUPLING\n",
+        "$ RBE2 GN is the center beam GRID on each section.\n",
+        "$ Dependent GM fields are shell GRID nodes on the same section ring.\n",
+    ]
+    if beam_model is None or not beam_model.modal_section_shell_ring_map:
+        prefix_lines.append("$ No equivalent beam modal coupling connections were generated.\n")
+    else:
+        coupling_card = config.sol103_internal_coupling_card.upper()
+        if coupling_card != "RBE2":
+            raise ValueError(f"Unsupported sol103_internal_coupling_card: {config.sol103_internal_coupling_card}")
+        prefix_lines.append(
+            "$ shared shell nodes reserved by fuselage sections = "
+            f"{beam_model.modal_reserved_shared_shell_node_count}\n"
+        )
+        for section_beam_nid, shell_ring_nids in sorted(beam_model.modal_section_shell_ring_map.items()):
+            if len(shell_ring_nids) < 3:
+                raise ValueError(
+                    f"Section beam node {section_beam_nid} has fewer than 3 shell ring nodes for modal coupling."
+                )
+            add_reject_card_fields(
+                model,
+                [
+                    "RBE2",
+                    config.rbe3_id_offset + section_beam_nid,
+                    section_beam_nid,
+                    config.sol103_internal_coupling_components,
+                    *shell_ring_nids,
+                ],
+            )
+
+    return write_bulk_include(
+        model,
+        output_path,
+        prefix_lines=prefix_lines,
+        size=resolve_bulk_field_size(config),
+        card_comments=select_card_comments("RBE2"),
     )

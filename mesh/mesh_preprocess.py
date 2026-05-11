@@ -41,6 +41,7 @@ def prepare_surface_mesh(dataset: TecplotDataset, config: ProjectConfig) -> Prep
 
     next_node_ref = 1
     next_element_ref = 1
+    structural_nid_by_xyz: dict[tuple[float, float, float], int] = {}
 
     for zone in dataset.zones:
         pid = config.component_pid_map.get(zone.zone_name, next_pid)
@@ -54,25 +55,39 @@ def prepare_surface_mesh(dataset: TecplotDataset, config: ProjectConfig) -> Prep
         thickness = config.component_thickness_map.get(zone.zone_name, config.default_thickness)
         component_name = config.component_name_map.get(zone.zone_name, zone.zone_name)
 
-        struct_node_start = next_struct_nid
+        structural_node_ids: list[int] = []
         aero_node_start = next_aero_nid
         local_to_ref: list[int] = []
 
         for xyz in zone.nodes:
+            scaled_xyz = _scaled_xyz(xyz, config.coordinate_scale)
+            if config.merge_structural_coincident_nodes:
+                structural_nid = structural_nid_by_xyz.get(scaled_xyz)
+                if structural_nid is None:
+                    structural_nid = next_struct_nid
+                    structural_nid_by_xyz[scaled_xyz] = structural_nid
+                    next_struct_nid += 1
+            else:
+                structural_nid = next_struct_nid
+                next_struct_nid += 1
             nodes.append(
                 PreparedNode(
                     node_ref=next_node_ref,
                     zone_index=zone.zone_index,
                     zone_name=zone.zone_name,
-                    xyz=_scaled_xyz(xyz, config.coordinate_scale),
-                    structural_nid=next_struct_nid,
+                    xyz=scaled_xyz,
+                    structural_nid=structural_nid,
                     aerodynamic_nid=next_aero_nid,
                 )
             )
+            structural_node_ids.append(structural_nid)
             local_to_ref.append(next_node_ref)
             next_node_ref += 1
-            next_struct_nid += 1
             next_aero_nid += 1
+
+        unique_structural_node_ids = sorted(set(structural_node_ids))
+        struct_node_start = unique_structural_node_ids[0]
+        struct_node_end = unique_structural_node_ids[-1]
 
         struct_element_start = next_struct_eid
         aero_element_start = next_aero_eid
@@ -104,8 +119,9 @@ def prepare_surface_mesh(dataset: TecplotDataset, config: ProjectConfig) -> Prep
                 structural_pid=pid,
                 aerodynamic_cmpid=cmpid,
                 thickness=thickness,
+                structural_node_ids=unique_structural_node_ids,
                 structural_node_start=struct_node_start,
-                structural_node_end=next_struct_nid - 1,
+                structural_node_end=struct_node_end,
                 aerodynamic_node_start=aero_node_start,
                 aerodynamic_node_end=next_aero_nid - 1,
                 structural_element_start=struct_element_start,

@@ -29,6 +29,7 @@
   "export_csv": true,
   "spline_enabled": true,
   "sol101_enabled": true,
+  "sol103_enabled": true,
   "sol144_enabled": true,
   "support_mode": "cg_spc_suport",
   "pressure_sign": -1.0,
@@ -145,8 +146,10 @@
   "aeros_bref": null,
   "aeros_sref": null,
   "executive_lines_sol101": [],
+  "executive_lines_sol103": [],
   "executive_lines_sol144": [],
   "extra_case_control_lines_sol101": [],
+  "extra_case_control_lines_sol103": [],
   "extra_case_control_lines_sol144": [
     "ECHO = NONE",
     "SUBCASE 1",

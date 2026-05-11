@@ -18,13 +18,23 @@ from mesh.mesh_data import (
 from mesh.mesh_preprocess import prepare_surface_mesh
 from Nastran.aero_rigid_mesh import estimate_aeros_reference_values, write_aero_rigid_mesh
 from Nastran.aero_trim import write_aero_trim
-from Nastran.case_control import write_main_sol101, write_main_sol144
+from Nastran.case_control import write_main_sol101, write_main_sol103, write_main_sol144
 from Nastran.dmij_writer import write_pressure_dmij
 from Nastran.equivalent_beam import build_equivalent_beam_model, format_mass_summary_lines
 from Nastran.pressure_mapping import map_element_pressure_to_nodal
 from Nastran.pynastran_adapter import is_pynastran_available, read_bdf_no_xref
-from Nastran.spline_writer import write_spline_coupling
-from Nastran.structural_model import select_free_trim_support_nodes, write_structural_model
+from Nastran.spline_writer import (
+    write_spline_coupling,
+    write_surface_beam_modal_coupling,
+    write_surface_beam_rbe3,
+)
+from Nastran.structural_model import (
+    select_free_trim_support_nodes,
+    write_structural_model,
+    write_structure_constraints_modal,
+    write_structure_constraints_spc,
+    write_structure_constraints_trim,
+)
 from Nastran.validation import build_validation_report
 
 
@@ -200,6 +210,70 @@ def _branched_beam_dataset() -> TecplotDataset:
     )
 
 
+def _shared_fuselage_wing_dataset() -> TecplotDataset:
+    return TecplotDataset(
+        zones=[
+            TecplotZoneData(
+                zone_index=1,
+                zone_name="body",
+                zone_type="FETriangle",
+                element_type="CTRIA3",
+                nodes=[
+                    (0.0, 0.0, 0.0),
+                    (1.0, 0.0, 0.0),
+                    (2.0, 0.0, 0.0),
+                    (0.0, 1.0, 0.0),
+                    (1.0, 1.0, 0.0),
+                    (2.0, 1.0, 0.0),
+                ],
+                pressures=[1.0, 1.0, 1.0, 1.0],
+                elements=[
+                    (1, 2, 5),
+                    (1, 5, 4),
+                    (2, 3, 6),
+                    (2, 6, 5),
+                ],
+                node_count=6,
+                element_count=4,
+                pressure_location="cell-centered",
+            ),
+            TecplotZoneData(
+                zone_index=2,
+                zone_name="jiyi_left",
+                zone_type="FETriangle",
+                element_type="CTRIA3",
+                nodes=[
+                    (0.0, 1.0, 0.0),
+                    (1.0, 1.0, 0.0),
+                    (2.0, 1.0, 0.0),
+                    (0.0, 2.0, 0.0),
+                    (1.0, 2.0, 0.0),
+                    (2.0, 2.0, 0.0),
+                    (0.0, 3.0, 0.0),
+                    (1.0, 3.0, 0.0),
+                    (2.0, 3.0, 0.0),
+                ],
+                pressures=[1.0] * 8,
+                elements=[
+                    (1, 2, 5),
+                    (1, 5, 4),
+                    (2, 3, 6),
+                    (2, 6, 5),
+                    (4, 5, 8),
+                    (4, 8, 7),
+                    (5, 6, 9),
+                    (5, 9, 8),
+                ],
+                node_count=9,
+                element_count=8,
+                pressure_location="cell-centered",
+            ),
+        ],
+        variable_names=["X", "Y", "Z", "Pressure"],
+        source_file="shared_fuselage_wing.dat",
+    )
+
+
 def _custom_pressure_mapping(values: list[float]) -> PressureMappingResult:
     nodal_pressures = [
         NodalPressureRecord(
@@ -251,6 +325,24 @@ class BdfWriterTest(unittest.TestCase):
             validation = build_validation_report(mesh, pressure_mapping, config)
 
             structure_path = write_structural_model(mesh, config, Path(temp_dir) / "structure_model.bdf", beam_model)
+            constraints_spc_path = write_structure_constraints_spc(
+                config,
+                Path(temp_dir) / "structure_constraints_spc.bdf",
+                mesh,
+                beam_model,
+            )
+            constraints_trim_path = write_structure_constraints_trim(
+                config,
+                Path(temp_dir) / "structure_constraints_trim.bdf",
+                mesh,
+                beam_model,
+            )
+            constraints_modal_path = write_structure_constraints_modal(
+                config,
+                Path(temp_dir) / "structure_constraints_modal.bdf",
+                mesh,
+                beam_model,
+            )
             aero_path = write_aero_rigid_mesh(mesh, config, Path(temp_dir) / "aero_rigid_mesh.bdf")
             trim_path = write_aero_trim(config, Path(temp_dir) / "aero_trim.bdf")
             pressure_path = write_pressure_dmij(
@@ -260,11 +352,37 @@ class BdfWriterTest(unittest.TestCase):
                 Path(temp_dir) / "aero_pressure_dmij.bdf",
             )
             spline_path = write_spline_coupling(mesh, config, Path(temp_dir) / "spline_coupling.bdf", beam_model)
-            sol101_path = write_main_sol101(config, Path(temp_dir) / "main_sol101.bdf", structure_path.name, pressure_path.name)
+            surface_beam_rbe3_path = write_surface_beam_rbe3(
+                config,
+                Path(temp_dir) / "surface_beam_rbe3.bdf",
+                beam_model,
+            )
+            surface_beam_modal_path = write_surface_beam_modal_coupling(
+                config,
+                Path(temp_dir) / "surface_beam_modal_coupling.bdf",
+                beam_model,
+            )
+            sol101_path = write_main_sol101(
+                config,
+                Path(temp_dir) / "main_sol101.bdf",
+                structure_path.name,
+                surface_beam_rbe3_path.name,
+                constraints_spc_path.name,
+                pressure_path.name,
+            )
+            sol103_path = write_main_sol103(
+                config,
+                Path(temp_dir) / "main_sol103.bdf",
+                structure_path.name,
+                surface_beam_modal_path.name,
+                constraints_modal_path.name,
+            )
             sol144_path = write_main_sol144(
                 config,
                 Path(temp_dir) / "main_sol144.bdf",
                 structure_path.name,
+                surface_beam_rbe3_path.name,
+                constraints_trim_path.name,
                 aero_path.name,
                 trim_path.name,
                 pressure_path.name,
@@ -280,10 +398,10 @@ class BdfWriterTest(unittest.TestCase):
             structure_text = structure_path.read_text(encoding="utf-8")
             self.assertIn("GRID", structure_text)
             self.assertNotIn("GRID*", structure_text)
-            self.assertIn("PARAM", structure_text)
-            self.assertIn("GRDPNT", structure_text)
-            self.assertIn("SPC1", structure_text)
-            self.assertIn("SUPORT", structure_text)
+            self.assertNotIn("PARAM", structure_text)
+            self.assertNotIn("GRDPNT", structure_text)
+            self.assertNotIn("SPC1", structure_text)
+            self.assertNotIn("SUPORT", structure_text)
             self.assertNotIn("SUPORT1", structure_text)
             self.assertNotIn("EIGRL", structure_text)
             self.assertIn("PBAR", structure_text)
@@ -293,15 +411,33 @@ class BdfWriterTest(unittest.TestCase):
             self.assertNotIn("$REJECT_LINES", structure_text)
             _assert_aligned_comment(self, structure_text, "MAT1", ["MID", "E", "G", "NU", "RHO"])
             _assert_aligned_comment(self, structure_text, "GRID", ["NID", "CP", "X1", "X2", "X3"])
-            _assert_aligned_comment(self, structure_text, "PARAM", ["N", "V1"])
-            _assert_aligned_comment(self, structure_text, "SPC1", ["SID", "C", "G1"])
-            _assert_aligned_comment(self, structure_text, "SUPORT", ["ID1", "C1"])
             _assert_aligned_comment(self, structure_text, "PBAR", ["PID", "MID", "A", "I1"])
             _assert_aligned_comment(self, structure_text, "CONM2", ["EID", "G", "CID", "M"])
-            self.assertIn("$ CG-based reference support", structure_text)
-            self.assertFalse(any(line.startswith("SPC ") for line in structure_text.splitlines()))
-            self.assertTrue(any(line.startswith("SPC1") and "1246" in line for line in structure_text.splitlines()))
-            self.assertTrue(any(line.startswith("SPC1") and "246" in line for line in structure_text.splitlines()))
+
+            constraints_spc_text = constraints_spc_path.read_text(encoding="utf-8")
+            self.assertIn("SPC1", constraints_spc_text)
+            self.assertNotIn("SUPORT", constraints_spc_text)
+            self.assertNotIn("PARAM", constraints_spc_text)
+            self.assertFalse(any(line.startswith("SPC ") for line in constraints_spc_text.splitlines()))
+            self.assertTrue(any(line.startswith("SPC1") and "1246" in line for line in constraints_spc_text.splitlines()))
+            self.assertTrue(any(line.startswith("SPC1") and "246" in line for line in constraints_spc_text.splitlines()))
+            _assert_aligned_comment(self, constraints_spc_text, "SPC1", ["SID", "C", "G1"])
+
+            constraints_trim_text = constraints_trim_path.read_text(encoding="utf-8")
+            self.assertIn("PARAM", constraints_trim_text)
+            self.assertIn("GRDPNT", constraints_trim_text)
+            self.assertIn("SPC1", constraints_trim_text)
+            self.assertIn("SUPORT", constraints_trim_text)
+            _assert_aligned_comment(self, constraints_trim_text, "PARAM", ["N", "V1"])
+            _assert_aligned_comment(self, constraints_trim_text, "SPC1", ["SID", "C", "G1"])
+            _assert_aligned_comment(self, constraints_trim_text, "SUPORT", ["ID1", "C1"])
+
+            constraints_modal_text = constraints_modal_path.read_text(encoding="utf-8")
+            self.assertIn("SPC1", constraints_modal_text)
+            self.assertNotIn("SUPORT", constraints_modal_text)
+            self.assertNotIn("PARAM", constraints_modal_text)
+            self.assertNotIn("20", constraints_modal_text)
+            _assert_aligned_comment(self, constraints_modal_text, "SPC1", ["SID", "C", "G1"])
 
             aero_text = aero_path.read_text(encoding="utf-8")
             self.assertIn("AEROS", aero_text)
@@ -361,7 +497,7 @@ class BdfWriterTest(unittest.TestCase):
             self.assertIn("AELIST", spline_text)
             self.assertIn("SET1", spline_text)
             self.assertIn("SPLINE6", spline_text)
-            self.assertIn("RBE3", spline_text)
+            self.assertNotIn("RBE3", spline_text)
             self.assertIn("THRU", spline_text)
             self.assertNotIn("$REJECT_CARDS", spline_text)
             self.assertNotIn("$REJECT_LINES", spline_text)
@@ -369,7 +505,15 @@ class BdfWriterTest(unittest.TestCase):
             _assert_aligned_comment(self, spline_text, "AELIST", ["SID", "ID1", "ID2"])
             _assert_aligned_comment(self, spline_text, "SET1", ["SID", "ID1", "ID2"])
             _assert_aligned_comment(self, spline_text, "SPLINE6", ["EID", "CAERO", "AELIST"])
-            _assert_aligned_comment(self, spline_text, "RBE3", ["EID", "REFG", "REFC"])
+
+            surface_beam_rbe3_text = surface_beam_rbe3_path.read_text(encoding="utf-8")
+            self.assertIn("RBE3", surface_beam_rbe3_text)
+            self.assertNotIn("AELIST", surface_beam_rbe3_text)
+            self.assertNotIn("SPLINE6", surface_beam_rbe3_text)
+            self.assertNotIn("$REJECT_CARDS", surface_beam_rbe3_text)
+            self.assertNotIn("$REJECT_LINES", surface_beam_rbe3_text)
+            self.assertNotIn("123456", surface_beam_rbe3_text)
+            _assert_aligned_comment(self, surface_beam_rbe3_text, "RBE3", ["EID", "REFG", "REFC"])
             assert beam_model is not None
             beam_grid_ids = {node.nid for node in beam_model.beam_nodes}
             surface_grid_ids = {node.structural_nid for node in mesh.nodes}
@@ -381,17 +525,55 @@ class BdfWriterTest(unittest.TestCase):
                 self.assertTrue(set(connection.independent_nids) <= surface_grid_ids)
             support_lines = [
                 line
-                for line in structure_text.splitlines()
+                for line in (constraints_spc_text + "\n" + constraints_trim_text).splitlines()
                 if line.startswith(("SPC ", "SPC1", "SUPORT"))
             ]
             for connection in beam_model.rbe3_connections:
                 self.assertFalse(any(str(connection.refgrid) in line for line in support_lines))
 
+            surface_beam_modal_text = surface_beam_modal_path.read_text(encoding="utf-8")
+            self.assertIn("RBE2", surface_beam_modal_text)
+            self.assertNotIn("RBE3", surface_beam_modal_text)
+            self.assertNotIn("$REJECT_CARDS", surface_beam_modal_text)
+            self.assertNotIn("$REJECT_LINES", surface_beam_modal_text)
+            self.assertIn("123456", surface_beam_modal_text)
+            self.assertIn("shared shell nodes reserved by fuselage sections", surface_beam_modal_text)
+            _assert_aligned_comment(self, surface_beam_modal_text, "RBE2", ["EID", "GN", "CM"])
+            self.assertTrue(beam_model.modal_section_shell_ring_map)
+            modal_shell_usage: dict[int, int] = {}
+            for section_beam_nid, shell_ring_nids in beam_model.modal_section_shell_ring_map.items():
+                self.assertGreaterEqual(len(shell_ring_nids), 3)
+                self.assertIn(str(section_beam_nid), surface_beam_modal_text)
+                for nid in shell_ring_nids:
+                    modal_shell_usage[nid] = modal_shell_usage.get(nid, 0) + 1
+            self.assertFalse([nid for nid, count in modal_shell_usage.items() if count > 1])
+
             sol101_text = sol101_path.read_text(encoding="utf-8")
             self.assertIn("SOL 101", sol101_text)
             self.assertIn("SPC = 1", sol101_text)
             self.assertIn("INCLUDE 'structure_model.bdf'", sol101_text)
+            self.assertIn("INCLUDE 'surface_beam_rbe3.bdf'", sol101_text)
+            self.assertIn("INCLUDE 'structure_constraints_spc.bdf'", sol101_text)
+            self.assertNotIn("structure_constraints_trim.bdf", sol101_text)
             self.assertEqual(1, sol101_text.count("BEGIN BULK"))
+
+            sol103_text = sol103_path.read_text(encoding="utf-8")
+            self.assertIn("SOL 103", sol103_text)
+            self.assertIn("SPC = 1", sol103_text)
+            self.assertIn(f"METHOD = {config.eigrl_id}", sol103_text)
+            self.assertIn("DISPLACEMENT(PLOT) = ALL", sol103_text)
+            self.assertIn("INCLUDE 'structure_model.bdf'", sol103_text)
+            self.assertIn("INCLUDE 'surface_beam_modal_coupling.bdf'", sol103_text)
+            self.assertIn("INCLUDE 'structure_constraints_modal.bdf'", sol103_text)
+            self.assertNotIn("surface_beam_rbe3.bdf", sol103_text)
+            self.assertNotIn("structure_constraints_spc.bdf", sol103_text)
+            self.assertNotIn("structure_constraints_trim.bdf", sol103_text)
+            self.assertIn("EIGRL", sol103_text)
+            self.assertNotIn("aero_rigid_mesh.bdf", sol103_text)
+            self.assertNotIn("aero_trim.bdf", sol103_text)
+            self.assertNotIn("aero_pressure_dmij.bdf", sol103_text)
+            self.assertNotIn("spline_coupling.bdf", sol103_text)
+            self.assertEqual(1, sol103_text.count("BEGIN BULK"))
 
             sol144_text = sol144_path.read_text(encoding="utf-8")
             self.assertIn("SOL 144", sol144_text)
@@ -400,10 +582,69 @@ class BdfWriterTest(unittest.TestCase):
             self.assertIn("SPC = 1", sol144_text)
             self.assertNotIn("SUPORT1 =", sol144_text)
             self.assertNotIn("METHOD =", sol144_text)
+            self.assertIn("INCLUDE 'surface_beam_rbe3.bdf'", sol144_text)
+            self.assertIn("INCLUDE 'structure_constraints_trim.bdf'", sol144_text)
+            self.assertNotIn("structure_constraints_spc.bdf", sol144_text)
             self.assertIn("INCLUDE 'aero_rigid_mesh.bdf'", sol144_text)
             self.assertIn("INCLUDE 'aero_trim.bdf'", sol144_text)
             self.assertIn("INCLUDE 'aero_pressure_dmij.bdf'", sol144_text)
             self.assertEqual(1, sol144_text.count("BEGIN BULK"))
+
+    def test_structure_and_spline_use_shared_structural_grids_for_exactly_coincident_zone_nodes(self) -> None:
+        with _workspace_temp_dir("bdf_shared_nodes_") as temp_dir:
+            config = _config(temp_dir)
+            dataset = TecplotDataset(
+                zones=[
+                    TecplotZoneData(
+                        zone_index=1,
+                        zone_name="zoneA",
+                        zone_type="FETriangle",
+                        element_type="CTRIA3",
+                        nodes=[(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)],
+                        pressures=[1.0],
+                        elements=[(1, 2, 3)],
+                        node_count=3,
+                        element_count=1,
+                        pressure_location="cell-centered",
+                    ),
+                    TecplotZoneData(
+                        zone_index=2,
+                        zone_name="zoneB",
+                        zone_type="FETriangle",
+                        element_type="CTRIA3",
+                        nodes=[(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (1.0, 1.0, 0.0)],
+                        pressures=[2.0],
+                        elements=[(1, 2, 3)],
+                        node_count=3,
+                        element_count=1,
+                        pressure_location="cell-centered",
+                    ),
+                ],
+                variable_names=["X", "Y", "Z", "Pressure"],
+                source_file="shared_edge.dat",
+            )
+            mesh = prepare_surface_mesh(dataset, config)
+            beam_model = build_equivalent_beam_model(mesh, config)
+
+            structure_path = write_structural_model(mesh, config, Path(temp_dir) / "structure_model.bdf", beam_model)
+            spline_path = write_spline_coupling(mesh, config, Path(temp_dir) / "spline_coupling.bdf", beam_model)
+
+            unique_surface_structural_grid_count = len({node.structural_nid for node in mesh.nodes})
+            self.assertEqual(4, unique_surface_structural_grid_count)
+            beam_grid_count = len(beam_model.beam_nodes) if beam_model is not None else 0
+
+            structure_text = structure_path.read_text(encoding="utf-8")
+            grid_lines = [line for line in structure_text.splitlines() if line.startswith("GRID")]
+            self.assertEqual(unique_surface_structural_grid_count + beam_grid_count, len(grid_lines))
+            ctria3_lines = [line for line in structure_text.splitlines() if line.startswith("CTRIA3")]
+            self.assertEqual(2, len(ctria3_lines))
+            self.assertIn("       1       2       3", ctria3_lines[0])
+            self.assertIn("       2       3       4", ctria3_lines[1])
+
+            spline_text = spline_path.read_text(encoding="utf-8")
+            self.assertIn("SET1", spline_text)
+            self.assertIn("SET1     4000001       1    THRU       3", spline_text)
+            self.assertIn("SET1     4000002       2    THRU       4", spline_text)
 
     def test_aeros_reference_estimation_uses_mesh_extents_and_projected_area(self) -> None:
         config = _config("output/test_case")
@@ -521,6 +762,8 @@ class BdfWriterTest(unittest.TestCase):
         self.assertEqual(expected_rbe3_count, len(beam_model.rbe3_connections))
         self.assertTrue(beam_model.reference_section_shell_nids)
         self.assertTrue(beam_model.body_section_shell_nids)
+        self.assertTrue(beam_model.section_shell_ring_map)
+        self.assertTrue(beam_model.modal_section_shell_ring_map)
         self.assertTrue(set(beam_model.reference_section_shell_nids) <= surface_grid_ids)
         self.assertTrue(set(beam_model.body_section_shell_nids) <= surface_grid_ids)
         independent_shell_union: set[int] = set()
@@ -537,7 +780,23 @@ class BdfWriterTest(unittest.TestCase):
                 sorted(set(connection.independent_nids)),
                 beam_model.rbe3_section_map[connection.refgrid],
             )
+            self.assertEqual(
+                beam_model.section_shell_ring_map[connection.refgrid],
+                beam_model.rbe3_section_map[connection.refgrid],
+            )
         self.assertTrue(surface_grid_ids <= independent_shell_union)
+
+        modal_shell_usage: dict[int, int] = {}
+        fuselage_section_nids = {node.nid for node in section_nodes_by_component["body"]}
+        shared_modal_shell_nids: set[int] = set()
+        for section_nid, shell_nids in beam_model.modal_section_shell_ring_map.items():
+            self.assertGreaterEqual(len(shell_nids), 3)
+            for structural_nid in shell_nids:
+                modal_shell_usage[structural_nid] = modal_shell_usage.get(structural_nid, 0) + 1
+            if section_nid in fuselage_section_nids:
+                shared_modal_shell_nids.update(set(shell_nids) & set(beam_model.reference_section_shell_nids + beam_model.body_section_shell_nids))
+        self.assertFalse([nid for nid, count in modal_shell_usage.items() if count > 1])
+        self.assertGreaterEqual(beam_model.modal_reserved_shared_shell_node_count, 0)
 
         graph: dict[int, set[int]] = {node.nid: set() for node in beam_model.beam_nodes}
         for element in beam_model.beam_elements:
@@ -553,6 +812,38 @@ class BdfWriterTest(unittest.TestCase):
                     visited.add(neighbor)
                     frontier.append(neighbor)
         self.assertEqual(set(graph), visited)
+
+    def test_modal_section_shell_ring_map_assigns_shared_nodes_to_fuselage_only(self) -> None:
+        config = _config("output/test_case")
+        mesh = prepare_surface_mesh(_shared_fuselage_wing_dataset(), config)
+        beam_model = build_equivalent_beam_model(mesh, config)
+        self.assertIsNotNone(beam_model)
+        assert beam_model is not None
+
+        body_component = next(component for component in mesh.components if component.component_name == "body")
+        wing_component = next(component for component in mesh.components if component.component_name == "jiyi_left")
+        shared_structural_nids = sorted(set(body_component.structural_node_ids) & set(wing_component.structural_node_ids))
+        self.assertTrue(shared_structural_nids)
+
+        body_section_nids = {
+            node.nid for node in beam_model.beam_nodes if node.component_name == "body"
+        }
+        wing_section_nids = {
+            node.nid for node in beam_model.beam_nodes if node.component_name == "jiyi_left"
+        }
+
+        shared_in_modal_body = set()
+        shared_in_modal_wing = set()
+        for section_nid, shell_nids in beam_model.modal_section_shell_ring_map.items():
+            overlap = set(shell_nids) & set(shared_structural_nids)
+            if section_nid in body_section_nids:
+                shared_in_modal_body.update(overlap)
+            if section_nid in wing_section_nids:
+                shared_in_modal_wing.update(overlap)
+
+        self.assertEqual(set(shared_structural_nids), shared_in_modal_body)
+        self.assertFalse(shared_in_modal_wing)
+        self.assertEqual(len(shared_structural_nids), beam_model.modal_reserved_shared_shell_node_count)
 
     def test_select_free_trim_support_nodes_uses_reference_point_and_rejects_collinear_mesh(self) -> None:
         config = _config("output/test_case")

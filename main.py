@@ -12,7 +12,7 @@ from project_io.tecplot_reader import read_tecplot_surface, save_parsed_dataset
 from mesh.mesh_data import BuildResult
 from mesh.mesh_preprocess import prepare_surface_mesh
 from Nastran.aero_rigid_mesh import write_aero_rigid_mesh
-from Nastran.case_control import write_main_sol101, write_main_sol144
+from Nastran.case_control import write_main_sol101, write_main_sol103, write_main_sol144
 from Nastran.dmij_writer import write_pressure_dmij
 from Nastran.equivalent_beam import (
     build_equivalent_beam_model,
@@ -20,8 +20,17 @@ from Nastran.equivalent_beam import (
     write_mass_summary_csv,
 )
 from Nastran.pressure_mapping import map_element_pressure_to_nodal
-from Nastran.spline_writer import write_spline_coupling
-from Nastran.structural_model import write_structural_model
+from Nastran.spline_writer import (
+    write_spline_coupling,
+    write_surface_beam_modal_coupling,
+    write_surface_beam_rbe3,
+)
+from Nastran.structural_model import (
+    write_structural_model,
+    write_structure_constraints_modal,
+    write_structure_constraints_spc,
+    write_structure_constraints_trim,
+)
 from Nastran.validation import build_validation_report, write_validation_csvs
 
 
@@ -50,6 +59,24 @@ def run_case_from_config(config: ProjectConfig) -> BuildResult:
         config.output_dir_path / "structure_model.bdf",
         equivalent_beam_model,
     )
+    generated_files["structure_constraints_spc"] = write_structure_constraints_spc(
+        config,
+        config.output_dir_path / "structure_constraints_spc.bdf",
+        prepared_mesh,
+        equivalent_beam_model,
+    )
+    generated_files["structure_constraints_trim"] = write_structure_constraints_trim(
+        config,
+        config.output_dir_path / "structure_constraints_trim.bdf",
+        prepared_mesh,
+        equivalent_beam_model,
+    )
+    generated_files["structure_constraints_modal"] = write_structure_constraints_modal(
+        config,
+        config.output_dir_path / "structure_constraints_modal.bdf",
+        prepared_mesh,
+        equivalent_beam_model,
+    )
     generated_files["aero_rigid_mesh"] = write_aero_rigid_mesh(
         prepared_mesh,
         config,
@@ -71,6 +98,29 @@ def run_case_from_config(config: ProjectConfig) -> BuildResult:
         config.output_dir_path / "spline_coupling.bdf",
         equivalent_beam_model,
     )
+    generated_files["surface_beam_rbe3"] = write_surface_beam_rbe3(
+        config,
+        config.output_dir_path / "surface_beam_rbe3.bdf",
+        equivalent_beam_model,
+    )
+    generated_files["surface_beam_modal_coupling"] = write_surface_beam_modal_coupling(
+        config,
+        config.output_dir_path / "surface_beam_modal_coupling.bdf",
+        equivalent_beam_model,
+    )
+
+    sol103_path = config.output_dir_path / "main_sol103.bdf"
+    if config.sol103_enabled:
+        generated_files["main_sol103"] = write_main_sol103(
+            config,
+            sol103_path,
+            "structure_model.bdf",
+            "surface_beam_modal_coupling.bdf",
+            "structure_constraints_modal.bdf",
+        )
+    else:
+        sol103_path.write_text("$ SOL103 generation disabled by configuration.\n", encoding="utf-8")
+        generated_files["main_sol103"] = sol103_path
 
     sol101_path = config.output_dir_path / "main_sol101.bdf"
     if config.sol101_enabled:
@@ -78,6 +128,8 @@ def run_case_from_config(config: ProjectConfig) -> BuildResult:
             config,
             sol101_path,
             "structure_model.bdf",
+            "surface_beam_rbe3.bdf",
+            "structure_constraints_spc.bdf",
             "aero_pressure_dmij.bdf",
         )
     else:
@@ -90,6 +142,8 @@ def run_case_from_config(config: ProjectConfig) -> BuildResult:
             config,
             sol144_path,
             "structure_model.bdf",
+            "surface_beam_rbe3.bdf",
+            "structure_constraints_trim.bdf",
             "aero_rigid_mesh.bdf",
             "aero_trim.bdf",
             "aero_pressure_dmij.bdf",

@@ -339,8 +339,11 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
     rbe3_connections: list[Rbe3Connection] = []
     rbe3_section_nodes_by_component: dict[str, list[BeamNode]] = {}
     rbe3_section_map: dict[int, list[int]] = {}
+    section_shell_ring_map: dict[int, list[int]] = {}
+    modal_section_shell_ring_map: dict[int, list[int]] = {}
     reference_section_shell_nids: list[int] = []
     body_section_shell_nids: list[int] = []
+    modal_reserved_shared_shell_node_count = 0
 
     next_beam_nid = config.beam_grid_id_offset
     next_beam_eid = config.beam_element_id_offset
@@ -447,9 +450,14 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
         return unique_nids
 
     def generate_surface_to_section_rbe3(records_to_connect: list[_ComponentRecord]) -> None:
-        nonlocal next_rbe3_id, reference_section_shell_nids, body_section_shell_nids
+        nonlocal next_rbe3_id
+        nonlocal reference_section_shell_nids
+        nonlocal body_section_shell_nids
+        nonlocal modal_reserved_shared_shell_node_count
         rbe3_connections.clear()
         rbe3_section_map.clear()
+        section_shell_ring_map.clear()
+        modal_section_shell_ring_map.clear()
         next_rbe3_id = config.rbe3_id_offset
         for record in records_to_connect:
             section_nodes = rbe3_section_nodes_by_component.get(record.component.component_name)
@@ -477,8 +485,96 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
                         f"RBE3 section {section_node.nid} for component "
                         f"{record.component.component_name!r} has fewer than 3 shell nodes."
                     )
-                rbe3_section_map[section_node.nid] = sorted(set(independent_nids))
+                section_ring_nids = sorted(set(independent_nids))
+                section_shell_ring_map[section_node.nid] = section_ring_nids
+                rbe3_section_map[section_node.nid] = section_ring_nids
                 add_rbe3(section_node, independent_nids, record.component.component_name)
+
+        fuselage_component_name = fuselage.component.component_name if fuselage is not None else None
+        fuselage_structural_node_ids = (
+            {node.structural_nid for node in fuselage.nodes}
+            if fuselage is not None
+            else set()
+        )
+        reserved_shared_shell_nids: set[int] = set()
+        modal_used_shell_nids: set[int] = set()
+
+        ordered_records = list(records_to_connect)
+        if fuselage_component_name is not None:
+            ordered_records.sort(key=lambda record: 0 if record.component.component_name == fuselage_component_name else 1)
+
+        for record in ordered_records:
+            component_name = record.component.component_name
+            section_nodes = rbe3_section_nodes_by_component.get(component_name, [])
+            if not section_nodes:
+                continue
+
+            axis_index = AXIS_INDEX[record.axis]
+            section_candidates: dict[int, list[int]] = {section_node.nid: [] for section_node in section_nodes}
+            component_node_xyz_by_nid: dict[int, tuple[float, float, float]] = {}
+            component_available_nids: set[int] = set()
+            excluded_nids: set[int] = set()
+            if component_name != fuselage_component_name:
+                excluded_nids = fuselage_structural_node_ids & {node.structural_nid for node in record.nodes}
+                reserved_shared_shell_nids.update(excluded_nids)
+
+            for node in record.nodes:
+                structural_nid = node.structural_nid
+                if structural_nid in excluded_nids:
+                    continue
+                component_node_xyz_by_nid.setdefault(structural_nid, node.xyz)
+                component_available_nids.add(structural_nid)
+                section_beam_node = min(
+                    section_nodes,
+                    key=lambda beam_node: abs(node.xyz[axis_index] - beam_node.xyz[axis_index]),
+                )
+                if structural_nid not in section_candidates[section_beam_node.nid]:
+                    section_candidates[section_beam_node.nid].append(structural_nid)
+
+            for section_node in section_nodes:
+                assigned_nids = [
+                    structural_nid
+                    for structural_nid in section_candidates[section_node.nid]
+                    if structural_nid not in modal_used_shell_nids
+                ]
+                assigned_set = set(assigned_nids)
+                if len(assigned_nids) < 3:
+                    supplemental_nids = sorted(
+                        (
+                            structural_nid
+                            for structural_nid in component_available_nids
+                            if structural_nid not in modal_used_shell_nids
+                            and structural_nid not in assigned_set
+                        ),
+                        key=lambda structural_nid: _distance_squared(
+                            component_node_xyz_by_nid[structural_nid],
+                            section_node.xyz,
+                        ),
+                    )
+                    for structural_nid in supplemental_nids:
+                        assigned_nids.append(structural_nid)
+                        assigned_set.add(structural_nid)
+                        if len(assigned_nids) >= 3:
+                            break
+
+                if len(assigned_nids) < 3:
+                    continue
+
+                unique_assigned_nids = sorted(assigned_set)
+                modal_section_shell_ring_map[section_node.nid] = unique_assigned_nids
+                modal_used_shell_nids.update(unique_assigned_nids)
+
+        modal_usage_counts: dict[int, int] = {}
+        for shell_nids in modal_section_shell_ring_map.values():
+            for structural_nid in shell_nids:
+                modal_usage_counts[structural_nid] = modal_usage_counts.get(structural_nid, 0) + 1
+        duplicate_modal_nids = [nid for nid, count in modal_usage_counts.items() if count > 1]
+        if duplicate_modal_nids:
+            raise ValueError(
+                "Modal section shell nodes were assigned to multiple sections: "
+                f"{duplicate_modal_nids[:10]}"
+            )
+        modal_reserved_shared_shell_node_count = len(reserved_shared_shell_nids)
 
         expected_count = sum(
             len(rbe3_section_nodes_by_component.get(record.component.component_name, []))
@@ -504,10 +600,11 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
 
     records: list[_ComponentRecord] = []
     for component in mesh.components:
+        component_structural_node_ids = set(component.structural_node_ids)
         component_nodes = [
             node
             for node in mesh.nodes
-            if component.structural_node_start <= node.structural_nid <= component.structural_node_end
+            if node.structural_nid in component_structural_node_ids and node.zone_name == component.zone_name
         ]
         component_elements = _component_elements(mesh, component.zone_name)
         if not component_nodes or not component_elements:
@@ -610,6 +707,9 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
             center_of_gravity_xyz=center_of_gravity_xyz,
             reference_section_shell_nids=reference_section_shell_nids,
             body_section_shell_nids=body_section_shell_nids,
+            section_shell_ring_map=section_shell_ring_map,
+            modal_section_shell_ring_map=modal_section_shell_ring_map,
+            modal_reserved_shared_shell_node_count=modal_reserved_shared_shell_node_count,
             rbe3_section_map=rbe3_section_map,
         )
 
@@ -828,6 +928,9 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
         reference_point_xyz=reference_node.xyz if reference_node is not None else None,
         reference_section_shell_nids=reference_section_shell_nids,
         body_section_shell_nids=body_section_shell_nids,
+        section_shell_ring_map=section_shell_ring_map,
+        modal_section_shell_ring_map=modal_section_shell_ring_map,
+        modal_reserved_shared_shell_node_count=modal_reserved_shared_shell_node_count,
         rbe3_section_map=rbe3_section_map,
     )
 

@@ -59,6 +59,7 @@ class ComponentInfo:
     structural_pid: int
     aerodynamic_cmpid: int
     thickness: float
+    structural_node_ids: list[int]
     structural_node_start: int
     structural_node_end: int
     aerodynamic_node_start: int
@@ -142,6 +143,9 @@ class EquivalentBeamModel:
     reference_point_xyz: tuple[float, float, float] | None = None
     reference_section_shell_nids: list[int] = field(default_factory=list)
     body_section_shell_nids: list[int] = field(default_factory=list)
+    section_shell_ring_map: dict[int, list[int]] = field(default_factory=dict)
+    modal_section_shell_ring_map: dict[int, list[int]] = field(default_factory=dict)
+    modal_reserved_shared_shell_node_count: int = 0
     rbe3_section_map: dict[int, list[int]] = field(default_factory=dict)
 
     @property
