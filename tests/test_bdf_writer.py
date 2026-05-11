@@ -319,6 +319,7 @@ class BdfWriterTest(unittest.TestCase):
     def test_output_files_contain_expected_cards(self) -> None:
         with _workspace_temp_dir("bdf_writer_") as temp_dir:
             config = _config(temp_dir)
+            config.param_post = -1
             mesh = prepare_surface_mesh(_dataset(), config)
             beam_model = build_equivalent_beam_model(mesh, config)
             pressure_mapping = map_element_pressure_to_nodal(mesh, config)
@@ -551,17 +552,22 @@ class BdfWriterTest(unittest.TestCase):
             sol101_text = sol101_path.read_text(encoding="utf-8")
             self.assertIn("SOL 101", sol101_text)
             self.assertIn("SPC = 1", sol101_text)
+            self.assertRegex(sol101_text, r"PARAM\s+POST\s+-1")
             self.assertIn("INCLUDE 'structure_model.bdf'", sol101_text)
             self.assertIn("INCLUDE 'surface_beam_rbe3.bdf'", sol101_text)
             self.assertIn("INCLUDE 'structure_constraints_spc.bdf'", sol101_text)
             self.assertNotIn("structure_constraints_trim.bdf", sol101_text)
             self.assertEqual(1, sol101_text.count("BEGIN BULK"))
+            sol101_lines = sol101_text.splitlines()
+            self.assertEqual(["PARAM", "POST", "-1"], sol101_lines[sol101_lines.index("BEGIN BULK") + 1].split())
+            self.assertTrue(sol101_lines[sol101_lines.index("BEGIN BULK") + 2].startswith("INCLUDE"))
 
             sol103_text = sol103_path.read_text(encoding="utf-8")
             self.assertIn("SOL 103", sol103_text)
             self.assertIn("SPC = 1", sol103_text)
             self.assertIn(f"METHOD = {config.eigrl_id}", sol103_text)
             self.assertIn("DISPLACEMENT(PLOT) = ALL", sol103_text)
+            self.assertRegex(sol103_text, r"PARAM\s+POST\s+-1")
             self.assertIn("INCLUDE 'structure_model.bdf'", sol103_text)
             self.assertIn("INCLUDE 'surface_beam_modal_coupling.bdf'", sol103_text)
             self.assertIn("INCLUDE 'structure_constraints_modal.bdf'", sol103_text)
@@ -574,12 +580,16 @@ class BdfWriterTest(unittest.TestCase):
             self.assertNotIn("aero_pressure_dmij.bdf", sol103_text)
             self.assertNotIn("spline_coupling.bdf", sol103_text)
             self.assertEqual(1, sol103_text.count("BEGIN BULK"))
+            sol103_lines = sol103_text.splitlines()
+            self.assertEqual(["PARAM", "POST", "-1"], sol103_lines[sol103_lines.index("BEGIN BULK") + 1].split())
+            self.assertTrue(sol103_lines[sol103_lines.index("BEGIN BULK") + 2].startswith("INCLUDE"))
 
             sol144_text = sol144_path.read_text(encoding="utf-8")
             self.assertIn("SOL 144", sol144_text)
             self.assertIn(f"AECONFIG = {config.aeconfig_name}", sol144_text)
             self.assertIn("TRIM = 1", sol144_text)
             self.assertIn("SPC = 1", sol144_text)
+            self.assertRegex(sol144_text, r"PARAM\s+POST\s+-1")
             self.assertNotIn("SUPORT1 =", sol144_text)
             self.assertNotIn("METHOD =", sol144_text)
             self.assertIn("INCLUDE 'surface_beam_rbe3.bdf'", sol144_text)
@@ -589,6 +599,46 @@ class BdfWriterTest(unittest.TestCase):
             self.assertIn("INCLUDE 'aero_trim.bdf'", sol144_text)
             self.assertIn("INCLUDE 'aero_pressure_dmij.bdf'", sol144_text)
             self.assertEqual(1, sol144_text.count("BEGIN BULK"))
+            sol144_lines = sol144_text.splitlines()
+            self.assertEqual(["PARAM", "POST", "-1"], sol144_lines[sol144_lines.index("BEGIN BULK") + 1].split())
+            self.assertTrue(sol144_lines[sol144_lines.index("BEGIN BULK") + 2].startswith("INCLUDE"))
+
+    def test_main_decks_support_custom_param_post_value(self) -> None:
+        with _workspace_temp_dir("bdf_param_post_") as temp_dir:
+            config = _config(temp_dir)
+            config.param_post = 0
+
+            sol101_path = write_main_sol101(
+                config,
+                Path(temp_dir) / "main_sol101.bdf",
+                "structure_model.bdf",
+                "surface_beam_rbe3.bdf",
+                "structure_constraints_spc.bdf",
+                "aero_pressure_dmij.bdf",
+            )
+            sol103_path = write_main_sol103(
+                config,
+                Path(temp_dir) / "main_sol103.bdf",
+                "structure_model.bdf",
+                "surface_beam_modal_coupling.bdf",
+                "structure_constraints_modal.bdf",
+            )
+            sol144_path = write_main_sol144(
+                config,
+                Path(temp_dir) / "main_sol144.bdf",
+                "structure_model.bdf",
+                "surface_beam_rbe3.bdf",
+                "structure_constraints_trim.bdf",
+                "aero_rigid_mesh.bdf",
+                "aero_trim.bdf",
+                "aero_pressure_dmij.bdf",
+                "spline_coupling.bdf",
+            )
+
+            for path in (sol101_path, sol103_path, sol144_path):
+                text = path.read_text(encoding="utf-8")
+                lines = text.splitlines()
+                self.assertEqual(["PARAM", "POST", "0"], lines[lines.index("BEGIN BULK") + 1].split())
 
     def test_structure_and_spline_use_shared_structural_grids_for_exactly_coincident_zone_nodes(self) -> None:
         with _workspace_temp_dir("bdf_shared_nodes_") as temp_dir:

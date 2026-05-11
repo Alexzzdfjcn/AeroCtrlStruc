@@ -54,6 +54,7 @@ class ProjectConfig:
     sol101_enabled: bool = True
     sol144_enabled: bool = True
     sol103_enabled: bool = True
+    param_post: int = -1
     sol103_internal_coupling: str = "rigid_section_spider"
     sol103_internal_coupling_card: str = "RBE2"
     sol103_internal_coupling_components: str = "123456"
@@ -266,6 +267,7 @@ class ProjectConfig:
             raise ValueError("q_inf must be non-zero when dmij_value_mode is 'cp_per_q'.")
         if self.mapping_method.lower() != "area_weighted":
             raise ValueError(f"Unsupported mapping_method: {self.mapping_method}")
+        self.param_post = int(self.param_post)
         if self.coordinate_scale <= 0.0:
             raise ValueError("coordinate_scale must be positive.")
         if self.mass_model.lower() not in {"beam_conm2", "shell"}:

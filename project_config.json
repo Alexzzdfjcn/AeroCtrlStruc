@@ -31,6 +31,7 @@
   "sol101_enabled": true,
   "sol103_enabled": true,
   "sol144_enabled": true,
+  "param_post": -1,
   "support_mode": "cg_spc_suport",
   "pressure_sign": -1.0,
   "mapping_method": "area_weighted",

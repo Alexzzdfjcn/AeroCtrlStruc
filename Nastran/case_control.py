@@ -6,6 +6,10 @@ from config import ProjectConfig
 from Nastran.pynastran_adapter import write_case_control_deck
 
 
+def _param_post_line(config: ProjectConfig) -> str:
+    return f"{'PARAM':<8}{'POST':<8}{config.param_post:>8}"
+
+
 def write_main_sol103(
     config: ProjectConfig,
     output_path: str | Path,
@@ -22,6 +26,7 @@ def write_main_sol103(
         *config.extra_case_control_lines_sol103,
     ]
     bulk_lines = [
+        _param_post_line(config),
         f"INCLUDE '{structure_filename}'",
         f"INCLUDE '{surface_beam_rbe3_filename}'",
         f"INCLUDE '{structure_constraints_filename}'",
@@ -57,6 +62,7 @@ def write_main_sol101(
         *config.extra_case_control_lines_sol101,
     ]
     bulk_lines = [
+        _param_post_line(config),
         f"INCLUDE '{structure_filename}'",
         f"INCLUDE '{surface_beam_rbe3_filename}'",
         f"INCLUDE '{structure_constraints_filename}'",
@@ -95,6 +101,7 @@ def write_main_sol144(
         *config.extra_case_control_lines_sol144,
     ]
     bulk_lines = [
+        _param_post_line(config),
         f"INCLUDE '{structure_filename}'",
         f"INCLUDE '{surface_beam_rbe3_filename}'",
         f"INCLUDE '{structure_constraints_filename}'",

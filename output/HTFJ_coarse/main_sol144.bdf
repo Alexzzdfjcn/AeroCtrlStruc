@@ -14,6 +14,7 @@ SUBCASE 1
     PARAM,POST,-1
     STRESS = ALL
 BEGIN BULK
+PARAM   POST          -1
 INCLUDE 'structure_model.bdf'
 INCLUDE 'surface_beam_rbe3.bdf'
 INCLUDE 'structure_constraints_trim.bdf'
