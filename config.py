@@ -338,6 +338,12 @@ class ProjectConfig:
             raise ValueError("bdf_field_format must be either 'small' or 'large'.")
         if self.support_mode.lower() not in {"cg_spc_suport", "free_trim", "none"}:
             raise ValueError("support_mode must be 'cg_spc_suport', 'free_trim' or 'none'.")
+        if (
+            self.sol144_enabled
+            and self.support_mode.lower() in {"cg_spc_suport", "free_trim"}
+            and self.eigrl_v1 > 0.0
+        ):
+            raise ValueError("eigrl_v1 must be <= 0.0 for SOL144 when METHOD/EIGRL support is enabled.")
         if self.spc_id <= 0:
             raise ValueError("spc_id must be positive.")
         for field_name in (

@@ -4,17 +4,17 @@ TITLE = HTFJ_case SOL144 aeroelastic framework
 AECONFIG = RAERO
 AEUXREF = TRIM
 ECHO = NONE
-SPC = 1
-TRIM = 1
 SUBCASE 1
     AEROF = ALL
     APRES = ALL
     DISPLACEMENT(PLOT) = ALL
     FORCE = ALL
-    PARAM,POST,-1
+    METHOD = 1
+    SPC = 1
     STRESS = ALL
+    TRIM = 1
 BEGIN BULK
-PARAM   POST          -1
+PARAM   POST           0
 INCLUDE 'structure_model.bdf'
 INCLUDE 'surface_beam_rbe3.bdf'
 INCLUDE 'structure_constraints_trim.bdf'
@@ -22,4 +22,5 @@ INCLUDE 'aero_rigid_mesh.bdf'
 INCLUDE 'aero_trim.bdf'
 INCLUDE 'aero_pressure_dmij.bdf'
 INCLUDE 'spline_coupling.bdf'
+EIGRL,1,-1.0,,12
 ENDDATA

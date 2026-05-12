@@ -10,18 +10,18 @@ $ q_inf: 8971.365
 $ DMIJ value mode: cp_per_q
 $ External aerodynamic trim cards are written to aero_trim.bdf and the DMIJ matrix is written to aero_pressure_dmij.bdf.
 $ Direct force: (-50759.455143834806, -1291.6217350746153, -317358.5219862135)
-$ Direct moment: (-11524.231753970837, -924608.4866775809, -7870.119381106976)
+$ Direct moment: (-11524.231753970837, -924608.4866775791, -7870.1193811139065)
 $ Mapped force: (-36666.34906840979, -892.0013757400061, -301588.31284486305)
-$ Mapped moment: (-17090.479259586366, -874104.2184978449, -7868.457649176406)
+$ Mapped moment: (-17090.479259586366, -874104.2184978523, -7868.457649176389)
 $ Force delta: (14093.106075425014, 399.62035933460925, 15770.209141350468)
-$ Moment delta: (-5566.247505615529, 50504.268179735984, 1.6617319305696583)
+$ Moment delta: (-5566.247505615529, 50504.26817972679, 1.6617319375172883)
 $ DMIJ pressure-per-unit-dynamic-pressure matrix
 
 $--------------------------------------------------------------------------------
 $ DMIJ Matrix CFDPRS
 $
-$         NAME     0      IFO     TIN     TOUT   POLAR            NCOL
-$         NAME     GJ      CJ              GI      CI      Ai      Bi
+$           NAME       0     IFO     TIN    TOUT   POLAR            NCOL
+$           NAME      GJ      CJ              GI      CI      Ai      Bi
 DMIJ      CFDPRS       0       9       1       0       0               1
 DMIJ      CFDPRS       1       1         1000001       3 4.00523
          1000002       3  4.0885         1000003       3 3.93799

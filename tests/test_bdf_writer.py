@@ -103,7 +103,10 @@ def _assert_aligned_comment(test_case: unittest.TestCase, text: str, card_name: 
     for index, label in enumerate(labels):
         start = 8 + index * width
         end = start + width
-        test_case.assertEqual(label, comment_line[start:end].strip())
+        padded_line = comment_line.ljust(end)
+        clipped_label = label[:width]
+        expected_segment = (" " * width) if not clipped_label.strip() else clipped_label.rjust(width)
+        test_case.assertEqual(expected_segment, padded_line[start:end])
 
 
 def _dataset() -> TecplotDataset:
@@ -515,7 +518,7 @@ class BdfWriterTest(unittest.TestCase):
             self.assertNotIn("$REJECT_CARDS", surface_beam_rbe3_text)
             self.assertNotIn("$REJECT_LINES", surface_beam_rbe3_text)
             self.assertNotIn("123456", surface_beam_rbe3_text)
-            _assert_aligned_comment(self, surface_beam_rbe3_text, "RBE3", ["EID", "REFG", "REFC"])
+            _assert_aligned_comment(self, surface_beam_rbe3_text, "RBE3", ["EID", "", "REFG", "REFC"])
             assert beam_model is not None
             beam_grid_ids = {node.nid for node in beam_model.beam_nodes}
             surface_grid_ids = {node.structural_nid for node in mesh.nodes}
@@ -590,15 +593,21 @@ class BdfWriterTest(unittest.TestCase):
             self.assertIn(f"AECONFIG = {config.aeconfig_name}", sol144_text)
             self.assertIn("TRIM = 1", sol144_text)
             self.assertIn("SPC = 1", sol144_text)
+            self.assertIn(f"METHOD = {config.eigrl_id}", sol144_text)
             self.assertRegex(sol144_text, r"PARAM\s+POST\s+-1")
+            self.assertNotIn("PARAM,POST", sol144_text)
             self.assertNotIn("SUPORT1 =", sol144_text)
-            self.assertNotIn("METHOD =", sol144_text)
             self.assertIn("INCLUDE 'surface_beam_rbe3.bdf'", sol144_text)
+            self.assertNotIn("surface_beam_modal_coupling.bdf", sol144_text)
             self.assertIn("INCLUDE 'structure_constraints_trim.bdf'", sol144_text)
             self.assertNotIn("structure_constraints_spc.bdf", sol144_text)
             self.assertIn("INCLUDE 'aero_rigid_mesh.bdf'", sol144_text)
             self.assertIn("INCLUDE 'aero_trim.bdf'", sol144_text)
             self.assertIn("INCLUDE 'aero_pressure_dmij.bdf'", sol144_text)
+            self.assertIn(
+                f"EIGRL,{config.eigrl_id},{config.eigrl_v1},,{config.eigrl_nd}",
+                sol144_text,
+            )
             self.assertEqual(1, sol144_text.count("BEGIN BULK"))
             sol144_lines = sol144_text.splitlines()
             self.assertEqual(["PARAM", "POST", "-1"], sol144_lines[sol144_lines.index("BEGIN BULK") + 1].split())
@@ -640,6 +649,18 @@ class BdfWriterTest(unittest.TestCase):
                 text = path.read_text(encoding="utf-8")
                 lines = text.splitlines()
                 self.assertEqual(["PARAM", "POST", "0"], lines[lines.index("BEGIN BULK") + 1].split())
+
+    def test_sol144_requires_nonpositive_eigrl_v1_when_method_support_is_enabled(self) -> None:
+        config = _config("output/test_case")
+        config.support_mode = "cg_spc_suport"
+        config.sol144_enabled = True
+        config.eigrl_v1 = 0.1
+
+        with self.assertRaisesRegex(
+            ValueError,
+            "eigrl_v1 must be <= 0.0 for SOL144 when METHOD/EIGRL support is enabled.",
+        ):
+            config.validate()
 
     def test_structure_and_spline_use_shared_structural_grids_for_exactly_coincident_zone_nodes(self) -> None:
         with _workspace_temp_dir("bdf_shared_nodes_") as temp_dir:
@@ -1164,6 +1185,7 @@ class BdfWriterTest(unittest.TestCase):
             large_path = write_structural_model(mesh, config, Path(temp_dir) / "structure_large.bdf", beam_model)
             large_text = large_path.read_text(encoding="utf-8")
             self.assertIn("GRID*", large_text)
+            _assert_aligned_comment(self, large_text, "GRID*", ["NID", "CP", "X1", "X2", "X3"], width=16)
 
 
 @unittest.skipIf(PYNASTRAN_AVAILABLE, "pyNastran is installed; missing-dependency guard is not applicable.")

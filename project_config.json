@@ -31,7 +31,7 @@
   "sol101_enabled": true,
   "sol103_enabled": true,
   "sol144_enabled": true,
-  "param_post": -1,
+  "param_post": 0,
   "support_mode": "cg_spc_suport",
   "pressure_sign": -1.0,
   "mapping_method": "area_weighted",
@@ -83,7 +83,7 @@
   "structural_ps": "",
   "structural_seid": 0,
   "aerodynamic_cp": 0,
-  "default_thickness": 0.01,
+  "default_thickness": 0.001,
   "material_id": 1,
   "spline_usage": "BOTH",
   "spline_method": "FPS6",
@@ -153,14 +153,11 @@
   "extra_case_control_lines_sol101": [],
   "extra_case_control_lines_sol103": [],
   "extra_case_control_lines_sol144": [
-    "ECHO = NONE",
-    "SUBCASE 1",
     "STRESS = ALL",
     "FORCE  = ALL",
     "AEROF  = ALL",
     "APRES  = ALL",
-    "  DISPLACEMENT(PLOT) = ALL",
-    "PARAM,POST,-1"],
+    "  DISPLACEMENT(PLOT) = ALL"],
   "extra_pressure_comments": [
     "External aerodynamic trim cards are written to aero_trim.bdf and the DMIJ matrix is written to aero_pressure_dmij.bdf."
   ]

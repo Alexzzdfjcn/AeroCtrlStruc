@@ -10,6 +10,24 @@ def _param_post_line(config: ProjectConfig) -> str:
     return f"{'PARAM':<8}{'POST':<8}{config.param_post:>8}"
 
 
+def _eigrl_line(config: ProjectConfig) -> str:
+    return f"EIGRL,{config.eigrl_id},{config.eigrl_v1},,{config.eigrl_nd}"
+
+
+def _filtered_sol144_extra_case_control_lines(config: ProjectConfig) -> list[str]:
+    filtered_lines: list[str] = []
+    for line in config.extra_case_control_lines_sol144:
+        normalized = line.strip().upper().replace(" ", "")
+        if normalized.startswith("ECHO="):
+            continue
+        if normalized.startswith("SUBCASE"):
+            continue
+        if normalized.startswith("PARAM,POST") or normalized.startswith("PARAMPOST"):
+            continue
+        filtered_lines.append(line)
+    return filtered_lines
+
+
 def write_main_sol103(
     config: ProjectConfig,
     output_path: str | Path,
@@ -30,7 +48,7 @@ def write_main_sol103(
         f"INCLUDE '{structure_filename}'",
         f"INCLUDE '{surface_beam_rbe3_filename}'",
         f"INCLUDE '{structure_constraints_filename}'",
-        f"EIGRL,{config.eigrl_id},{config.eigrl_v1},,{config.eigrl_nd}",
+        _eigrl_line(config),
     ]
     return write_case_control_deck(
         output_path,
@@ -89,16 +107,19 @@ def write_main_sol144(
     pressure_filename: str,
     spline_filename: str,
 ) -> Path:
+    use_method_eigrl = config.support_mode.lower() in {"cg_spc_suport", "free_trim"}
     case_control_lines = [
-        f"  AECONFIG = {config.aeconfig_name}",
+        "ECHO = NONE",
+        f"AECONFIG = {config.aeconfig_name}",
+        f"AEUXREF = {config.aeuxref_mode}",
+        "SUBCASE 1",
         f"  TRIM = {config.trim_id}",
-        f"  AEUXREF = {config.aeuxref_mode}",
         *((f"  SPC = {config.spc_id}",) if config.support_mode.lower() == "cg_spc_suport" else ()),
+        *((f"  METHOD = {config.eigrl_id}",) if use_method_eigrl else ()),
         *((
             f"  SUPORT1 = {config.suport1_id}",
-            f"  METHOD = {config.eigrl_id}",
         ) if config.support_mode.lower() == "free_trim" else ()),
-        *config.extra_case_control_lines_sol144,
+        *_filtered_sol144_extra_case_control_lines(config),
     ]
     bulk_lines = [
         _param_post_line(config),
@@ -109,6 +130,7 @@ def write_main_sol144(
         f"INCLUDE '{trim_filename}'",
         f"INCLUDE '{pressure_filename}'",
         f"INCLUDE '{spline_filename}'",
+        *([_eigrl_line(config)] if use_method_eigrl else []),
     ]
     return write_case_control_deck(
         output_path,

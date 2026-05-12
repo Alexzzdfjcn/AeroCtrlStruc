@@ -8,16 +8,16 @@ $ Component jiyi_left from zone jiyi_left
 $ Component shuiwei_left from zone shuiwei_left
 $ Component shuiwei_right from zone shuiwei_right
 $
-$         SID     ID1     ID2     ID3     THRU    IDN
+$            SID     ID1     ID2     ID3    THRU     IDN
 AELIST   3000001 1000001    THRU 1002726
 AELIST   3500001 2000001    THRU 2005262
 $
-$         SID     ID1     ID2     ID3     THRU    IDN
+$            SID     ID1     ID2     ID3    THRU     IDN
 SET1     4000001       1    THRU    2726
 $
-$         EID    CAERO   AELIST           SETG     DZ    METHOD  USAGE
-$        VSTYPE  VSLIST  I2VNUM  D2VNUM  METHVS   DZR   METHCON  NGRID
-$        ELTOL   NCYCLE  AUGWEI
+$            EID   CAERO  AELIST            SETG      DZ  METHOD   USAGE
+$         VSTYPE  VSLIST  I2VNUM  D2VNUM  METHVS     DZR METHCON   NGRID
+$          ELTOL  NCYCLE  AUGWEI
 SPLINE6  5000001         3000001         4000001      0.    FPS6    BOTH
             AERO 3500001                     VS6
 AELIST   3000002 1002727    THRU 1003283

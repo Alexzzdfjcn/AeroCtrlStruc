@@ -5,7 +5,7 @@ ECHO = NONE
 SUBCASE 1
     SPC = 1
 BEGIN BULK
-PARAM   POST          -1
+PARAM   POST           0
 INCLUDE 'structure_model.bdf'
 INCLUDE 'surface_beam_rbe3.bdf'
 INCLUDE 'structure_constraints_spc.bdf'

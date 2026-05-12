@@ -54,7 +54,7 @@ CARD_COMMENT_FIELDS: dict[str, CardCommentSpec] = {
         ["ELTOL", "NCYCLE", "AUGWEI"],
     ],
     "RBE2": [["EID", "GN", "CM", "GM1", "GM2", "GM3", "GM4", "GM5"]],
-    "RBE3": [["EID", "REFG", "REFC", "WT1", "C1", "G1", "G2", "G3"]],
+    "RBE3": [["EID", "","REFG", "REFC", "WT1", "C1", "G1", "G2"]],
 }
 
 
@@ -64,7 +64,9 @@ def _field_width(size: int) -> int:
 
 def _comment_field(label: str, width: int) -> str:
     clipped_label = label[:width]
-    return clipped_label.center(width)
+    if not clipped_label.strip():
+        return " " * width
+    return clipped_label.rjust(width)
 
 
 def format_card_comment_lines(card_name: str, size: int = 8) -> list[str]:
