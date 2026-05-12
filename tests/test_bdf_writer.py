@@ -3,6 +3,7 @@ from __future__ import annotations
 import shutil
 import unittest
 from contextlib import contextmanager
+from math import ceil
 from pathlib import Path
 from uuid import uuid4
 
@@ -744,43 +745,63 @@ class BdfWriterTest(unittest.TestCase):
         for element in beam_model.beam_elements:
             elements_by_component.setdefault(element.component_name, []).append(element)
 
-        for component_name in ["jiyi_left", "jiyi_ight", "shuiwei_left", "shuiwei_right", "chuiwei"]:
-            self.assertEqual(2, len(elements_by_component[component_name]))
-
         nodes_by_component: dict[str, list] = {}
         for node in beam_model.beam_nodes:
             nodes_by_component.setdefault(node.component_name, []).append(node)
 
+        branch_component_names = ["jiyi_left", "jiyi_ight", "shuiwei_left", "shuiwei_right", "chuiwei"]
+        expected_branch_station_count = max(
+            2,
+            ceil((config.beam_min_total_nodes - len(nodes_by_component["body"])) / len(branch_component_names)),
+        )
+        self.assertGreaterEqual(len(beam_model.beam_nodes), config.beam_min_total_nodes)
+        for component_name in branch_component_names:
+            self.assertEqual(expected_branch_station_count, len(nodes_by_component[component_name]))
+            self.assertEqual(expected_branch_station_count, len(elements_by_component[component_name]))
+
         for left_name, right_name in [("jiyi_left", "jiyi_ight"), ("shuiwei_left", "shuiwei_right")]:
             left_nodes = sorted(nodes_by_component[left_name], key=lambda node: node.station_index)
             right_nodes = sorted(nodes_by_component[right_name], key=lambda node: node.station_index)
-            self.assertEqual(2, len(left_nodes))
-            self.assertEqual(2, len(right_nodes))
+            self.assertGreater(len(left_nodes), 2)
+            self.assertEqual(len(left_nodes), len(right_nodes))
             for left_node, right_node in zip(left_nodes, right_nodes):
                 self.assertAlmostEqual(left_node.xyz[0], right_node.xyz[0])
                 self.assertAlmostEqual(left_node.xyz[2], right_node.xyz[2])
                 self.assertAlmostEqual(left_node.xyz[1], -right_node.xyz[1])
 
         chuiwei_nodes = sorted(nodes_by_component["chuiwei"], key=lambda node: node.station_index)
-        self.assertAlmostEqual(8.5, chuiwei_nodes[0].xyz[0])
-        self.assertAlmostEqual(0.0, chuiwei_nodes[0].xyz[1])
-        self.assertAlmostEqual(0.2, chuiwei_nodes[0].xyz[2])
+        self.assertGreater(len(chuiwei_nodes), 2)
+        self.assertLess(abs(chuiwei_nodes[0].xyz[1]), 0.1)
+        self.assertLess(chuiwei_nodes[0].xyz[2], chuiwei_nodes[-1].xyz[2])
 
         shuiwei_left_nodes = sorted(nodes_by_component["shuiwei_left"], key=lambda node: node.station_index)
         shuiwei_right_nodes = sorted(nodes_by_component["shuiwei_right"], key=lambda node: node.station_index)
-        self.assertAlmostEqual(7.6, shuiwei_left_nodes[0].xyz[0])
-        self.assertAlmostEqual(0.85, shuiwei_left_nodes[0].xyz[1])
-        self.assertAlmostEqual(0.1, shuiwei_left_nodes[0].xyz[2])
-        self.assertAlmostEqual(7.6, shuiwei_right_nodes[0].xyz[0])
-        self.assertAlmostEqual(-0.85, shuiwei_right_nodes[0].xyz[1])
-        self.assertAlmostEqual(0.1, shuiwei_right_nodes[0].xyz[2])
+        self.assertGreater(len(shuiwei_left_nodes), 2)
+        self.assertGreater(len(shuiwei_right_nodes), 2)
+        self.assertLess(abs(shuiwei_left_nodes[0].xyz[1]), abs(shuiwei_left_nodes[-1].xyz[1]))
+        self.assertLess(abs(shuiwei_right_nodes[0].xyz[1]), abs(shuiwei_right_nodes[-1].xyz[1]))
 
         body_nids = {node.nid for node in nodes_by_component["body"]}
         beam_grid_ids = {node.nid for node in beam_model.beam_nodes}
         surface_grid_ids = {node.structural_nid for node in mesh.nodes}
-        for component_name in ["jiyi_left", "jiyi_ight", "shuiwei_left", "shuiwei_right", "chuiwei"]:
+        component_map = {component.component_name: component for component in mesh.components}
+        for component_name in branch_component_names:
             first_element = sorted(elements_by_component[component_name], key=lambda element: element.eid)[0]
             self.assertIn(first_element.ga, body_nids)
+            component = component_map[component_name]
+            component_node_ids = set(component.structural_node_ids)
+            component_nodes = [
+                node
+                for node in mesh.nodes
+                if node.zone_name == component.zone_name and node.structural_nid in component_node_ids
+            ]
+            x_values = [node.xyz[0] for node in component_nodes]
+            y_values = [node.xyz[1] for node in component_nodes]
+            for beam_node in nodes_by_component[component_name]:
+                self.assertGreaterEqual(beam_node.xyz[0], min(x_values))
+                self.assertLessEqual(beam_node.xyz[0], max(x_values))
+                self.assertGreaterEqual(beam_node.xyz[1], min(y_values))
+                self.assertLessEqual(beam_node.xyz[1], max(y_values))
 
         masses = {item.component_name: item.mass for item in beam_model.mass_estimates}
         self.assertAlmostEqual(masses["jiyi_left"], masses["jiyi_ight"])
@@ -894,6 +915,41 @@ class BdfWriterTest(unittest.TestCase):
         self.assertEqual(set(shared_structural_nids), shared_in_modal_body)
         self.assertFalse(shared_in_modal_wing)
         self.assertEqual(len(shared_structural_nids), beam_model.modal_reserved_shared_shell_node_count)
+
+    def test_branched_wing_interface_station_uses_shared_body_section_center(self) -> None:
+        config = _config("output/test_case")
+        config.beam_min_total_nodes = 10
+        mesh = prepare_surface_mesh(_shared_fuselage_wing_dataset(), config)
+        beam_model = build_equivalent_beam_model(mesh, config)
+        self.assertIsNotNone(beam_model)
+        assert beam_model is not None
+
+        body_component = next(component for component in mesh.components if component.component_name == "body")
+        wing_component = next(component for component in mesh.components if component.component_name == "jiyi_left")
+        shared_structural_nids = set(body_component.structural_node_ids) & set(wing_component.structural_node_ids)
+        self.assertTrue(shared_structural_nids)
+
+        wing_nodes = sorted(
+            (node for node in beam_model.beam_nodes if node.component_name == "jiyi_left"),
+            key=lambda node: node.station_index,
+        )
+        self.assertGreater(len(wing_nodes), 2)
+
+        shared_points = {
+            node.structural_nid: node.xyz
+            for node in mesh.nodes
+            if node.zone_name == wing_component.zone_name and node.structural_nid in shared_structural_nids
+        }
+        x_values = [xyz[0] for xyz in shared_points.values()]
+        y_values = [xyz[1] for xyz in shared_points.values()]
+        z_values = [xyz[2] for xyz in shared_points.values()]
+        first_wing_station = wing_nodes[0].xyz
+        self.assertGreaterEqual(first_wing_station[0], min(x_values))
+        self.assertLessEqual(first_wing_station[0], max(x_values))
+        self.assertGreaterEqual(first_wing_station[1], min(y_values))
+        self.assertLessEqual(first_wing_station[1], max(y_values))
+        self.assertGreaterEqual(first_wing_station[2], min(z_values))
+        self.assertLessEqual(first_wing_station[2], max(z_values))
 
     def test_select_free_trim_support_nodes_uses_reference_point_and_rejects_collinear_mesh(self) -> None:
         config = _config("output/test_case")

@@ -40,6 +40,7 @@
   "print_mass_summary": true,
   "beam_element_type": "CBAR",
   "beam_default_segments": 6,
+  "beam_min_total_nodes": 50,
   "beam_component_axis_map": {
     "body": "x",
     "chuiwei": "z",

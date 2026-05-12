@@ -67,6 +67,7 @@ class ProjectConfig:
     print_mass_summary: bool = True
     beam_element_type: str = "CBAR"
     beam_default_segments: int = 6
+    beam_min_total_nodes: int = 50
     beam_component_axis_map: dict[str, str] = field(
         default_factory=lambda: {
             "body": "x",
@@ -276,6 +277,9 @@ class ProjectConfig:
             raise ValueError("beam_element_type must be either 'CBAR' or 'CBEAM'.")
         if self.beam_default_segments < 1:
             raise ValueError("beam_default_segments must be >= 1.")
+        self.beam_min_total_nodes = int(self.beam_min_total_nodes)
+        if self.beam_min_total_nodes < 1:
+            raise ValueError("beam_min_total_nodes must be >= 1.")
         if self.beam_topology.lower() not in {"component_chain", "branched_two_segment"}:
             raise ValueError("beam_topology must be either 'component_chain' or 'branched_two_segment'.")
         for component_name, axis in self.beam_component_axis_map.items():

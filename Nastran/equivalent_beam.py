@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import csv
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from math import ceil
 from pathlib import Path
 
 from config import ProjectConfig
@@ -46,8 +47,8 @@ class _Distribution:
 @dataclass
 class _BranchSide:
     record: _ComponentRecord
-    root_xyz: tuple[float, float, float]
-    tip_xyz: tuple[float, float, float]
+    interface_xyz: tuple[float, float, float]
+    station_xyzs: list[tuple[float, float, float]] = field(default_factory=list)
 
 
 @dataclass
@@ -245,6 +246,114 @@ def _unique_sorted(values: list[float], tolerance: float) -> list[float]:
 
 def _clamp(value: float, lower: float, upper: float) -> float:
     return min(max(value, lower), upper)
+
+
+def _axis_scalar(record: _ComponentRecord, xyz: tuple[float, float, float]) -> float:
+    axis_value = xyz[AXIS_INDEX[record.axis]]
+    if record.axis == "y" and record.role in {"wing", "horizontal_tail"}:
+        return abs(axis_value)
+    return axis_value
+
+
+def _weighted_xyz(
+    weighted_points: list[tuple[float, float, tuple[float, float, float]]],
+) -> tuple[float, float, float]:
+    total_weight = sum(weight for _, weight, _ in weighted_points)
+    if total_weight <= 0.0:
+        return weighted_points[0][2]
+    weighted_sums = [0.0, 0.0, 0.0]
+    for _, weight, xyz in weighted_points:
+        weighted_sums[0] += weight * xyz[0]
+        weighted_sums[1] += weight * xyz[1]
+        weighted_sums[2] += weight * xyz[2]
+    return (
+        weighted_sums[0] / total_weight,
+        weighted_sums[1] / total_weight,
+        weighted_sums[2] / total_weight,
+    )
+
+
+def _element_axis_samples(
+    mesh: PreparedSurfaceMesh,
+    record: _ComponentRecord,
+) -> list[tuple[float, float, tuple[float, float, float]]]:
+    samples: list[tuple[float, float, tuple[float, float, float]]] = []
+    for element in record.elements:
+        area, _, centroid = compute_element_geometry(mesh, element.node_refs)
+        samples.append((_axis_scalar(record, centroid), area, centroid))
+    samples.sort(key=lambda item: item[0])
+    return samples
+
+
+def _innermost_centroid_xyz(mesh: PreparedSurfaceMesh, record: _ComponentRecord) -> tuple[float, float, float]:
+    samples = _element_axis_samples(mesh, record)
+    if not samples:
+        return _mean_xyz(record.nodes)
+    min_scalar = samples[0][0]
+    max_scalar = samples[-1][0]
+    tolerance = max((max_scalar - min_scalar) * 0.05, 1.0e-8)
+    selected = [sample for sample in samples if abs(sample[0] - min_scalar) <= tolerance]
+    return _weighted_xyz(selected or [samples[0]])
+
+
+def _branch_interface_xyz(
+    mesh: PreparedSurfaceMesh,
+    record: _ComponentRecord,
+    fuselage_structural_node_ids: set[int],
+) -> tuple[float, float, float]:
+    shared_nodes_by_nid: dict[int, PreparedNode] = {}
+    for node in record.nodes:
+        if node.structural_nid in fuselage_structural_node_ids:
+            shared_nodes_by_nid.setdefault(node.structural_nid, node)
+    if shared_nodes_by_nid:
+        return _mean_xyz(list(shared_nodes_by_nid.values()))
+    return _innermost_centroid_xyz(mesh, record)
+
+
+def _branch_station_xyzs(
+    mesh: PreparedSurfaceMesh,
+    record: _ComponentRecord,
+    station_count: int,
+    interface_xyz: tuple[float, float, float],
+) -> list[tuple[float, float, float]]:
+    if station_count <= 1:
+        return [interface_xyz]
+
+    samples = _element_axis_samples(mesh, record)
+    if not samples:
+        return [interface_xyz for _ in range(station_count)]
+
+    interface_scalar = _axis_scalar(record, interface_xyz)
+    outboard_samples = [sample for sample in samples if sample[0] >= interface_scalar]
+    if not outboard_samples:
+        outboard_samples = samples
+
+    max_scalar = max(sample[0] for sample in outboard_samples)
+    if max_scalar <= interface_scalar:
+        return [interface_xyz for _ in range(station_count)]
+
+    station_xyzs = [interface_xyz]
+    for station_index in range(1, station_count):
+        lower = interface_scalar + (max_scalar - interface_scalar) * (station_index - 1) / (station_count - 1)
+        upper = interface_scalar + (max_scalar - interface_scalar) * station_index / (station_count - 1)
+        target_scalar = 0.5 * (lower + upper)
+        selected = [
+            sample
+            for sample in outboard_samples
+            if (
+                lower <= sample[0] <= upper
+                if station_index == station_count - 1
+                else lower <= sample[0] < upper
+            )
+        ]
+        if not selected:
+            selected = [min(outboard_samples, key=lambda sample: abs(sample[0] - target_scalar))]
+        station_xyzs.append(_weighted_xyz(selected))
+    return station_xyzs
+
+
+def _polyline_length(points: list[tuple[float, float, float]]) -> float:
+    return sum(_distance_squared(first_point, second_point) ** 0.5 for first_point, second_point in zip(points, points[1:]))
 
 
 def _nearest_beam_node(point: tuple[float, float, float], beam_nodes: list[BeamNode]) -> BeamNode:
@@ -714,6 +823,7 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
         )
 
     fuselage = fuselage_records[0]
+    fuselage_structural_node_ids = {node.structural_nid for node in fuselage.nodes}
     records_by_name = {record.component.component_name: record for record in records}
     processed_branch_names: set[str] = set()
     branch_definitions: list[_BranchDefinition] = []
@@ -727,24 +837,21 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
             continue
         if record_a.role not in _BRANCH_ROLES or record_b.role not in _BRANCH_ROLES:
             continue
-        root_a, tip_a = _component_root_tip(record_a)
-        root_b, tip_b = _component_root_tip(record_b)
-        root_standard = _symmetric_average(root_a, root_b)
-        tip_standard = _symmetric_average(tip_a, tip_b)
+        interface_a = _branch_interface_xyz(mesh, record_a, fuselage_structural_node_ids)
+        interface_b = _branch_interface_xyz(mesh, record_b, fuselage_structural_node_ids)
+        interface_standard = _symmetric_average(interface_a, interface_b)
         sides = []
-        for record in (record_a, record_b):
-            sign = 1.0 if _mean_xyz(record.nodes)[1] >= 0.0 else -1.0
+        for record, interface_xyz in ((record_a, interface_a), (record_b, interface_b)):
             sides.append(
                 _BranchSide(
                     record=record,
-                    root_xyz=(root_standard[0], sign * root_standard[1], root_standard[2]),
-                    tip_xyz=(tip_standard[0], sign * tip_standard[1], tip_standard[2]),
+                    interface_xyz=interface_xyz,
                 )
             )
         branch_definitions.append(
             _BranchDefinition(
                 sides=sides,
-                attach_x=root_standard[0],
+                attach_x=interface_standard[0],
                 axis="y",
                 paired=True,
             )
@@ -755,11 +862,11 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
         if record is fuselage or record.component.component_name in processed_branch_names:
             continue
         if record.role in _BRANCH_ROLES:
-            root_xyz, tip_xyz = _component_root_tip(record)
+            interface_xyz = _branch_interface_xyz(mesh, record, fuselage_structural_node_ids)
             branch_definitions.append(
                 _BranchDefinition(
-                    sides=[_BranchSide(record=record, root_xyz=root_xyz, tip_xyz=tip_xyz)],
-                    attach_x=root_xyz[0],
+                    sides=[_BranchSide(record=record, interface_xyz=interface_xyz)],
+                    attach_x=interface_xyz[0],
                     axis=record.axis,
                     paired=False,
                 )
@@ -789,6 +896,12 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
     if center_of_gravity_xyz is not None:
         reference_x = _clamp(center_of_gravity_xyz[0], body_x_min, body_x_max)
         reference_node = min(body_station_nodes, key=lambda beam_node: abs(beam_node.xyz[0] - reference_x))
+
+    branch_component_count = sum(len(branch.sides) for branch in branch_definitions)
+    branch_station_count = 2
+    if branch_component_count > 0:
+        remaining_node_target = max(config.beam_min_total_nodes - len(body_station_nodes), 0)
+        branch_station_count = max(2, ceil(remaining_node_target / branch_component_count))
 
     body_property = add_property(fuselage, fuselage.mass, max(body_x_max - body_x_min, 1.0e-6), "x")
     for first_node, second_node in zip(body_station_nodes, body_station_nodes[1:]):
@@ -834,75 +947,115 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
             side_mass = 0.5 * total_pair_mass
             side_area = 0.5 * total_pair_area
 
-            side_nodes: dict[str, tuple[BeamNode, BeamNode]] = {}
+            raw_station_xyzs_by_component = {
+                side.record.component.component_name: _branch_station_xyzs(
+                    mesh,
+                    side.record,
+                    branch_station_count,
+                    side.interface_xyz,
+                )
+                for side in branch.sides
+            }
+            standard_station_xyzs = [
+                _symmetric_average(
+                    raw_station_xyzs_by_component[side_a.record.component.component_name][station_index],
+                    raw_station_xyzs_by_component[side_b.record.component.component_name][station_index],
+                )
+                for station_index in range(branch_station_count)
+            ]
+
+            side_nodes: dict[str, list[BeamNode]] = {}
             raw_distributions: list[_Distribution] = []
             for side in branch.sides:
-                root_node = add_beam_node(side.root_xyz, side.record.component.component_name, 0)
-                tip_node = add_beam_node(side.tip_xyz, side.record.component.component_name, 1)
-                side_nodes[side.record.component.component_name] = (root_node, tip_node)
+                sign = 1.0 if _mean_xyz(side.record.nodes)[1] >= 0.0 else -1.0
+                side.station_xyzs = [
+                    (xyz[0], sign * xyz[1], xyz[2])
+                    for xyz in standard_station_xyzs
+                ]
+                station_nodes = [
+                    add_beam_node(xyz, side.record.component.component_name, station_index)
+                    for station_index, xyz in enumerate(side.station_xyzs)
+                ]
+                side_nodes[side.record.component.component_name] = station_nodes
                 raw_distributions.append(
                     _scale_distribution(
-                        _distribute_elements_to_nodes(mesh, side.record, [root_node, tip_node]),
+                        _distribute_elements_to_nodes(mesh, side.record, station_nodes),
                         side.record.mass,
                         config.material_properties.density,
                     )
                 )
-                length = (
-                    _distance_squared(attach_node.xyz, root_node.xyz) ** 0.5
-                    + _distance_squared(root_node.xyz, tip_node.xyz) ** 0.5
-                )
+                length = _polyline_length([attach_node.xyz, *[node.xyz for node in station_nodes]])
                 beam_property = add_property(side.record, side_mass, max(length, 1.0e-6), branch.axis)
                 add_beam_element(
                     beam_property.pid,
                     attach_node.nid,
-                    root_node.nid,
+                    station_nodes[0].nid,
                     branch.axis,
                     side.record.component.component_name,
                 )
-                add_beam_element(
-                    beam_property.pid,
-                    root_node.nid,
-                    tip_node.nid,
-                    branch.axis,
-                    side.record.component.component_name,
-                )
+                for first_node, second_node in zip(station_nodes, station_nodes[1:]):
+                    add_beam_element(
+                        beam_property.pid,
+                        first_node.nid,
+                        second_node.nid,
+                        branch.axis,
+                        side.record.component.component_name,
+                    )
 
             symmetric_distribution = _combine_symmetric_distributions(raw_distributions[0], raw_distributions[1])
             for side in branch.sides:
-                root_node, tip_node = side_nodes[side.record.component.component_name]
-                for station_index, beam_node in enumerate([root_node, tip_node]):
+                station_nodes = side_nodes[side.record.component.component_name]
+                for station_index, beam_node in enumerate(station_nodes):
                     add_conm2(
                         beam_node.nid,
                         symmetric_distribution.masses[station_index],
                         symmetric_distribution.inertias[station_index],
                         side.record.component.component_name,
                     )
-                add_surface_to_beam_rbe3(side.record, [root_node, tip_node])
+                add_surface_to_beam_rbe3(side.record, station_nodes)
                 add_mass_estimate(side.record, area=side_area, mass=side_mass)
         else:
             side = branch.sides[0]
-            root_node = add_beam_node(side.root_xyz, side.record.component.component_name, 0)
-            tip_node = add_beam_node(side.tip_xyz, side.record.component.component_name, 1)
-            length = (
-                _distance_squared(attach_node.xyz, root_node.xyz) ** 0.5
-                + _distance_squared(root_node.xyz, tip_node.xyz) ** 0.5
+            side.station_xyzs = _branch_station_xyzs(
+                mesh,
+                side.record,
+                branch_station_count,
+                side.interface_xyz,
             )
+            station_nodes = [
+                add_beam_node(xyz, side.record.component.component_name, station_index)
+                for station_index, xyz in enumerate(side.station_xyzs)
+            ]
+            length = _polyline_length([attach_node.xyz, *[node.xyz for node in station_nodes]])
             beam_property = add_property(side.record, side.record.mass, max(length, 1.0e-6), branch.axis)
-            add_beam_element(beam_property.pid, attach_node.nid, root_node.nid, branch.axis, side.record.component.component_name)
-            add_beam_element(beam_property.pid, root_node.nid, tip_node.nid, branch.axis, side.record.component.component_name)
+            add_beam_element(
+                beam_property.pid,
+                attach_node.nid,
+                station_nodes[0].nid,
+                branch.axis,
+                side.record.component.component_name,
+            )
+            for first_node, second_node in zip(station_nodes, station_nodes[1:]):
+                add_beam_element(
+                    beam_property.pid,
+                    first_node.nid,
+                    second_node.nid,
+                    branch.axis,
+                    side.record.component.component_name,
+                )
             distribution = _scale_distribution(
-                _distribute_elements_to_nodes(mesh, side.record, [root_node, tip_node]),
+                _distribute_elements_to_nodes(mesh, side.record, station_nodes),
                 side.record.mass,
                 config.material_properties.density,
             )
-            for station_index, beam_node in enumerate([root_node, tip_node]):
+            for station_index, beam_node in enumerate(station_nodes):
                 add_conm2(
                     beam_node.nid,
                     distribution.masses[station_index],
                     distribution.inertias[station_index],
                     side.record.component.component_name,
                 )
-            add_surface_to_beam_rbe3(side.record, [root_node, tip_node])
+            add_surface_to_beam_rbe3(side.record, station_nodes)
             add_mass_estimate(side.record)
 
     for record in records:
