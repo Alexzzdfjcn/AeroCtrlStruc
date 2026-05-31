@@ -14,6 +14,15 @@ def _eigrl_line(config: ProjectConfig) -> str:
     return f"EIGRL,{config.eigrl_id},{config.eigrl_v1},,{config.eigrl_nd}"
 
 
+def _sol103_eigrl_line(config: ProjectConfig) -> str:
+    v1 = (
+        config.sol103_eigrl_v1
+        if config.sol103_boundary_mode == "free_free" and config.sol103_extract_elastic_only
+        else config.eigrl_v1
+    )
+    return f"EIGRL,{config.eigrl_id},{v1},,{config.eigrl_nd}"
+
+
 def _filtered_sol144_extra_case_control_lines(config: ProjectConfig) -> list[str]:
     filtered_lines: list[str] = []
     for line in config.extra_case_control_lines_sol144:
@@ -35,20 +44,21 @@ def write_main_sol103(
     surface_beam_rbe3_filename: str,
     structure_constraints_filename: str,
 ) -> Path:
+    use_spc = config.sol103_boundary_mode != "free_free"
     case_control_lines = [
         "ECHO = NONE",
         "SUBCASE 1",
-        f"  SPC = {config.spc_id}",
         f"  METHOD = {config.eigrl_id}",
         "  DISPLACEMENT(PLOT) = ALL",
+        *((f"  SPC = {config.spc_id}",) if use_spc else ()),
         *config.extra_case_control_lines_sol103,
     ]
     bulk_lines = [
         _param_post_line(config),
         f"INCLUDE '{structure_filename}'",
         f"INCLUDE '{surface_beam_rbe3_filename}'",
-        f"INCLUDE '{structure_constraints_filename}'",
-        _eigrl_line(config),
+        *((f"INCLUDE '{structure_constraints_filename}'",) if use_spc else ()),
+        _sol103_eigrl_line(config),
     ]
     return write_case_control_deck(
         output_path,

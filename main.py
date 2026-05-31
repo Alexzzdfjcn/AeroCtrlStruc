@@ -27,6 +27,7 @@ from Nastran.spline_writer import (
 )
 from Nastran.structural_model import (
     write_structural_model,
+    write_structural_model_modal,
     write_structure_constraints_modal,
     write_structure_constraints_spc,
     write_structure_constraints_trim,
@@ -34,8 +35,14 @@ from Nastran.structural_model import (
 from Nastran.validation import build_validation_report, write_validation_csvs
 
 
-def run_case_from_config(config: ProjectConfig) -> BuildResult:
-    """Run the full Tecplot-to-Nastran preprocessing workflow for one case."""
+def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> BuildResult:
+    """Run the full Tecplot-to-Nastran preprocessing workflow for one case.
+
+    Parameters
+    ----------
+    config: 项目配置。
+    run_sol144: 若为 True，BDF 生成完成后自动调用 Nastran 运行 SOL 144。
+    """
 
     config.output_dir_path.mkdir(parents=True, exist_ok=True)
     require_pynastran()
@@ -57,6 +64,12 @@ def run_case_from_config(config: ProjectConfig) -> BuildResult:
         prepared_mesh,
         config,
         config.output_dir_path / "structure_model.bdf",
+        equivalent_beam_model,
+    )
+    generated_files["structure_model_modal"] = write_structural_model_modal(
+        prepared_mesh,
+        config,
+        config.output_dir_path / "structure_model_modal.bdf",
         equivalent_beam_model,
     )
     generated_files["structure_constraints_spc"] = write_structure_constraints_spc(
@@ -114,7 +127,7 @@ def run_case_from_config(config: ProjectConfig) -> BuildResult:
         generated_files["main_sol103"] = write_main_sol103(
             config,
             sol103_path,
-            "structure_model.bdf",
+            "structure_model_modal.bdf",
             "surface_beam_modal_coupling.bdf",
             "structure_constraints_modal.bdf",
         )
@@ -167,7 +180,7 @@ def run_case_from_config(config: ProjectConfig) -> BuildResult:
                 config.diagnostics_dir_path / "mass_summary.csv",
             )
 
-    return BuildResult(
+    result = BuildResult(
         dataset=dataset,
         prepared_mesh=prepared_mesh,
         equivalent_beam_model=equivalent_beam_model,
@@ -177,9 +190,30 @@ def run_case_from_config(config: ProjectConfig) -> BuildResult:
         generated_files=generated_files,
     )
 
+    # ── 可选：运行 Nastran SOL 144 ────────────────────────────
+    if run_sol144 and config.sol144_enabled:
+        from Nastran.runner import run_nastran
 
-def run_case(config_path: str | Path) -> BuildResult:
-    return run_case_from_config(ProjectConfig.from_json(config_path))
+        print(f"\n{'='*60}")
+        print(f" 调用 Nastran SOL 144")
+        print(f" BDF 目录: {config.output_dir_path}")
+        print(f"{'='*60}\n")
+        run_result = run_nastran(config.output_dir_path, config)
+        result.nastran_run = run_result
+        print(f"\n{'='*60}")
+        print(f" Nastran SOL 144 运行完成")
+        print(f" 输出目录: {run_result.run_dir}")
+        print(f" 耗时: {run_result.elapsed_seconds:.1f}s")
+        print(f" 返回码: {run_result.returncode}")
+        print(f"{'='*60}")
+    elif run_sol144 and not config.sol144_enabled:
+        print("警告: --run 已指定但 sol144_enabled=False，跳过 Nastran 运行。")
+
+    return result
+
+
+def run_case(config_path: str | Path, *, run_sol144: bool = False) -> BuildResult:
+    return run_case_from_config(ProjectConfig.from_json(config_path), run_sol144=run_sol144)
 
 
 def print_case_summary(config_path: str | Path, result: BuildResult) -> None:
@@ -205,15 +239,21 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--config",
         type=str,
-        default="project_config.json",                                                                      
+        default="project_config.json",
         help="Path to a project JSON configuration file.",
+    )
+    parser.add_argument(
+        "--run",
+        action="store_true",
+        default=False,
+        help="生成 BDF 后自动调用 Nastran 运行 SOL 144。",
     )
     return parser.parse_args()
 
 
 def main() -> None:
     args = _parse_args()
-    result = run_case(args.config)
+    result = run_case(args.config, run_sol144=args.run)
     print_case_summary(args.config, result)
 
 

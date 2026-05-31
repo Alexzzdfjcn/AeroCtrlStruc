@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from Nastran.runner.runner import RunResult
 
 
 @dataclass
@@ -138,11 +141,14 @@ class EquivalentBeamModel:
     beam_elements: list[BeamElement]
     concentrated_masses: list[ConcentratedMass]
     rbe3_connections: list[Rbe3Connection]
+    modal_rbe3_connections: list[Rbe3Connection] = field(default_factory=list)
     center_of_gravity_xyz: tuple[float, float, float] | None = None
     reference_grid_id: int | None = None
     reference_point_xyz: tuple[float, float, float] | None = None
     reference_section_shell_nids: list[int] = field(default_factory=list)
     body_section_shell_nids: list[int] = field(default_factory=list)
+    modal_reference_section_shell_nids: list[int] = field(default_factory=list)
+    modal_body_section_shell_nids: list[int] = field(default_factory=list)
     section_shell_ring_map: dict[int, list[int]] = field(default_factory=dict)
     modal_section_shell_ring_map: dict[int, list[int]] = field(default_factory=dict)
     modal_reserved_shared_shell_node_count: int = 0
@@ -218,3 +224,4 @@ class BuildResult:
     validation: ValidationReport
     output_dir: Path
     generated_files: dict[str, Path]
+    nastran_run: RunResult | None = None  # 仅当调用 run_nastran() 时填充

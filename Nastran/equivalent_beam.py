@@ -446,12 +446,15 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
     beam_elements: list[BeamElement] = []
     concentrated_masses: list[ConcentratedMass] = []
     rbe3_connections: list[Rbe3Connection] = []
+    modal_rbe3_connections: list[Rbe3Connection] = []
     rbe3_section_nodes_by_component: dict[str, list[BeamNode]] = {}
     rbe3_section_map: dict[int, list[int]] = {}
     section_shell_ring_map: dict[int, list[int]] = {}
     modal_section_shell_ring_map: dict[int, list[int]] = {}
     reference_section_shell_nids: list[int] = []
     body_section_shell_nids: list[int] = []
+    modal_reference_section_shell_nids: list[int] = []
+    modal_body_section_shell_nids: list[int] = []
     modal_reserved_shared_shell_node_count = 0
 
     next_beam_nid = config.beam_grid_id_offset
@@ -535,6 +538,19 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
         )
         next_rbe3_id += 1
 
+    def add_modal_rbe3(section_beam_nid: int, shell_ring_nids: list[int], component_name: str) -> None:
+        nonlocal next_rbe3_id
+        modal_rbe3_connections.append(
+            Rbe3Connection(
+                eid=next_rbe3_id,
+                refgrid=section_beam_nid,
+                independent_nids=sorted(set(shell_ring_nids)),
+                component_name=component_name,
+                section_beam_nid=section_beam_nid,
+            )
+        )
+        next_rbe3_id += 1
+
     def add_surface_to_beam_rbe3(record: _ComponentRecord, section_nodes: list[BeamNode]) -> None:
         if not section_nodes:
             return
@@ -562,11 +578,16 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
         nonlocal next_rbe3_id
         nonlocal reference_section_shell_nids
         nonlocal body_section_shell_nids
+        nonlocal modal_reference_section_shell_nids
+        nonlocal modal_body_section_shell_nids
         nonlocal modal_reserved_shared_shell_node_count
+        modal_rbe3_connections.clear()
         rbe3_connections.clear()
         rbe3_section_map.clear()
         section_shell_ring_map.clear()
         modal_section_shell_ring_map.clear()
+        modal_reference_section_shell_nids = []
+        modal_body_section_shell_nids = []
         next_rbe3_id = config.rbe3_id_offset
         for record in records_to_connect:
             section_nodes = rbe3_section_nodes_by_component.get(record.component.component_name)
@@ -607,6 +628,7 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
         )
         reserved_shared_shell_nids: set[int] = set()
         modal_used_shell_nids: set[int] = set()
+        section_component_names: dict[int, str] = {}
 
         ordered_records = list(records_to_connect)
         if fuselage_component_name is not None:
@@ -617,6 +639,8 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
             section_nodes = rbe3_section_nodes_by_component.get(component_name, [])
             if not section_nodes:
                 continue
+            for section_node in section_nodes:
+                section_component_names[section_node.nid] = component_name
 
             axis_index = AXIS_INDEX[record.axis]
             section_candidates: dict[int, list[int]] = {section_node.nid: [] for section_node in section_nodes}
@@ -684,6 +708,9 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
                 f"{duplicate_modal_nids[:10]}"
             )
         modal_reserved_shared_shell_node_count = len(reserved_shared_shell_nids)
+        for section_beam_nid, shell_ring_nids in sorted(modal_section_shell_ring_map.items()):
+            component_name = section_component_names.get(section_beam_nid, "")
+            add_modal_rbe3(section_beam_nid, shell_ring_nids, component_name)
 
         expected_count = sum(
             len(rbe3_section_nodes_by_component.get(record.component.component_name, []))
@@ -694,18 +721,44 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
                 f"Generated {len(rbe3_connections)} RBE3 connections, expected {expected_count}."
             )
 
+        modal_reference_section_beam_nid: int | None = None
         if reference_node is not None:
             reference_section_shell_nids = rbe3_section_map.get(reference_node.nid, [])
+            modal_reference_section_beam_nid = reference_node.nid
+            if modal_reference_section_beam_nid not in modal_section_shell_ring_map and fuselage is not None:
+                fuselage_section_nodes = rbe3_section_nodes_by_component.get(fuselage.component.component_name, [])
+                populated_modal_section_nodes = [
+                    section_node
+                    for section_node in fuselage_section_nodes
+                    if section_node.nid in modal_section_shell_ring_map
+                ]
+                if populated_modal_section_nodes:
+                    modal_reference_section_beam_nid = min(
+                        populated_modal_section_nodes,
+                        key=lambda section_node: abs(section_node.xyz[0] - reference_node.xyz[0]),
+                    ).nid
+            modal_reference_section_shell_nids = (
+                modal_section_shell_ring_map.get(modal_reference_section_beam_nid, [])
+                if modal_reference_section_beam_nid is not None
+                else []
+            )
 
         body_shell_nids: set[int] = set()
+        modal_body_shell_nids: set[int] = set()
         if fuselage is not None:
             for section_node in rbe3_section_nodes_by_component.get(fuselage.component.component_name, []):
                 if reference_node is not None and section_node.nid == reference_node.nid:
                     continue
                 body_shell_nids.update(rbe3_section_map.get(section_node.nid, []))
+                if modal_reference_section_beam_nid is not None and section_node.nid == modal_reference_section_beam_nid:
+                    continue
+                modal_body_shell_nids.update(modal_section_shell_ring_map.get(section_node.nid, []))
         body_section_shell_nids = sorted(body_shell_nids - set(reference_section_shell_nids))
         if not body_section_shell_nids and body_shell_nids:
             body_section_shell_nids = sorted(body_shell_nids)
+        modal_body_section_shell_nids = sorted(modal_body_shell_nids - set(modal_reference_section_shell_nids))
+        if not modal_body_section_shell_nids and modal_body_shell_nids:
+            modal_body_section_shell_nids = sorted(modal_body_shell_nids)
 
     records: list[_ComponentRecord] = []
     for component in mesh.components:
@@ -813,9 +866,12 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
             beam_elements=beam_elements,
             concentrated_masses=concentrated_masses,
             rbe3_connections=rbe3_connections,
+            modal_rbe3_connections=modal_rbe3_connections,
             center_of_gravity_xyz=center_of_gravity_xyz,
             reference_section_shell_nids=reference_section_shell_nids,
             body_section_shell_nids=body_section_shell_nids,
+            modal_reference_section_shell_nids=modal_reference_section_shell_nids,
+            modal_body_section_shell_nids=modal_body_section_shell_nids,
             section_shell_ring_map=section_shell_ring_map,
             modal_section_shell_ring_map=modal_section_shell_ring_map,
             modal_reserved_shared_shell_node_count=modal_reserved_shared_shell_node_count,
@@ -1076,11 +1132,14 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
         beam_elements=beam_elements,
         concentrated_masses=concentrated_masses,
         rbe3_connections=rbe3_connections,
+        modal_rbe3_connections=modal_rbe3_connections,
         center_of_gravity_xyz=center_of_gravity_xyz,
         reference_grid_id=reference_node.nid if reference_node is not None else None,
         reference_point_xyz=reference_node.xyz if reference_node is not None else None,
         reference_section_shell_nids=reference_section_shell_nids,
         body_section_shell_nids=body_section_shell_nids,
+        modal_reference_section_shell_nids=modal_reference_section_shell_nids,
+        modal_body_section_shell_nids=modal_body_section_shell_nids,
         section_shell_ring_map=section_shell_ring_map,
         modal_section_shell_ring_map=modal_section_shell_ring_map,
         modal_reserved_shared_shell_node_count=modal_reserved_shared_shell_node_count,

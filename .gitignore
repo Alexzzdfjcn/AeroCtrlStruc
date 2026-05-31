@@ -2,6 +2,10 @@
 __pycache__/
 *.pyc
 
+# data数据
+
+data/
+
 # Nastran 大文件
 output/
 

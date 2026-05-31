@@ -56,8 +56,11 @@ class ProjectConfig:
     sol103_enabled: bool = True
     param_post: int = -1
     sol103_internal_coupling: str = "rigid_section_spider"
-    sol103_internal_coupling_card: str = "RBE2"
-    sol103_internal_coupling_components: str = "123456"
+    sol103_internal_coupling_card: str = "RBE3"
+    sol103_internal_coupling_components: str = "123"
+    sol103_boundary_mode: str = "free_free"
+    sol103_extract_elastic_only: bool = True
+    sol103_eigrl_v1: float = 0.1
     support_mode: str = "cg_spc_suport"
     pressure_sign: float = -1.0
     mapping_method: str = "area_weighted"
@@ -179,6 +182,12 @@ class ProjectConfig:
     extra_case_control_lines_sol144: list[str] = field(default_factory=list)
     extra_case_control_lines_sol103: list[str] = field(default_factory=list)
     extra_pressure_comments: list[str] = field(default_factory=list)
+    # ── Nastran 运行配置 ──
+    nastran_executable: str = "nastran"
+    nastran_command_args: list[str] = field(default_factory=list)
+    nastran_timeout_seconds: int = 18000  # 5 小时
+    nastran_output_subdir: str = "nastran_run"
+    # ──────────────────────
     config_path: Path | None = None
 
     @classmethod
@@ -338,6 +347,19 @@ class ProjectConfig:
             raise ValueError("bdf_field_format must be either 'small' or 'large'.")
         if self.support_mode.lower() not in {"cg_spc_suport", "free_trim", "none"}:
             raise ValueError("support_mode must be 'cg_spc_suport', 'free_trim' or 'none'.")
+        if self.sol103_internal_coupling_card.upper() not in {"RBE2", "RBE3"}:
+            raise ValueError("sol103_internal_coupling_card must be either 'RBE2' or 'RBE3'.")
+        sol103_components = str(self.sol103_internal_coupling_components).strip()
+        if not sol103_components or any(component not in "123456" for component in sol103_components):
+            raise ValueError("sol103_internal_coupling_components must contain only component numbers 1 through 6.")
+        self.sol103_internal_coupling_components = sol103_components
+        self.sol103_boundary_mode = str(self.sol103_boundary_mode).strip().lower()
+        if self.sol103_boundary_mode not in {"free_free", "constrained"}:
+            raise ValueError("sol103_boundary_mode must be either 'free_free' or 'constrained'.")
+        self.sol103_extract_elastic_only = bool(self.sol103_extract_elastic_only)
+        self.sol103_eigrl_v1 = float(self.sol103_eigrl_v1)
+        if self.sol103_boundary_mode == "free_free" and self.sol103_extract_elastic_only and self.sol103_eigrl_v1 <= 0.0:
+            raise ValueError("sol103_eigrl_v1 must be > 0.0 when sol103_boundary_mode='free_free' and sol103_extract_elastic_only=true.")
         if (
             self.sol144_enabled
             and self.support_mode.lower() in {"cg_spc_suport", "free_trim"}

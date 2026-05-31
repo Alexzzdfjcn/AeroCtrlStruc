@@ -32,6 +32,7 @@ from Nastran.spline_writer import (
 from Nastran.structural_model import (
     select_free_trim_support_nodes,
     write_structural_model,
+    write_structural_model_modal,
     write_structure_constraints_modal,
     write_structure_constraints_spc,
     write_structure_constraints_trim,
@@ -330,6 +331,12 @@ class BdfWriterTest(unittest.TestCase):
             validation = build_validation_report(mesh, pressure_mapping, config)
 
             structure_path = write_structural_model(mesh, config, Path(temp_dir) / "structure_model.bdf", beam_model)
+            structure_modal_path = write_structural_model_modal(
+                mesh,
+                config,
+                Path(temp_dir) / "structure_model_modal.bdf",
+                beam_model,
+            )
             constraints_spc_path = write_structure_constraints_spc(
                 config,
                 Path(temp_dir) / "structure_constraints_spc.bdf",
@@ -378,7 +385,7 @@ class BdfWriterTest(unittest.TestCase):
             sol103_path = write_main_sol103(
                 config,
                 Path(temp_dir) / "main_sol103.bdf",
-                structure_path.name,
+                structure_modal_path.name,
                 surface_beam_modal_path.name,
                 constraints_modal_path.name,
             )
@@ -400,6 +407,12 @@ class BdfWriterTest(unittest.TestCase):
             self.assertEqual(1, len(structure_model.materials))
             self.assertGreaterEqual(len(structure_model.properties), 1)
 
+            structure_modal_model = read_bdf_no_xref(structure_modal_path, punch=True)
+            self.assertGreaterEqual(len(structure_modal_model.nodes), 3)
+            self.assertGreaterEqual(len(structure_modal_model.elements), 1)
+            self.assertEqual(1, len(structure_modal_model.materials))
+            self.assertGreaterEqual(len(structure_modal_model.properties), 1)
+
             structure_text = structure_path.read_text(encoding="utf-8")
             self.assertIn("GRID", structure_text)
             self.assertNotIn("GRID*", structure_text)
@@ -418,6 +431,25 @@ class BdfWriterTest(unittest.TestCase):
             _assert_aligned_comment(self, structure_text, "GRID", ["NID", "CP", "X1", "X2", "X3"])
             _assert_aligned_comment(self, structure_text, "PBAR", ["PID", "MID", "A", "I1"])
             _assert_aligned_comment(self, structure_text, "CONM2", ["EID", "G", "CID", "M"])
+
+            structure_modal_text = structure_modal_path.read_text(encoding="utf-8")
+            self.assertIn("GRID", structure_modal_text)
+            self.assertNotIn("PARAM", structure_modal_text)
+            self.assertNotIn("GRDPNT", structure_modal_text)
+            self.assertNotIn("SPC1", structure_modal_text)
+            self.assertNotIn("SUPORT", structure_modal_text)
+            self.assertNotIn("SUPORT1", structure_modal_text)
+            self.assertNotIn("EIGRL", structure_modal_text)
+            self.assertIn("PBAR", structure_modal_text)
+            self.assertIn("CBAR", structure_modal_text)
+            self.assertNotIn("CONM2", structure_modal_text)
+            self.assertIn("SOL103 modal shell-mass model", structure_modal_text)
+            self.assertNotIn("$REJECT_CARDS", structure_modal_text)
+            self.assertNotIn("$REJECT_LINES", structure_modal_text)
+            self.assertRegex(structure_modal_text, r"MAT1\s+\d+\s+[^\n]*\s2700\.?")
+            _assert_aligned_comment(self, structure_modal_text, "MAT1", ["MID", "E", "G", "NU", "RHO"])
+            _assert_aligned_comment(self, structure_modal_text, "GRID", ["NID", "CP", "X1", "X2", "X3"])
+            _assert_aligned_comment(self, structure_modal_text, "PBAR", ["PID", "MID", "A", "I1"])
 
             constraints_spc_text = constraints_spc_path.read_text(encoding="utf-8")
             self.assertIn("SPC1", constraints_spc_text)
@@ -537,21 +569,47 @@ class BdfWriterTest(unittest.TestCase):
                 self.assertFalse(any(str(connection.refgrid) in line for line in support_lines))
 
             surface_beam_modal_text = surface_beam_modal_path.read_text(encoding="utf-8")
-            self.assertIn("RBE2", surface_beam_modal_text)
-            self.assertNotIn("RBE3", surface_beam_modal_text)
+            self.assertIn("RBE3", surface_beam_modal_text)
+            self.assertNotIn("RBE2", surface_beam_modal_text)
             self.assertNotIn("$REJECT_CARDS", surface_beam_modal_text)
             self.assertNotIn("$REJECT_LINES", surface_beam_modal_text)
-            self.assertIn("123456", surface_beam_modal_text)
+            self.assertIn("123", surface_beam_modal_text)
+            self.assertNotIn("123456", surface_beam_modal_text)
             self.assertIn("shared shell nodes reserved by fuselage sections", surface_beam_modal_text)
-            _assert_aligned_comment(self, surface_beam_modal_text, "RBE2", ["EID", "GN", "CM"])
+            _assert_aligned_comment(self, surface_beam_modal_text, "RBE3", ["EID", "", "REFG", "REFC"])
             self.assertTrue(beam_model.modal_section_shell_ring_map)
+            self.assertTrue(beam_model.modal_rbe3_connections)
             modal_shell_usage: dict[int, int] = {}
+            self.assertEqual(len(beam_model.modal_section_shell_ring_map), len(beam_model.modal_rbe3_connections))
             for section_beam_nid, shell_ring_nids in beam_model.modal_section_shell_ring_map.items():
                 self.assertGreaterEqual(len(shell_ring_nids), 3)
                 self.assertIn(str(section_beam_nid), surface_beam_modal_text)
                 for nid in shell_ring_nids:
                     modal_shell_usage[nid] = modal_shell_usage.get(nid, 0) + 1
             self.assertFalse([nid for nid, count in modal_shell_usage.items() if count > 1])
+            shell_spc_lines = [
+                line
+                for line in constraints_modal_text.splitlines()
+                if line.startswith("SPC1")
+            ]
+            constrained_modal_shell_nids = {
+                int(token)
+                for line in shell_spc_lines
+                for token in line.split()[3:]
+                if token.isdigit() and int(token) < config.beam_grid_id_offset
+            }
+            self.assertEqual(
+                constrained_modal_shell_nids,
+                set(beam_model.modal_reference_section_shell_nids) | set(beam_model.modal_body_section_shell_nids),
+            )
+            for connection in beam_model.modal_rbe3_connections:
+                self.assertIn(connection.refgrid, beam_grid_ids)
+                self.assertEqual(connection.section_beam_nid, connection.refgrid)
+                self.assertTrue(set(connection.independent_nids) <= surface_grid_ids)
+                self.assertGreaterEqual(len(connection.independent_nids), 3)
+                self.assertNotIn(connection.refgrid, constrained_modal_shell_nids)
+                if connection.component_name == "body":
+                    self.assertTrue(set(connection.independent_nids) <= constrained_modal_shell_nids)
 
             sol101_text = sol101_path.read_text(encoding="utf-8")
             self.assertIn("SOL 101", sol101_text)
@@ -568,17 +626,18 @@ class BdfWriterTest(unittest.TestCase):
 
             sol103_text = sol103_path.read_text(encoding="utf-8")
             self.assertIn("SOL 103", sol103_text)
-            self.assertIn("SPC = 1", sol103_text)
+            self.assertNotIn("SPC = 1", sol103_text)
             self.assertIn(f"METHOD = {config.eigrl_id}", sol103_text)
             self.assertIn("DISPLACEMENT(PLOT) = ALL", sol103_text)
             self.assertRegex(sol103_text, r"PARAM\s+POST\s+-1")
-            self.assertIn("INCLUDE 'structure_model.bdf'", sol103_text)
+            self.assertIn("INCLUDE 'structure_model_modal.bdf'", sol103_text)
             self.assertIn("INCLUDE 'surface_beam_modal_coupling.bdf'", sol103_text)
-            self.assertIn("INCLUDE 'structure_constraints_modal.bdf'", sol103_text)
+            self.assertNotIn("INCLUDE 'structure_constraints_modal.bdf'", sol103_text)
+            self.assertNotIn("INCLUDE 'structure_model.bdf'", sol103_text)
             self.assertNotIn("surface_beam_rbe3.bdf", sol103_text)
             self.assertNotIn("structure_constraints_spc.bdf", sol103_text)
             self.assertNotIn("structure_constraints_trim.bdf", sol103_text)
-            self.assertIn("EIGRL", sol103_text)
+            self.assertIn(f"EIGRL,{config.eigrl_id},{config.sol103_eigrl_v1},,{config.eigrl_nd}", sol103_text)
             self.assertNotIn("aero_rigid_mesh.bdf", sol103_text)
             self.assertNotIn("aero_trim.bdf", sol103_text)
             self.assertNotIn("aero_pressure_dmij.bdf", sol103_text)
@@ -629,7 +688,7 @@ class BdfWriterTest(unittest.TestCase):
             sol103_path = write_main_sol103(
                 config,
                 Path(temp_dir) / "main_sol103.bdf",
-                "structure_model.bdf",
+                "structure_model_modal.bdf",
                 "surface_beam_modal_coupling.bdf",
                 "structure_constraints_modal.bdf",
             )
@@ -659,6 +718,18 @@ class BdfWriterTest(unittest.TestCase):
         with self.assertRaisesRegex(
             ValueError,
             "eigrl_v1 must be <= 0.0 for SOL144 when METHOD/EIGRL support is enabled.",
+        ):
+            config.validate()
+
+    def test_sol103_free_free_elastic_only_requires_positive_sol103_eigrl_v1(self) -> None:
+        config = _config("output/test_case")
+        config.sol103_boundary_mode = "free_free"
+        config.sol103_extract_elastic_only = True
+        config.sol103_eigrl_v1 = 0.0
+
+        with self.assertRaisesRegex(
+            ValueError,
+            "sol103_eigrl_v1 must be > 0.0 when sol103_boundary_mode='free_free' and sol103_extract_elastic_only=true.",
         ):
             config.validate()
 
@@ -854,10 +925,13 @@ class BdfWriterTest(unittest.TestCase):
         self.assertEqual(expected_rbe3_count, len(beam_model.rbe3_connections))
         self.assertTrue(beam_model.reference_section_shell_nids)
         self.assertTrue(beam_model.body_section_shell_nids)
+        self.assertTrue(beam_model.modal_reference_section_shell_nids)
         self.assertTrue(beam_model.section_shell_ring_map)
         self.assertTrue(beam_model.modal_section_shell_ring_map)
         self.assertTrue(set(beam_model.reference_section_shell_nids) <= surface_grid_ids)
         self.assertTrue(set(beam_model.body_section_shell_nids) <= surface_grid_ids)
+        self.assertTrue(set(beam_model.modal_reference_section_shell_nids) <= surface_grid_ids)
+        self.assertTrue(set(beam_model.modal_body_section_shell_nids) <= surface_grid_ids)
         independent_shell_union: set[int] = set()
         for connection in beam_model.rbe3_connections:
             self.assertIn(connection.refgrid, beam_grid_ids)

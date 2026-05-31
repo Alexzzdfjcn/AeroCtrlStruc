@@ -20,7 +20,7 @@
   "component_cmpid_map": {},
   "component_thickness_map": {},
   "material_properties": {
-    "youngs_modulus": 70000000000.0,
+    "youngs_modulus": 50000000000.0,
     "poisson_ratio": 0.33,
     "density": 2700.0,
     "shear_modulus": null
@@ -32,6 +32,12 @@
   "sol103_enabled": true,
   "sol144_enabled": true,
   "param_post": 0,
+  "sol103_internal_coupling": "rigid_section_spider",
+  "sol103_internal_coupling_card": "RBE3",
+  "sol103_internal_coupling_components": "123",
+  "sol103_boundary_mode": "free_free",
+  "sol103_extract_elastic_only": true,
+  "sol103_eigrl_v1": 0.1,
   "support_mode": "cg_spc_suport",
   "pressure_sign": -1.0,
   "mapping_method": "area_weighted",
@@ -160,5 +166,9 @@
     "  DISPLACEMENT(PLOT) = ALL"],
   "extra_pressure_comments": [
     "External aerodynamic trim cards are written to aero_trim.bdf and the DMIJ matrix is written to aero_pressure_dmij.bdf."
-  ]
+  ],
+  "nastran_executable": "nastran",
+  "nastran_command_args": [],
+  "nastran_timeout_seconds": 18000,
+  "nastran_output_subdir": "nastran_run"
 }

@@ -160,32 +160,33 @@ def write_surface_beam_modal_coupling(
     prefix_lines = [
         "$ Surface shell to equivalent beam modal coupling definitions\n",
         "$ SOL103_MODAL_INTERNAL_COUPLING\n",
-        "$ RBE2 GN is the center beam GRID on each section.\n",
-        "$ Dependent GM fields are shell GRID nodes on the same section ring.\n",
+        "$ RBE3 REFGRID is the center beam GRID.\n",
+        "$ Independent G fields are shell GRID nodes on the modal section ring.\n",
     ]
     if beam_model is None or not beam_model.modal_section_shell_ring_map:
         prefix_lines.append("$ No equivalent beam modal coupling connections were generated.\n")
     else:
         coupling_card = config.sol103_internal_coupling_card.upper()
-        if coupling_card != "RBE2":
+        if coupling_card != "RBE3":
             raise ValueError(f"Unsupported sol103_internal_coupling_card: {config.sol103_internal_coupling_card}")
         prefix_lines.append(
             "$ shared shell nodes reserved by fuselage sections = "
             f"{beam_model.modal_reserved_shared_shell_node_count}\n"
         )
-        for section_beam_nid, shell_ring_nids in sorted(beam_model.modal_section_shell_ring_map.items()):
-            if len(shell_ring_nids) < 3:
-                raise ValueError(
-                    f"Section beam node {section_beam_nid} has fewer than 3 shell ring nodes for modal coupling."
-                )
+        if not beam_model.modal_rbe3_connections:
+            raise ValueError("No modal RBE3 connections were generated for SOL103.")
+        for connection in beam_model.modal_rbe3_connections:
             add_reject_card_fields(
                 model,
                 [
-                    "RBE2",
-                    config.rbe3_id_offset + section_beam_nid,
-                    section_beam_nid,
+                    "RBE3",
+                    connection.eid,
+                    None,
+                    connection.refgrid,
                     config.sol103_internal_coupling_components,
-                    *shell_ring_nids,
+                    1.0,
+                    config.sol103_internal_coupling_components,
+                    *connection.independent_nids,
                 ],
             )
 
@@ -194,5 +195,5 @@ def write_surface_beam_modal_coupling(
         output_path,
         prefix_lines=prefix_lines,
         size=resolve_bulk_field_size(config),
-        card_comments=select_card_comments("RBE2"),
+        card_comments=select_card_comments("RBE3"),
     )

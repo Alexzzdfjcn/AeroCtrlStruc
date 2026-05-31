@@ -112,14 +112,17 @@ def _cg_support_data(
     return reference_grid_id, reference_shell_nids, body_shell_nids, suport_grid_id, shared_comment_lines, trim_comment_lines
 
 
-def write_structural_model(
+def _write_structural_model_variant(
     mesh: PreparedSurfaceMesh,
     config: ProjectConfig,
     output_path: str | Path,
     beam_model: EquivalentBeamModel | None = None,
+    *,
+    material_density: float,
+    include_conm2: bool,
+    density_comment_label: str,
 ) -> Path:
     model = new_bulk_model()
-    material_density = 0.0 if config.mass_model.lower() == "beam_conm2" else config.material_properties.density
     model.add_mat1(
         config.material_id,
         config.material_properties.youngs_modulus,
@@ -214,37 +217,75 @@ def write_structural_model(
                     x=list(beam_element.orientation),
                     g0=None,
                 )
-        for concentrated_mass in beam_model.concentrated_masses:
-            model.add_conm2(
-                concentrated_mass.eid,
-                concentrated_mass.nid,
-                concentrated_mass.mass,
-                cid=0,
-                I=list(concentrated_mass.inertia),
-            )
+        if include_conm2:
+            for concentrated_mass in beam_model.concentrated_masses:
+                model.add_conm2(
+                    concentrated_mass.eid,
+                    concentrated_mass.nid,
+                    concentrated_mass.mass,
+                    cid=0,
+                    I=list(concentrated_mass.inertia),
+                )
 
     prefix_lines = [
         "$ Structural boundary mesh generated from Tecplot surface data\n",
         f"$ Unit system: {config.unit_system}\n",
-        f"$ Surface material density written as {material_density:g} kg/m^3 for mass_model={config.mass_model}\n",
+        f"$ Surface material density written as {material_density:g} kg/m^3 for {density_comment_label}\n",
     ]
     beam_card_name = "CBEAM" if config.beam_element_type.upper() == "CBEAM" else "CBAR"
     beam_property_card_name = "PBEAM" if config.beam_element_type.upper() == "CBEAM" else "PBAR"
+    card_names = [
+        "MAT1",
+        "PSHELL",
+        "GRID",
+        "CTRIA3",
+        "CQUAD4",
+        beam_property_card_name,
+        beam_card_name,
+    ]
+    if include_conm2:
+        card_names.append("CONM2")
     return write_bulk_include(
         model,
         output_path,
         prefix_lines=prefix_lines,
         size=resolve_bulk_field_size(config),
-        card_comments=select_card_comments(
-            "MAT1",
-            "PSHELL",
-            "GRID",
-            "CTRIA3",
-            "CQUAD4",
-            beam_property_card_name,
-            beam_card_name,
-            "CONM2",
-        ),
+        card_comments=select_card_comments(*card_names),
+    )
+
+
+def write_structural_model(
+    mesh: PreparedSurfaceMesh,
+    config: ProjectConfig,
+    output_path: str | Path,
+    beam_model: EquivalentBeamModel | None = None,
+) -> Path:
+    material_density = 0.0 if config.mass_model.lower() == "beam_conm2" else config.material_properties.density
+    return _write_structural_model_variant(
+        mesh,
+        config,
+        output_path,
+        beam_model,
+        material_density=material_density,
+        include_conm2=True,
+        density_comment_label=f"mass_model={config.mass_model}",
+    )
+
+
+def write_structural_model_modal(
+    mesh: PreparedSurfaceMesh,
+    config: ProjectConfig,
+    output_path: str | Path,
+    beam_model: EquivalentBeamModel | None = None,
+) -> Path:
+    return _write_structural_model_variant(
+        mesh,
+        config,
+        output_path,
+        beam_model,
+        material_density=config.material_properties.density,
+        include_conm2=False,
+        density_comment_label="SOL103 modal shell-mass model",
     )
 
 
@@ -296,16 +337,19 @@ def write_structure_constraints_modal(
     if support_mode == "cg_spc_suport":
         if beam_model is None or beam_model.reference_grid_id is None:
             raise ValueError("SOL103 modal constraints require an equivalent beam model with a reference GRID.")
-        reference_grid_id = beam_model.reference_grid_id
-        body_beam_grid_ids = _body_cbar_grid_ids(beam_model, config, reference_grid_id)
-        model.add_spc1(config.spc_id, config.reference_spc_components, [reference_grid_id])
-        if body_beam_grid_ids:
-            model.add_spc1(config.spc_id, config.body_spc1_components, body_beam_grid_ids)
+        reference_shell_nids = sorted(set(beam_model.modal_reference_section_shell_nids))
+        body_shell_nids = sorted(set(beam_model.modal_body_section_shell_nids))
+        if not reference_shell_nids:
+            raise ValueError("SOL103 modal constraints require modal reference-section shell GRID points.")
+        model.add_spc1(config.spc_id, config.reference_spc_components, reference_shell_nids)
+        if body_shell_nids:
+            model.add_spc1(config.spc_id, config.body_spc1_components, body_shell_nids)
         prefix_lines.extend(
             [
-                "$ Beam-only modal constraints generated for SOL103\n",
-                f"$ reference_grid_id = {reference_grid_id}, components {config.reference_spc_components}\n",
-                f"$ fuselage_beam_grid_count = {len(body_beam_grid_ids)}, components {config.body_spc1_components}\n",
+                "$ Shell-side modal constraints generated for SOL103 classic RBE3 coupling\n",
+                f"$ reference_grid_id = {beam_model.reference_grid_id}\n",
+                f"$ modal_reference_shell_grid_count = {len(reference_shell_nids)}, components {config.reference_spc_components}\n",
+                f"$ modal_fuselage_shell_grid_count = {len(body_shell_nids)}, components {config.body_spc1_components}\n",
             ]
         )
         card_names = ("SPC1",)
