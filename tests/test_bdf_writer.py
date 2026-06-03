@@ -25,11 +25,14 @@ from Nastran.equivalent_beam import build_equivalent_beam_model, format_mass_sum
 from Nastran.pressure_mapping import map_element_pressure_to_nodal
 from Nastran.pynastran_adapter import is_pynastran_available, read_bdf_no_xref
 from Nastran.spline_writer import (
+    component_vsurface_aelist_id,
     write_spline_coupling,
     write_surface_beam_modal_coupling,
     write_surface_beam_rbe3,
+    write_surface_beam_trim_coupling,
 )
 from Nastran.structural_model import (
+    select_free_trim_support_beam_nodes,
     select_free_trim_support_nodes,
     write_structural_model,
     write_structural_model_modal,
@@ -356,7 +359,7 @@ class BdfWriterTest(unittest.TestCase):
                 beam_model,
             )
             aero_path = write_aero_rigid_mesh(mesh, config, Path(temp_dir) / "aero_rigid_mesh.bdf")
-            trim_path = write_aero_trim(config, Path(temp_dir) / "aero_trim.bdf")
+            trim_path = write_aero_trim(mesh, config, Path(temp_dir) / "aero_trim.bdf")
             pressure_path = write_pressure_dmij(
                 pressure_mapping,
                 validation,
@@ -367,6 +370,11 @@ class BdfWriterTest(unittest.TestCase):
             surface_beam_rbe3_path = write_surface_beam_rbe3(
                 config,
                 Path(temp_dir) / "surface_beam_rbe3.bdf",
+                beam_model,
+            )
+            surface_beam_trim_path = write_surface_beam_trim_coupling(
+                config,
+                Path(temp_dir) / "surface_beam_trim_coupling.bdf",
                 beam_model,
             )
             surface_beam_modal_path = write_surface_beam_modal_coupling(
@@ -393,7 +401,7 @@ class BdfWriterTest(unittest.TestCase):
                 config,
                 Path(temp_dir) / "main_sol144.bdf",
                 structure_path.name,
-                surface_beam_rbe3_path.name,
+                surface_beam_trim_path.name,
                 constraints_trim_path.name,
                 aero_path.name,
                 trim_path.name,
@@ -560,13 +568,21 @@ class BdfWriterTest(unittest.TestCase):
                 self.assertEqual(connection.section_beam_nid, connection.refgrid)
                 self.assertGreaterEqual(len(connection.independent_nids), 3)
                 self.assertTrue(set(connection.independent_nids) <= surface_grid_ids)
-            support_lines = [
-                line
-                for line in (constraints_spc_text + "\n" + constraints_trim_text).splitlines()
-                if line.startswith(("SPC ", "SPC1", "SUPORT"))
-            ]
             for connection in beam_model.rbe3_connections:
-                self.assertFalse(any(str(connection.refgrid) in line for line in support_lines))
+                self.assertFalse(
+                    any(
+                        str(connection.refgrid) in line
+                        for line in constraints_spc_text.splitlines()
+                        if line.startswith("SPC1")
+                    )
+                )
+
+            surface_beam_trim_text = surface_beam_trim_path.read_text(encoding="utf-8")
+            self.assertIn("RBE3", surface_beam_trim_text)
+            self.assertIn("123456", surface_beam_trim_text)
+            self.assertNotIn("$REJECT_CARDS", surface_beam_trim_text)
+            self.assertNotIn("$REJECT_LINES", surface_beam_trim_text)
+            _assert_aligned_comment(self, surface_beam_trim_text, "RBE3", ["EID", "", "REFG", "REFC"])
 
             surface_beam_modal_text = surface_beam_modal_path.read_text(encoding="utf-8")
             self.assertIn("RBE3", surface_beam_modal_text)
@@ -656,7 +672,10 @@ class BdfWriterTest(unittest.TestCase):
             self.assertRegex(sol144_text, r"PARAM\s+POST\s+-1")
             self.assertNotIn("PARAM,POST", sol144_text)
             self.assertNotIn("SUPORT1 =", sol144_text)
-            self.assertIn("INCLUDE 'surface_beam_rbe3.bdf'", sol144_text)
+            self.assertIn("PARAM   K6ROT", sol144_text)
+            self.assertIn("PARAM   BAILOUT", sol144_text)
+            self.assertIn("INCLUDE 'surface_beam_trim_coupling.bdf'", sol144_text)
+            self.assertNotIn("surface_beam_rbe3.bdf", sol144_text)
             self.assertNotIn("surface_beam_modal_coupling.bdf", sol144_text)
             self.assertIn("INCLUDE 'structure_constraints_trim.bdf'", sol144_text)
             self.assertNotIn("structure_constraints_spc.bdf", sol144_text)
@@ -670,7 +689,7 @@ class BdfWriterTest(unittest.TestCase):
             self.assertEqual(1, sol144_text.count("BEGIN BULK"))
             sol144_lines = sol144_text.splitlines()
             self.assertEqual(["PARAM", "POST", "-1"], sol144_lines[sol144_lines.index("BEGIN BULK") + 1].split())
-            self.assertTrue(sol144_lines[sol144_lines.index("BEGIN BULK") + 2].startswith("INCLUDE"))
+            self.assertIn("INCLUDE 'structure_model.bdf'", sol144_text)
 
     def test_main_decks_support_custom_param_post_value(self) -> None:
         with _workspace_temp_dir("bdf_param_post_") as temp_dir:
@@ -696,7 +715,7 @@ class BdfWriterTest(unittest.TestCase):
                 config,
                 Path(temp_dir) / "main_sol144.bdf",
                 "structure_model.bdf",
-                "surface_beam_rbe3.bdf",
+                "surface_beam_trim_coupling.bdf",
                 "structure_constraints_trim.bdf",
                 "aero_rigid_mesh.bdf",
                 "aero_trim.bdf",
@@ -711,7 +730,7 @@ class BdfWriterTest(unittest.TestCase):
 
     def test_sol144_requires_nonpositive_eigrl_v1_when_method_support_is_enabled(self) -> None:
         config = _config("output/test_case")
-        config.support_mode = "cg_spc_suport"
+        config.sol144_support_mode = "cg_spc_suport"
         config.sol144_enabled = True
         config.eigrl_v1 = 0.1
 
@@ -720,6 +739,80 @@ class BdfWriterTest(unittest.TestCase):
             "eigrl_v1 must be <= 0.0 for SOL144 when METHOD/EIGRL support is enabled.",
         ):
             config.validate()
+
+    def test_sol144_free_trim_writes_trim_specific_support_and_coupling(self) -> None:
+        with _workspace_temp_dir("bdf_sol144_free_trim_") as temp_dir:
+            config = _config(temp_dir)
+            config.sol144_support_mode = "free_trim"
+            mesh = prepare_surface_mesh(_branched_beam_dataset(), config)
+            beam_model = build_equivalent_beam_model(mesh, config)
+            assert beam_model is not None
+            if beam_model.reference_point_xyz is not None:
+                config.reference_point = beam_model.reference_point_xyz
+
+            constraints_trim_path = write_structure_constraints_trim(
+                config,
+                Path(temp_dir) / "structure_constraints_trim.bdf",
+                mesh,
+                beam_model,
+            )
+            trim_coupling_path = write_surface_beam_trim_coupling(
+                config,
+                Path(temp_dir) / "surface_beam_trim_coupling.bdf",
+                beam_model,
+            )
+            sol144_path = write_main_sol144(
+                config,
+                Path(temp_dir) / "main_sol144.bdf",
+                "structure_model.bdf",
+                trim_coupling_path.name,
+                constraints_trim_path.name,
+                "aero_rigid_mesh.bdf",
+                "aero_trim.bdf",
+                "aero_pressure_dmij.bdf",
+                "spline_coupling.bdf",
+            )
+
+            constraints_trim_text = constraints_trim_path.read_text(encoding="utf-8")
+            self.assertIn("SUPORT1", constraints_trim_text)
+            self.assertNotIn("SPC1", constraints_trim_text)
+            self.assertNotIn("GRDPNT", constraints_trim_text)
+            self.assertNotIn("EIGRL", constraints_trim_text)
+            self.assertIn("SUPORT1 beam support nodes", constraints_trim_text)
+            suport1_line = next(line for line in constraints_trim_text.splitlines() if line.startswith("SUPORT1"))
+            suport1_fields = suport1_line.split()
+            suport_grid_ids = [int(suport1_fields[2]), int(suport1_fields[4]), int(suport1_fields[6])]
+            self.assertTrue(all(grid_id >= config.beam_grid_id_offset for grid_id in suport_grid_ids))
+            self.assertEqual(beam_model.reference_grid_id, suport_grid_ids[0])
+            _assert_aligned_comment(self, constraints_trim_text, "SUPORT1", ["SID", "ID1", "C1"])
+
+            trim_coupling_text = trim_coupling_path.read_text(encoding="utf-8")
+            self.assertIn("RBE3", trim_coupling_text)
+            self.assertIn("123456", trim_coupling_text)
+            _assert_aligned_comment(self, trim_coupling_text, "RBE3", ["EID", "", "REFG", "REFC"])
+
+            sol144_text = sol144_path.read_text(encoding="utf-8")
+            self.assertIn("SUPORT1 = 1", sol144_text)
+            self.assertNotIn("SPC = 1", sol144_text)
+            self.assertEqual(1, sol144_text.count(f"EIGRL,{config.eigrl_id},{config.eigrl_v1},,{config.eigrl_nd}"))
+
+    def test_sol101_is_unchanged_when_only_sol144_support_mode_is_free_trim(self) -> None:
+        with _workspace_temp_dir("bdf_sol101_sol144_split_") as temp_dir:
+            config = _config(temp_dir)
+            config.sol144_support_mode = "free_trim"
+
+            sol101_path = write_main_sol101(
+                config,
+                Path(temp_dir) / "main_sol101.bdf",
+                "structure_model.bdf",
+                "surface_beam_rbe3.bdf",
+                "structure_constraints_spc.bdf",
+                "aero_pressure_dmij.bdf",
+            )
+
+            sol101_text = sol101_path.read_text(encoding="utf-8")
+            self.assertIn("SPC = 1", sol101_text)
+            self.assertNotIn("SUPORT1 =", sol101_text)
 
     def test_sol103_free_free_elastic_only_requires_positive_sol103_eigrl_v1(self) -> None:
         config = _config("output/test_case")
@@ -1074,9 +1167,113 @@ class BdfWriterTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "third non-collinear structural node"):
             select_free_trim_support_nodes(collinear_mesh, config.reference_point)
 
+    def test_select_free_trim_support_beam_nodes_prefers_tails_and_falls_back_when_collinear(self) -> None:
+        config = _config("output/test_case")
+        mesh = prepare_surface_mesh(_branched_beam_dataset(), config)
+        beam_model = build_equivalent_beam_model(mesh, config)
+        self.assertIsNotNone(beam_model)
+        assert beam_model is not None
+        if beam_model.reference_point_xyz is not None:
+            config.reference_point = beam_model.reference_point_xyz
+
+        node_a, node_b, node_c = select_free_trim_support_beam_nodes(beam_model, config)
+        self.assertEqual(beam_model.reference_grid_id, node_a.nid)
+        self.assertEqual("shuiwei_left", node_b.component_name)
+        self.assertEqual("shuiwei_right", node_c.component_name)
+
+        reference_node = next(node for node in beam_model.beam_nodes if node.nid == beam_model.reference_grid_id)
+        for offset, node in enumerate(
+            sorted(
+                (node for node in beam_model.beam_nodes if node.component_name in {"shuiwei_left", "shuiwei_right"}),
+                key=lambda node: (node.component_name, node.station_index, node.nid),
+            ),
+            start=1,
+        ):
+            node.xyz = (reference_node.xyz[0] + float(offset), reference_node.xyz[1], reference_node.xyz[2])
+
+        fallback_a, fallback_b, fallback_c = select_free_trim_support_beam_nodes(beam_model, config)
+        self.assertEqual(reference_node.nid, fallback_a.nid)
+        self.assertNotEqual({"shuiwei_left", "shuiwei_right"}, {fallback_b.component_name, fallback_c.component_name})
+        self.assertNotEqual(fallback_b.component_name, fallback_c.component_name)
+
+    def test_aero_trim_supports_active_symmetric_aesurf(self) -> None:
+        with _workspace_temp_dir("bdf_trim_aesurf_") as temp_dir:
+            config = _config(temp_dir)
+            mesh = prepare_surface_mesh(_branched_beam_dataset(), config)
+            config.aesurf_variables = [
+                {
+                    "id": 6001,
+                    "label": "HTAIL_SYM",
+                    "cid1": 0,
+                    "component_name_1": "shuiwei_left",
+                    "cid2": 0,
+                    "component_name_2": "shuiwei_right",
+                    "eff": 1.0,
+                    "ldw": "LDW",
+                    "crefc": 1.0,
+                    "crefs": 1.0,
+                    "pllim": -0.5235987756,
+                    "pulim": 0.5235987756,
+                    "hmllim": None,
+                    "hmulim": None,
+                    "tqllim": None,
+                    "tqulim": None,
+                }
+            ]
+            config.uxvec_use_structured_fields = True
+            config.uxvec_intercpt_value = 1.0
+            config.uxvec_extra_fields = [
+                {"label": "ANGLEA", "value": 1.0},
+                {"label": "HTAIL_SYM", "value": 1.0},
+            ]
+            config.trim_variables = [
+                {"label": "ANGLEA", "value": 0.0},
+                {"label": "HTAIL_SYM", "value": 0.0},
+            ]
+            config.validate()
+
+            trim_path = write_aero_trim(mesh, config, Path(temp_dir) / "aero_trim.bdf")
+            trim_text = trim_path.read_text(encoding="utf-8")
+            trim_lines = trim_text.splitlines()
+
+            self.assertIn("AESURF", trim_text)
+            self.assertIn("HTAIL_SYM", trim_text)
+            self.assertNotIn("CFDLOAD", trim_text)
+            _assert_aligned_comment(self, trim_text, "AESURF*", ["ID", "LABEL", "CID1", "ALID1"], width=16)
+
+            aesurf_line_index = next(i for i, line in enumerate(trim_lines) if line.startswith("AESURF*"))
+            aesurf_fields = trim_lines[aesurf_line_index].split()
+            aesurf_continuation_fields = trim_lines[aesurf_line_index + 1].split()
+            component_indices = {
+                component.component_name: component_index
+                for component_index, component in enumerate(mesh.components)
+            }
+            self.assertEqual(
+                str(component_vsurface_aelist_id(config, component_indices["shuiwei_left"])),
+                aesurf_fields[4],
+            )
+            self.assertEqual(
+                str(component_vsurface_aelist_id(config, component_indices["shuiwei_right"])),
+                aesurf_continuation_fields[2],
+            )
+
+            first_aestat_line = next(i for i, line in enumerate(trim_lines) if line.startswith("AESTAT"))
+            first_aesurf_line = next(i for i, line in enumerate(trim_lines) if line.startswith("AESURF"))
+            first_uxvec_line = next(i for i, line in enumerate(trim_lines) if line.startswith("UXVEC"))
+            first_trim_line = next(i for i, line in enumerate(trim_lines) if line.startswith("TRIM"))
+            self.assertLess(first_aestat_line, first_aesurf_line)
+            self.assertLess(first_aesurf_line, first_uxvec_line)
+            self.assertLess(first_uxvec_line, first_trim_line)
+            self.assertIn("INTERCPT", trim_lines[first_uxvec_line + 1])
+            self.assertIn("ANGLEA", trim_lines[first_uxvec_line + 1])
+            self.assertIn("HTAIL_SYM", trim_lines[first_uxvec_line + 2])
+            self.assertEqual(["TRIM*", "1", ".6", "100.", "ANGLEA"], trim_lines[first_trim_line].split())
+            self.assertEqual(["*", "0.", "HTAIL_SYM", "0.", "1."], trim_lines[first_trim_line + 1].split())
+
     def test_aero_trim_supports_custom_aeparm_and_multiple_uxvec_fields(self) -> None:
         with _workspace_temp_dir("bdf_trim_custom_") as temp_dir:
             config = _config(temp_dir)
+            mesh = prepare_surface_mesh(_dataset(), config)
             config.aeparm_variables = [
                 {"id": 11, "label": "THRUST", "units": "LBS"},
                 {"id": 12, "label": "SIDESLP", "units": "DEG"},
@@ -1099,7 +1296,7 @@ class BdfWriterTest(unittest.TestCase):
             ]
             config.validate()
 
-            trim_path = write_aero_trim(config, Path(temp_dir) / "aero_trim.bdf")
+            trim_path = write_aero_trim(mesh, config, Path(temp_dir) / "aero_trim.bdf")
             trim_text = trim_path.read_text(encoding="utf-8")
 
             self.assertIn("AEPARM", trim_text)
@@ -1138,6 +1335,7 @@ class BdfWriterTest(unittest.TestCase):
     def test_trim_aeqr_stays_in_ninth_field_and_third_variable_moves_to_continuation(self) -> None:
         with _workspace_temp_dir("bdf_trim_aeqr_") as temp_dir:
             config = _config(temp_dir)
+            mesh = prepare_surface_mesh(_dataset(), config)
             config.aeparm_variables = []
             config.aestat_variables = [
                 {"id": 5001, "label": "ANGLEA"},
@@ -1153,7 +1351,7 @@ class BdfWriterTest(unittest.TestCase):
             config.trim_aeqr = 1.0
             config.validate()
 
-            trim_path = write_aero_trim(config, Path(temp_dir) / "aero_trim.bdf")
+            trim_path = write_aero_trim(mesh, config, Path(temp_dir) / "aero_trim.bdf")
             trim_lines = trim_path.read_text(encoding="utf-8").splitlines()
             trim_line_index = next(i for i, line in enumerate(trim_lines) if line.startswith("TRIM"))
             first_trim_fields = trim_lines[trim_line_index].split()
@@ -1172,8 +1370,32 @@ class BdfWriterTest(unittest.TestCase):
             config.validate()
 
         config = _config("output/test_case")
+        config.aesurf_variables = [
+            {
+                "id": 6001,
+                "label": "INTERCPT",
+                "cid1": 0,
+                "component_name_1": "shuiwei_left",
+                "cid2": 0,
+                "component_name_2": "shuiwei_right",
+                "eff": 1.0,
+                "ldw": "LDW",
+                "crefc": 1.0,
+                "crefs": 1.0,
+                "pllim": -0.5,
+                "pulim": 0.5,
+                "hmllim": None,
+                "hmulim": None,
+                "tqllim": None,
+                "tqulim": None,
+            }
+        ]
+        with self.assertRaisesRegex(ValueError, "INTERCPT cannot be used as an AESURF label"):
+            config.validate()
+
+        config = _config("output/test_case")
         config.trim_variables = [{"label": "INTERCPT", "value": 1.0}]
-        with self.assertRaisesRegex(ValueError, "must be a defined AEPARM/AESTAT label"):
+        with self.assertRaisesRegex(ValueError, "must be a defined AEPARM/AESTAT/AESURF label"):
             config.validate()
 
     def test_trim_config_rejects_unknown_uxvec_or_trim_labels(self) -> None:
@@ -1181,7 +1403,7 @@ class BdfWriterTest(unittest.TestCase):
         config.aestat_variables = []
         config.uxvec_use_structured_fields = True
         config.uxvec_extra_fields = [{"label": "UNKNOWN", "value": 1.0}]
-        with self.assertRaisesRegex(ValueError, "must match an AEPARM/AESTAT label"):
+        with self.assertRaisesRegex(ValueError, "must match an AEPARM/AESTAT/AESURF label"):
             config.validate()
 
         config = _config("output/test_case")
@@ -1195,7 +1417,7 @@ class BdfWriterTest(unittest.TestCase):
         config.uxvec_labels = ["INTERCPT"]
         config.uxvec_values = [1.0]
         config.trim_variables = [{"label": "UNKNOWN", "value": 1.0}]
-        with self.assertRaisesRegex(ValueError, "must be a defined AEPARM/AESTAT label"):
+        with self.assertRaisesRegex(ValueError, "must be a defined AEPARM/AESTAT/AESURF label"):
             config.validate()
 
     def test_dmij_can_write_actual_pressure_values_with_even_row_count(self) -> None:
@@ -1268,7 +1490,8 @@ class MissingPyNastranDependencyTest(unittest.TestCase):
         with _workspace_temp_dir("bdf_missing_") as temp_dir:
             config = _config(temp_dir)
             with self.assertRaisesRegex(ModuleNotFoundError, "pyNastran is required for BDF creation"):
-                write_aero_trim(config, Path(temp_dir) / "aero_trim.bdf")
+                mesh = prepare_surface_mesh(_dataset(), config)
+                write_aero_trim(mesh, config, Path(temp_dir) / "aero_trim.bdf")
 
 
 if __name__ == "__main__":

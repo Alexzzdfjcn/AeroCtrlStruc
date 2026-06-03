@@ -24,6 +24,7 @@ from Nastran.spline_writer import (
     write_spline_coupling,
     write_surface_beam_modal_coupling,
     write_surface_beam_rbe3,
+    write_surface_beam_trim_coupling,
 )
 from Nastran.structural_model import (
     write_structural_model,
@@ -96,6 +97,7 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
         config.output_dir_path / "aero_rigid_mesh.bdf",
     )
     generated_files["aero_trim"] = write_aero_trim(
+        prepared_mesh,
         config,
         config.output_dir_path / "aero_trim.bdf",
     )
@@ -114,6 +116,11 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
     generated_files["surface_beam_rbe3"] = write_surface_beam_rbe3(
         config,
         config.output_dir_path / "surface_beam_rbe3.bdf",
+        equivalent_beam_model,
+    )
+    generated_files["surface_beam_trim_coupling"] = write_surface_beam_trim_coupling(
+        config,
+        config.output_dir_path / "surface_beam_trim_coupling.bdf",
         equivalent_beam_model,
     )
     generated_files["surface_beam_modal_coupling"] = write_surface_beam_modal_coupling(
@@ -155,7 +162,7 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
             config,
             sol144_path,
             "structure_model.bdf",
-            "surface_beam_rbe3.bdf",
+            "surface_beam_trim_coupling.bdf",
             "structure_constraints_trim.bdf",
             "aero_rigid_mesh.bdf",
             "aero_trim.bdf",

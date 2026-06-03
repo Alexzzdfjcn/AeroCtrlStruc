@@ -5,7 +5,7 @@ from pathlib import Path
 
 from config import ProjectConfig
 from Nastran.card_comments import select_card_comments
-from mesh.mesh_data import EquivalentBeamModel, PreparedNode, PreparedSurfaceMesh
+from mesh.mesh_data import BeamNode, EquivalentBeamModel, PreparedNode, PreparedSurfaceMesh
 from Nastran.pynastran_adapter import new_bulk_model, resolve_bulk_field_size, write_bulk_include
 
 
@@ -63,6 +63,81 @@ def select_free_trim_support_nodes(
     return node_a, node_b, node_c
 
 
+def _beam_node_by_id(beam_model: EquivalentBeamModel, grid_id: int) -> BeamNode:
+    beam_node = next((node for node in beam_model.beam_nodes if node.nid == grid_id), None)
+    if beam_node is None:
+        raise ValueError(f"Equivalent beam model is missing reference GRID {grid_id}.")
+    return beam_node
+
+
+def _component_beam_nodes(beam_model: EquivalentBeamModel, component_name: str) -> list[BeamNode]:
+    return [node for node in beam_model.beam_nodes if node.component_name == component_name]
+
+
+def _beam_nodes_are_non_collinear(
+    node_a: BeamNode,
+    node_b: BeamNode,
+    node_c: BeamNode,
+) -> bool:
+    vector_ab = tuple(coord_b - coord_a for coord_a, coord_b in zip(node_a.xyz, node_b.xyz))
+    vector_ac = tuple(coord_c - coord_a for coord_a, coord_c in zip(node_a.xyz, node_c.xyz))
+    return _cross_norm(vector_ab, vector_ac) > 1.0e-12
+
+
+def _sorted_beam_nodes_for_component(
+    beam_model: EquivalentBeamModel,
+    component_name: str,
+    reference_point: tuple[float, float, float],
+) -> list[BeamNode]:
+    return sorted(
+        _component_beam_nodes(beam_model, component_name),
+        key=lambda node: (node.station_index, _distance_squared(node.xyz, reference_point), node.nid),
+    )
+
+
+def _fallback_free_trim_support_beam_nodes(
+    beam_model: EquivalentBeamModel,
+    config: ProjectConfig,
+    reference_node: BeamNode,
+) -> tuple[BeamNode, BeamNode, BeamNode]:
+    candidate_nodes = sorted(
+        (
+            node
+            for node in beam_model.beam_nodes
+            if node.nid != reference_node.nid and not _is_fuselage_component(node.component_name, config)
+        ),
+        key=lambda node: (_distance_squared(node.xyz, config.reference_point), node.station_index, node.nid),
+    )
+    for index, node_b in enumerate(candidate_nodes):
+        for node_c in candidate_nodes[index + 1:]:
+            if node_b.component_name == node_c.component_name:
+                continue
+            if _beam_nodes_are_non_collinear(reference_node, node_b, node_c):
+                return reference_node, node_b, node_c
+    raise ValueError(
+        "Failed to select three non-collinear beam GRID points for free-trim SUPORT1 generation."
+    )
+
+
+def select_free_trim_support_beam_nodes(
+    beam_model: EquivalentBeamModel | None,
+    config: ProjectConfig,
+) -> tuple[BeamNode, BeamNode, BeamNode]:
+    if beam_model is None or beam_model.reference_grid_id is None:
+        raise ValueError(
+            "support_mode='free_trim' requires an equivalent beam model with a reference GRID."
+        )
+    reference_node = _beam_node_by_id(beam_model, beam_model.reference_grid_id)
+    shuiwei_left_nodes = _sorted_beam_nodes_for_component(beam_model, "shuiwei_left", config.reference_point)
+    shuiwei_right_nodes = _sorted_beam_nodes_for_component(beam_model, "shuiwei_right", config.reference_point)
+    if shuiwei_left_nodes and shuiwei_right_nodes:
+        node_b = shuiwei_left_nodes[0]
+        node_c = shuiwei_right_nodes[0]
+        if _beam_nodes_are_non_collinear(reference_node, node_b, node_c):
+            return reference_node, node_b, node_c
+    return _fallback_free_trim_support_beam_nodes(beam_model, config, reference_node)
+
+
 def _is_fuselage_component(component_name: str, config: ProjectConfig) -> bool:
     role = config.beam_component_role_map.get(component_name, "").lower()
     return role == "fuselage" or component_name.lower() == "body"
@@ -81,7 +156,7 @@ def _body_cbar_grid_ids(beam_model: EquivalentBeamModel, config: ProjectConfig, 
 def _cg_support_data(
     config: ProjectConfig,
     beam_model: EquivalentBeamModel | None,
-) -> tuple[int, list[int], list[int], int, list[str]]:
+) -> tuple[int, list[int], list[int], int, list[str], list[str]]:
     if beam_model is None or beam_model.reference_grid_id is None or beam_model.reference_point_xyz is None:
         raise ValueError(
             "support_mode='cg_spc_suport' requires an equivalent beam model with a reference GRID."
@@ -93,7 +168,7 @@ def _cg_support_data(
         raise ValueError("No reference-section shell GRID points were found for SPC generation.")
     if not body_shell_nids:
         raise ValueError("No fuselage section shell GRID points were found for SPC1 generation.")
-    suport_grid_id = reference_shell_nids[0]
+    suport_grid_id = reference_grid_id
     shared_comment_lines = [
         "$ CG-based reference support generated from equivalent beam model\n",
         f"$ center_of_gravity_xyz = {beam_model.center_of_gravity_xyz}\n",
@@ -106,7 +181,7 @@ def _cg_support_data(
     ]
     trim_comment_lines = [
         *shared_comment_lines,
-        f"$ SUPORT representative shell GRID = {suport_grid_id}, "
+        f"$ SUPORT representative beam GRID = {suport_grid_id}, "
         f"components {config.reference_suport_components}\n",
     ]
     return reference_grid_id, reference_shell_nids, body_shell_nids, suport_grid_id, shared_comment_lines, trim_comment_lines
@@ -379,7 +454,7 @@ def write_structure_constraints_trim(
     prefix_lines = ["$ Structural trim constraints for SOL144\n"]
     card_names: tuple[str, ...] = ()
 
-    support_mode = config.support_mode.lower()
+    support_mode = config.sol144_support_mode.lower()
     if support_mode == "cg_spc_suport":
         (
             reference_grid_id,
@@ -401,28 +476,24 @@ def write_structure_constraints_trim(
         )
         card_names = ("PARAM", "SPC1", "SUPORT")
     elif support_mode == "free_trim":
-        node_a, node_b, node_c = select_free_trim_support_nodes(mesh, config.reference_point)
+        node_a, node_b, node_c = select_free_trim_support_beam_nodes(beam_model, config)
         model.add_suport1(
             config.suport1_id,
-            [node_a.structural_nid, node_b.structural_nid, node_c.structural_nid],
+            [node_a.nid, node_b.nid, node_c.nid],
             ["123", "23", "3"],
-        )
-        model.add_eigrl(
-            config.eigrl_id,
-            v1=config.eigrl_v1,
-            nd=config.eigrl_nd,
         )
         prefix_lines.extend(
             [
-                "$ Free-trim support generated from the configured reference point\n",
+                "$ Free-trim support generated from equivalent beam GRID points\n",
                 f"$ reference_point = {config.reference_point}\n",
-                "$ SUPORT1 support nodes: "
-                f"A={node_a.structural_nid}(123), "
-                f"B={node_b.structural_nid}(23), "
-                f"C={node_c.structural_nid}(3)\n",
+                f"$ reference_grid_id = {node_a.nid}, component = {node_a.component_name}\n",
+                "$ SUPORT1 beam support nodes: "
+                f"A={node_a.nid}(123:{node_a.component_name}), "
+                f"B={node_b.nid}(23:{node_b.component_name}), "
+                f"C={node_c.nid}(3:{node_c.component_name})\n",
             ]
         )
-        card_names = ("SUPORT1", "EIGRL")
+        card_names = ("SUPORT1",)
     elif support_mode == "none":
         prefix_lines.append("$ No structural trim constraints requested by support_mode='none'.\n")
     else:

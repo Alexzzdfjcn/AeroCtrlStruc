@@ -110,31 +110,34 @@ def write_main_sol144(
     config: ProjectConfig,
     output_path: str | Path,
     structure_filename: str,
-    surface_beam_rbe3_filename: str,
+    surface_beam_trim_coupling_filename: str,
     structure_constraints_filename: str,
     aero_filename: str,
     trim_filename: str,
     pressure_filename: str,
     spline_filename: str,
 ) -> Path:
-    use_method_eigrl = config.support_mode.lower() in {"cg_spc_suport", "free_trim"}
+    sol144_support_mode = config.sol144_support_mode.lower()
+    use_method_eigrl = sol144_support_mode in {"cg_spc_suport", "free_trim"}
     case_control_lines = [
         "ECHO = NONE",
         f"AECONFIG = {config.aeconfig_name}",
         f"AEUXREF = {config.aeuxref_mode}",
         "SUBCASE 1",
         f"  TRIM = {config.trim_id}",
-        *((f"  SPC = {config.spc_id}",) if config.support_mode.lower() == "cg_spc_suport" else ()),
+        *((f"  SPC = {config.spc_id}",) if sol144_support_mode == "cg_spc_suport" else ()),
         *((f"  METHOD = {config.eigrl_id}",) if use_method_eigrl else ()),
         *((
             f"  SUPORT1 = {config.suport1_id}",
-        ) if config.support_mode.lower() == "free_trim" else ()),
+        ) if sol144_support_mode == "free_trim" else ()),
         *_filtered_sol144_extra_case_control_lines(config),
     ]
     bulk_lines = [
         _param_post_line(config),
+        f"{'PARAM':<8}{'K6ROT':<8}{100.0:>8.1f}",
+        f"{'PARAM':<8}{'BAILOUT':<8}{-1:>8}",
         f"INCLUDE '{structure_filename}'",
-        f"INCLUDE '{surface_beam_rbe3_filename}'",
+        f"INCLUDE '{surface_beam_trim_coupling_filename}'",
         f"INCLUDE '{structure_constraints_filename}'",
         f"INCLUDE '{aero_filename}'",
         f"INCLUDE '{trim_filename}'",

@@ -14,7 +14,7 @@ from Nastran.pynastran_adapter import (
 )
 
 
-def _vsurface_aelist_id(config: ProjectConfig, component_index: int) -> int:
+def component_vsurface_aelist_id(config: ProjectConfig, component_index: int) -> int:
     return config.spline_vsurface_aelist_id_offset + component_index
 
 
@@ -39,7 +39,7 @@ def write_spline_coupling(
         "$ CAERO is blank because the aerodynamic mesh is defined by AEGRID/AETRIA3/AEQUAD4.\n",
     ]
     for component_index, component in enumerate(mesh.components):
-        vsurface_aelist_id = _vsurface_aelist_id(config, component_index)
+        vsurface_aelist_id = component_vsurface_aelist_id(config, component_index)
         prefix_lines.append(f"$ Component {component.component_name} from zone {component.zone_name}\n")
         add_reject_card_fields(
             model,
@@ -117,13 +117,52 @@ def write_surface_beam_rbe3(
     output_path: str | Path,
     beam_model: EquivalentBeamModel | None,
 ) -> Path:
+    return _write_surface_beam_coupling(
+        config,
+        output_path,
+        beam_model,
+        header_lines=[
+            "$ Surface shell to equivalent beam RBE3 coupling definitions\n",
+            "$ STRUCTURE_INTERNAL_SURFACE_TO_BEAM_RBE3\n",
+            "$ RBE3 REFGRID is the center beam GRID.\n",
+            "$ Independent G fields are shell GRID nodes on the same section ring.\n",
+        ],
+        refgrid_components="123",
+        independent_components="123",
+    )
+
+
+def write_surface_beam_trim_coupling(
+    config: ProjectConfig,
+    output_path: str | Path,
+    beam_model: EquivalentBeamModel | None,
+) -> Path:
+    return _write_surface_beam_coupling(
+        config,
+        output_path,
+        beam_model,
+        header_lines=[
+            "$ Surface shell to equivalent beam trim coupling definitions\n",
+            "$ SOL144_TRIM_INTERNAL_COUPLING\n",
+            "$ RBE3 REFGRID is the center beam GRID.\n",
+            "$ Independent G fields are shell GRID nodes on the same section ring.\n",
+        ],
+        refgrid_components=config.sol144_trim_refgrid_components,
+        independent_components=config.sol144_trim_independent_components,
+    )
+
+
+def _write_surface_beam_coupling(
+    config: ProjectConfig,
+    output_path: str | Path,
+    beam_model: EquivalentBeamModel | None,
+    *,
+    header_lines: list[str],
+    refgrid_components: str,
+    independent_components: str,
+) -> Path:
     model = new_bulk_model()
-    prefix_lines = [
-        "$ Surface shell to equivalent beam RBE3 coupling definitions\n",
-        "$ STRUCTURE_INTERNAL_SURFACE_TO_BEAM_RBE3\n",
-        "$ RBE3 REFGRID is the center beam GRID.\n",
-        "$ Independent G fields are shell GRID nodes on the same section ring.\n",
-    ]
+    prefix_lines = list(header_lines)
     if beam_model is None or not beam_model.rbe3_connections:
         prefix_lines.append("$ No equivalent beam RBE3 connections were generated.\n")
     else:
@@ -135,9 +174,9 @@ def write_surface_beam_rbe3(
                     connection.eid,
                     None,
                     connection.refgrid,
-                    "123",
+                    refgrid_components,
                     1.0,
-                    "123",
+                    independent_components,
                     *connection.independent_nids,
                 ],
             )

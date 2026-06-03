@@ -62,6 +62,7 @@ class ProjectConfig:
     sol103_extract_elastic_only: bool = True
     sol103_eigrl_v1: float = 0.1
     support_mode: str = "cg_spc_suport"
+    sol144_support_mode: str = "cg_spc_suport"
     pressure_sign: float = -1.0
     mapping_method: str = "area_weighted"
     coordinate_scale: float = 100.0
@@ -135,6 +136,7 @@ class ProjectConfig:
     aestat_variables: list[dict[str, Any]] = field(
         default_factory=lambda: [{"id": 5001, "label": "ANGLEA"}]
     )
+    aesurf_variables: list[dict[str, Any]] = field(default_factory=list)
     aeparm_id_offset: int = field(default=1, repr=False)
     additional_aeparm_labels: list[str] = field(default_factory=list, repr=False)
     aepress_mach: float = 0.6
@@ -159,6 +161,8 @@ class ProjectConfig:
     reference_spc_components: str = "1246"
     body_spc1_components: str = "246"
     reference_suport_components: str = "35"
+    sol144_trim_refgrid_components: str = "123456"
+    sol144_trim_independent_components: str = "123"
     suport1_id: int = 1
     eigrl_id: int = 1
     eigrl_v1: float = -1.0
@@ -214,6 +218,7 @@ class ProjectConfig:
                 payload["trim_variables"] = [{"label": "ANGLEA", "value": 0.0}]
         if "reference_point" in payload:
             payload["reference_point"] = _to_xyz(payload["reference_point"])
+        payload.setdefault("sol144_support_mode", payload.get("support_mode", "cg_spc_suport"))
         material_payload = payload.get("material_properties", {})
         payload["material_properties"] = MaterialProperties(**material_payload)
         payload["config_path"] = _as_path(config_path) if config_path is not None else None
@@ -347,12 +352,21 @@ class ProjectConfig:
             raise ValueError("bdf_field_format must be either 'small' or 'large'.")
         if self.support_mode.lower() not in {"cg_spc_suport", "free_trim", "none"}:
             raise ValueError("support_mode must be 'cg_spc_suport', 'free_trim' or 'none'.")
+        self.support_mode = str(self.support_mode).strip().lower()
+        self.sol144_support_mode = str(self.sol144_support_mode).strip().lower()
+        if self.sol144_support_mode not in {"cg_spc_suport", "free_trim", "none"}:
+            raise ValueError("sol144_support_mode must be 'cg_spc_suport', 'free_trim' or 'none'.")
         if self.sol103_internal_coupling_card.upper() not in {"RBE2", "RBE3"}:
             raise ValueError("sol103_internal_coupling_card must be either 'RBE2' or 'RBE3'.")
         sol103_components = str(self.sol103_internal_coupling_components).strip()
         if not sol103_components or any(component not in "123456" for component in sol103_components):
             raise ValueError("sol103_internal_coupling_components must contain only component numbers 1 through 6.")
         self.sol103_internal_coupling_components = sol103_components
+        for field_name in ("sol144_trim_refgrid_components", "sol144_trim_independent_components"):
+            components = str(getattr(self, field_name)).strip()
+            if not components or any(component not in "123456" for component in components):
+                raise ValueError(f"{field_name} must contain only component numbers 1 through 6.")
+            setattr(self, field_name, components)
         self.sol103_boundary_mode = str(self.sol103_boundary_mode).strip().lower()
         if self.sol103_boundary_mode not in {"free_free", "constrained"}:
             raise ValueError("sol103_boundary_mode must be either 'free_free' or 'constrained'.")
@@ -362,7 +376,7 @@ class ProjectConfig:
             raise ValueError("sol103_eigrl_v1 must be > 0.0 when sol103_boundary_mode='free_free' and sol103_extract_elastic_only=true.")
         if (
             self.sol144_enabled
-            and self.support_mode.lower() in {"cg_spc_suport", "free_trim"}
+            and self.sol144_support_mode in {"cg_spc_suport", "free_trim"}
             and self.eigrl_v1 > 0.0
         ):
             raise ValueError("eigrl_v1 must be <= 0.0 for SOL144 when METHOD/EIGRL support is enabled.")
@@ -446,6 +460,104 @@ class ProjectConfig:
             normalized_aestat_variables.append({"id": aestat_id, "label": label})
         self.aestat_variables = normalized_aestat_variables
 
+        if not isinstance(self.aesurf_variables, list):
+            raise ValueError("aesurf_variables must be a list.")
+        normalized_aesurf_variables: list[dict[str, Any]] = []
+        aesurf_labels: set[str] = set()
+        aesurf_ids: set[int] = set()
+        for index, item in enumerate(self.aesurf_variables):
+            if not isinstance(item, dict):
+                raise ValueError(
+                    "aesurf_variables entries must be objects with id, label, cid1, component_name_1, "
+                    "cid2, component_name_2, eff, ldw, crefc, crefs, pllim and pulim."
+                )
+            required_fields = {
+                "id",
+                "label",
+                "cid1",
+                "component_name_1",
+                "cid2",
+                "component_name_2",
+                "eff",
+                "ldw",
+                "crefc",
+                "crefs",
+                "pllim",
+                "pulim",
+            }
+            missing_fields = required_fields.difference(item)
+            if missing_fields:
+                raise ValueError(
+                    f"Each aesurf_variables entry must define {', '.join(sorted(required_fields))}. "
+                    f"Missing: {', '.join(sorted(missing_fields))}"
+                )
+            aesurf_id = int(item["id"])
+            if aesurf_id <= 0:
+                raise ValueError(f"aesurf_variables[{index}].id must be a positive integer.")
+            label = str(item["label"]).strip()
+            if not label:
+                raise ValueError(f"aesurf_variables[{index}].label must be non-empty.")
+            if label.upper() == "INTERCPT":
+                raise ValueError("INTERCPT cannot be used as an AESURF label.")
+            if label in aeparm_labels or label in aestat_labels or label in aesurf_labels:
+                raise ValueError(f"Duplicate trim label detected across AEPARM/AESTAT/AESURF: {label}")
+            if aesurf_id in aesurf_ids:
+                raise ValueError(f"Duplicate AESURF id detected: {aesurf_id}")
+            component_name_1 = str(item["component_name_1"]).strip()
+            component_name_2 = str(item["component_name_2"]).strip()
+            if not component_name_1 or not component_name_2:
+                raise ValueError(
+                    f"aesurf_variables[{index}].component_name_1 and component_name_2 must be non-empty."
+                )
+            if component_name_1 == component_name_2:
+                raise ValueError(
+                    f"aesurf_variables[{index}] must reference two different component names."
+                )
+            ldw = str(item["ldw"]).strip().upper()
+            if ldw not in {"LDW", "NOLDW"}:
+                raise ValueError(f"aesurf_variables[{index}].ldw must be either 'LDW' or 'NOLDW'.")
+            crefc = float(item["crefc"])
+            crefs = float(item["crefs"])
+            if crefc <= 0.0:
+                raise ValueError(f"aesurf_variables[{index}].crefc must be positive.")
+            if crefs <= 0.0:
+                raise ValueError(f"aesurf_variables[{index}].crefs must be positive.")
+            pllim = float(item["pllim"])
+            pulim = float(item["pulim"])
+            if pllim >= pulim:
+                raise ValueError(f"aesurf_variables[{index}].pllim must be less than pulim.")
+            hmllim = None if item.get("hmllim") is None else float(item["hmllim"])
+            hmulim = None if item.get("hmulim") is None else float(item["hmulim"])
+            tqllim = None if item.get("tqllim") is None else int(item["tqllim"])
+            tqulim = None if item.get("tqulim") is None else int(item["tqulim"])
+            if tqllim is not None and tqllim <= 0:
+                raise ValueError(f"aesurf_variables[{index}].tqllim must be positive when provided.")
+            if tqulim is not None and tqulim <= 0:
+                raise ValueError(f"aesurf_variables[{index}].tqulim must be positive when provided.")
+            aesurf_labels.add(label)
+            aesurf_ids.add(aesurf_id)
+            normalized_aesurf_variables.append(
+                {
+                    "id": aesurf_id,
+                    "label": label,
+                    "cid1": int(item["cid1"]),
+                    "component_name_1": component_name_1,
+                    "cid2": None if item["cid2"] is None else int(item["cid2"]),
+                    "component_name_2": component_name_2,
+                    "eff": float(item["eff"]),
+                    "ldw": ldw,
+                    "crefc": crefc,
+                    "crefs": crefs,
+                    "pllim": pllim,
+                    "pulim": pulim,
+                    "hmllim": hmllim,
+                    "hmulim": hmulim,
+                    "tqllim": tqllim,
+                    "tqulim": tqulim,
+                }
+            )
+        self.aesurf_variables = normalized_aesurf_variables
+
         if self.uxvec_use_structured_fields:
             if not isinstance(self.uxvec_extra_fields, list):
                 raise ValueError("uxvec_extra_fields must be a list when provided.")
@@ -461,9 +573,9 @@ class ProjectConfig:
                     raise ValueError(f"uxvec_extra_fields[{field_index}] must define a non-empty label.")
                 if label.upper() == "INTERCPT":
                     raise ValueError("uxvec_extra_fields cannot redefine the fixed INTERCPT label.")
-                if label not in aeparm_labels and label not in aestat_labels:
+                if label not in aeparm_labels and label not in aestat_labels and label not in aesurf_labels:
                     raise ValueError(
-                        f"uxvec_extra_fields[{field_index}].label must match an AEPARM/AESTAT label. Got: {label}"
+                        f"uxvec_extra_fields[{field_index}].label must match an AEPARM/AESTAT/AESURF label. Got: {label}"
                     )
                 if label in seen:
                     raise ValueError(f"Duplicate UXVEC label detected: {label}")
@@ -497,9 +609,10 @@ class ProjectConfig:
                     normalized_label.upper() != "INTERCPT"
                     and normalized_label not in aeparm_labels
                     and normalized_label not in aestat_labels
+                    and normalized_label not in aesurf_labels
                 ):
                     raise ValueError(
-                        f"UXVEC label '{normalized_label}' must match an AEPARM/AESTAT label or be the first INTERCPT entry."
+                        f"UXVEC label '{normalized_label}' must match an AEPARM/AESTAT/AESURF label or be the first INTERCPT entry."
                     )
                 if normalized_label in aestat_labels and float(value) != 1.0:
                     raise ValueError(
@@ -524,7 +637,7 @@ class ProjectConfig:
         normalized_trim_variables: list[dict[str, Any]] = []
         trim_labels: list[str] = []
         trim_values: list[float] = []
-        allowed_trim_labels = aeparm_labels | aestat_labels
+        allowed_trim_labels = aeparm_labels | aestat_labels | aesurf_labels
         for index, item in enumerate(self.trim_variables):
             if not isinstance(item, dict):
                 raise ValueError("trim_variables entries must be objects with label and value.")
@@ -535,7 +648,7 @@ class ProjectConfig:
                 raise ValueError(f"trim_variables[{index}].label must be non-empty.")
             if label not in allowed_trim_labels:
                 raise ValueError(
-                    f"trim_variables[{index}].label must be a defined AEPARM/AESTAT label. Got: {label}"
+                    f"trim_variables[{index}].label must be a defined AEPARM/AESTAT/AESURF label. Got: {label}"
                 )
             value = float(item["value"])
             normalized_trim_variables.append({"label": label, "value": value})

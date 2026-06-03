@@ -33,6 +33,10 @@ CARD_COMMENT_FIELDS: dict[str, CardCommentSpec] = {
     "AEQUAD4": [["EID", "CMPID", "G1", "G2", "G3", "G4"]],
     "AEPARM": [["ID", "LABEL", "UNITS"]],
     "AESTAT": [["ID", "LABEL"]],
+    "AESURF": [
+        ["ID", "LABEL", "CID1", "ALID1", "CID2", "ALID2", "EFF", "LDW"],
+        ["CREFC", "CREFS", "PLLIM", "PULIM", "HMLLIM", "HMULIM", "TQLLIM", "TQULIM"],
+    ],
     "UXVEC": [
         ["ID"],
         ["LABEL1", "UX1", "LABEL2", "UX2", "LABEL3", "UX3", "LABEL4", "UX4"],
