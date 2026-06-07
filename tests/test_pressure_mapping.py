@@ -66,6 +66,21 @@ class PressureMappingTest(unittest.TestCase):
         mapping = map_element_pressure_to_nodal(mesh, _base_config(use_cp=True))
         self.assertAlmostEqual(200.0, mapping.nodal_pressures[0].pressure)
         self.assertAlmostEqual(100.0, mapping.direct_result.force[2])
+        self.assertAlmostEqual(2.0, mapping.nodal_pressures[0].pressure_coefficient)
+
+    def test_absolute_pressure_mapping_subtracts_p_inf(self) -> None:
+        config = _base_config(use_cp=False)
+        config.p_inf = 100.0
+        config.pressure_reference_mode = "absolute_minus_pinf"
+        config.validate()
+        mesh = prepare_surface_mesh(_triangle_dataset(125.0), config)
+        mapping = map_element_pressure_to_nodal(mesh, config)
+
+        self.assertAlmostEqual(25.0, mapping.nodal_pressures[0].pressure)
+        self.assertAlmostEqual(125.0, mapping.nodal_pressures[0].raw_pressure)
+        self.assertAlmostEqual(25.0, mapping.nodal_pressures[0].resolved_pressure)
+        self.assertAlmostEqual(0.25, mapping.nodal_pressures[0].pressure_coefficient)
+        self.assertAlmostEqual(12.5, mapping.direct_result.force[2])
 
 
 if __name__ == "__main__":

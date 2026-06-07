@@ -167,6 +167,38 @@ def _build_structural_section_sets(
     return section_sets
 
 
+def _build_structural_section_element_sets(
+    structural_mesh: PreparedSurfaceMesh,
+    structural_sets: dict[int, list[int]],
+) -> dict[int, list[int]]:
+    section_elements: dict[int, set[int]] = {
+        section_index: set()
+        for section_index in structural_sets
+    }
+    structural_node_sets = {
+        section_index: set(node_ids)
+        for section_index, node_ids in structural_sets.items()
+    }
+    for element in structural_mesh.elements:
+        element_structural_nodes = {
+            structural_mesh.node_by_ref(node_ref).structural_nid
+            for node_ref in element.node_refs
+        }
+        for section_index, structural_node_ids in structural_node_sets.items():
+            if element_structural_nodes.issubset(structural_node_ids):
+                section_elements[section_index].add(element.structural_eid)
+
+    for section_index, element_ids in section_elements.items():
+        if not element_ids:
+            raise ValueError(
+                f"SPLINE section {section_index} has no structural shell elements for STRUC virtual surface coupling."
+            )
+    return {
+        section_index: sorted(element_ids)
+        for section_index, element_ids in section_elements.items()
+    }
+
+
 def _build_aero_section_sets(
     aero_mesh: PreparedSurfaceMesh,
     beam_model: EquivalentBeamModel,
@@ -307,6 +339,13 @@ def write_spline_coupling(
         config,
         section_connections,
     )
+    spline_vstype = config.spline_vstype.upper()
+    structural_elements_by_section: dict[int, list[int]] | None = None
+    if spline_vstype == "STRUC":
+        structural_elements_by_section = _build_structural_section_element_sets(
+            structural_mesh,
+            structural_sets,
+        )
 
     for section_index, connection in enumerate(section_connections):
         aelist_id = config.section_spline_aelist_id_offset + section_index
@@ -316,10 +355,17 @@ def write_spline_coupling(
         aerodynamic_node_ids = aero_nodes_by_section[section_index]
         aerodynamic_element_ids = aero_elements_by_section[section_index]
         structural_node_ids = structural_sets[section_index]
+        if spline_vstype == "STRUC":
+            assert structural_elements_by_section is not None
+            virtual_surface_element_ids = structural_elements_by_section[section_index]
+            virtual_surface_label = "struct_elements"
+        else:
+            virtual_surface_element_ids = aerodynamic_element_ids
+            virtual_surface_label = "aero_elements"
         prefix_lines.append(
             f"$ Section spline {spline_id}: component={connection.component_name}, refgrid={connection.refgrid}, "
             f"aero_nodes={len(aerodynamic_node_ids)}, aero_elements={len(aerodynamic_element_ids)}, "
-            f"struct_nodes={len(structural_node_ids)}\n"
+            f"struct_nodes={len(structural_node_ids)}, {virtual_surface_label}={len(virtual_surface_element_ids)}\n"
         )
         add_reject_card_fields(
             model,
@@ -334,7 +380,7 @@ def write_spline_coupling(
             [
                 "AELIST",
                 vsurface_aelist_id,
-                *compress_ids_to_thru_fields(aerodynamic_element_ids),
+                *compress_ids_to_thru_fields(virtual_surface_element_ids),
             ],
         )
         add_reject_card_fields(
@@ -356,7 +402,7 @@ def write_spline_coupling(
             config.spline_dz,
             config.spline_method.upper(),
             config.spline_usage.upper(),
-            config.spline_vstype.upper(),
+            spline_vstype,
             vsurface_aelist_id,
             None,
             None,

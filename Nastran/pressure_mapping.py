@@ -13,7 +13,19 @@ from mesh.normals import compute_element_geometry, cross, norm, vector_add, vect
 
 
 def _resolved_pressure_value(raw_pressure: float, config: ProjectConfig) -> float:
-    return raw_pressure * config.q_inf if config.use_cp else raw_pressure
+    if config.use_cp:
+        return raw_pressure * config.q_inf
+    if config.pressure_reference_mode == "absolute_minus_pinf":
+        return raw_pressure - config.p_inf
+    return raw_pressure
+
+
+def _pressure_coefficient(resolved_pressure: float, raw_pressure: float, config: ProjectConfig) -> float | None:
+    if config.use_cp:
+        return raw_pressure
+    if config.q_inf == 0.0:
+        return None
+    return resolved_pressure / config.q_inf
 
 
 def map_element_pressure_to_nodal(
@@ -24,6 +36,7 @@ def map_element_pressure_to_nodal(
         raise ValueError(f"Unsupported mapping_method: {config.mapping_method}")
 
     numerator_by_node_ref: dict[int, float] = defaultdict(float)
+    raw_numerator_by_node_ref: dict[int, float] = defaultdict(float)
     denominator_by_node_ref: dict[int, float] = defaultdict(float)
     area_vector_by_node_ref: dict[int, tuple[float, float, float]] = defaultdict(
         lambda: (0.0, 0.0, 0.0)
@@ -37,10 +50,12 @@ def map_element_pressure_to_nodal(
             continue
 
         area, area_vector, centroid = compute_element_geometry(mesh, element.node_refs)
-        resolved_pressure = _resolved_pressure_value(element.pressure_value, config)
+        raw_pressure = element.pressure_value
+        resolved_pressure = _resolved_pressure_value(raw_pressure, config)
 
         for node_ref in element.node_refs:
             numerator_by_node_ref[node_ref] += resolved_pressure * area
+            raw_numerator_by_node_ref[node_ref] += raw_pressure * area
             denominator_by_node_ref[node_ref] += area
             area_vector_by_node_ref[node_ref] = vector_add(
                 area_vector_by_node_ref[node_ref],
@@ -61,12 +76,15 @@ def map_element_pressure_to_nodal(
         denominator = denominator_by_node_ref[node.node_ref]
         if denominator <= 0.0:
             mapped_pressure = 0.0
+            mapped_raw_pressure = 0.0
             area_vector = (0.0, 0.0, 0.0)
         else:
             mapped_pressure = numerator_by_node_ref[node.node_ref] / denominator
+            mapped_raw_pressure = raw_numerator_by_node_ref[node.node_ref] / denominator
             area_vector = area_vector_by_node_ref[node.node_ref]
 
         tributary_area = norm(area_vector)
+        mapped_cp = _pressure_coefficient(mapped_pressure, mapped_raw_pressure, config)
         force = vector_scale(area_vector, config.pressure_sign * mapped_pressure)
         lever_arm = vector_sub(node.xyz, config.reference_point)
         moment = cross(lever_arm, force)
@@ -80,12 +98,20 @@ def map_element_pressure_to_nodal(
                 pressure=mapped_pressure,
                 tributary_area=tributary_area,
                 area_vector=area_vector,
+                raw_pressure=mapped_raw_pressure,
+                resolved_pressure=mapped_pressure,
+                pressure_coefficient=mapped_cp,
             )
         )
         mapped_force = vector_add(mapped_force, force)
         mapped_moment = vector_add(mapped_moment, moment)
 
-    pressure_source = "cp*q_inf_area_weighted_to_nodes" if config.use_cp else "pressure_area_weighted_to_nodes"
+    if config.use_cp:
+        pressure_source = "cp*q_inf_area_weighted_to_nodes"
+    elif config.pressure_reference_mode == "absolute_minus_pinf":
+        pressure_source = "absolute_pressure_minus_p_inf_area_weighted_to_nodes"
+    else:
+        pressure_source = "pressure_area_weighted_to_nodes"
     return PressureMappingResult(
         nodal_pressures=nodal_records,
         direct_result=ForceMomentResult(config.reference_point, direct_force, direct_moment),
@@ -93,6 +119,8 @@ def map_element_pressure_to_nodal(
         pressure_source=pressure_source,
         diagnostics={
             "use_cp": config.use_cp,
+            "pressure_reference_mode": config.pressure_reference_mode,
+            "p_inf": config.p_inf,
             "q_inf": config.q_inf,
             "pressure_sign": config.pressure_sign,
             "mapped_node_count": len(nodal_records),

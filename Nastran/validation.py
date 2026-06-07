@@ -65,7 +65,22 @@ def write_validation_csvs(
     nodal_csv = target_dir / "nodal_pressure.csv"
     with nodal_csv.open("w", encoding="utf-8", newline="") as file:
         writer = csv.writer(file)
-        writer.writerow(["node_ref", "structural_nid", "aerodynamic_nid", "zone_name", "pressure", "tributary_area", "ax", "ay", "az"])
+        writer.writerow(
+            [
+                "node_ref",
+                "structural_nid",
+                "aerodynamic_nid",
+                "zone_name",
+                "pressure",
+                "raw_pressure",
+                "resolved_pressure",
+                "pressure_coefficient",
+                "tributary_area",
+                "ax",
+                "ay",
+                "az",
+            ]
+        )
         for record in baseline_mapping.nodal_pressures:
             writer.writerow(
                 [
@@ -74,6 +89,9 @@ def write_validation_csvs(
                     record.aerodynamic_nid,
                     record.zone_name,
                     record.pressure,
+                    record.raw_pressure if record.raw_pressure is not None else record.pressure,
+                    record.resolved_pressure if record.resolved_pressure is not None else record.pressure,
+                    record.pressure_coefficient,
                     record.tributary_area,
                     record.area_vector[0],
                     record.area_vector[1],

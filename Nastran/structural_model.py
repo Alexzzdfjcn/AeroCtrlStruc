@@ -229,7 +229,7 @@ def _cg_support_data(
     ]
     trim_comment_lines = [
         *shared_comment_lines,
-        f"$ SUPORT representative beam GRID = {suport_grid_id}, "
+        f"$ trim representative beam GRID = {suport_grid_id}, "
         f"components {config.reference_suport_components}\n",
     ]
     return reference_grid_id, reference_shell_nids, body_shell_nids, suport_grid_id, shared_comment_lines, trim_comment_lines
@@ -508,21 +508,21 @@ def write_structure_constraints_trim(
             reference_grid_id,
             reference_shell_nids,
             body_shell_nids,
-            suport_grid_id,
+            _suport_grid_id,
             _,
             support_comment_lines,
         ) = _cg_support_data(config, beam_model)
         model.add_param("GRDPNT", [reference_grid_id])
         model.add_spc1(config.spc_id, config.reference_spc_components, reference_shell_nids)
         model.add_spc1(config.spc_id, config.body_spc1_components, body_shell_nids)
-        model.add_suport([suport_grid_id], [config.reference_suport_components])
         prefix_lines.extend(
             [
                 *support_comment_lines,
                 f"$ PARAM GRDPNT uses reference_grid_id={reference_grid_id}\n",
+                "$ cg_spc_suport uses SPC trim stabilization only to avoid UM/UR DOF overlap.\n",
             ]
         )
-        card_names = ("PARAM", "SPC1", "SUPORT")
+        card_names = ("PARAM", "SPC1")
     elif support_mode == "free_trim":
         (beam_a, node_a), (beam_b, node_b), (beam_c, node_c) = select_free_trim_support_shell_nodes(
             mesh,

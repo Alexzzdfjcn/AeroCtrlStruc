@@ -33,6 +33,10 @@ def _filtered_sol144_extra_case_control_lines(config: ProjectConfig) -> list[str
             continue
         if normalized.startswith("PARAM,POST") or normalized.startswith("PARAMPOST"):
             continue
+        if not config.sol144_include_aero_outputs and (
+            normalized.startswith("AEROF=") or normalized.startswith("APRES=")
+        ):
+            continue
         filtered_lines.append(line)
     return filtered_lines
 

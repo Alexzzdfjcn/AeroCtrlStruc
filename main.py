@@ -20,6 +20,7 @@ from Nastran.equivalent_beam import (
 )
 from Nastran.pressure_mapping import map_element_pressure_to_nodal
 from Nastran.pynastran_adapter import require_pynastran
+from Nastran.reference_check import write_bdf_reference_check_csv
 from Nastran.spline_writer import (
     write_spline_coupling,
     write_surface_beam_modal_coupling,
@@ -239,6 +240,15 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
                 config.diagnostics_dir_path,
             )
         )
+        if needs_sol144:
+            generated_files["bdf_reference_check_csv"] = write_bdf_reference_check_csv(
+                structural_mesh=structural_mesh,
+                aerodynamic_mesh=aerodynamic_mesh,
+                pressure_mapping=external_aero_pressure_model or pressure_mapping,
+                beam_model=equivalent_beam_model,
+                config=config,
+                diagnostics_dir=config.diagnostics_dir_path,
+            )
         if equivalent_beam_model is not None:
             generated_files["mass_summary_csv"] = write_mass_summary_csv(
                 equivalent_beam_model,

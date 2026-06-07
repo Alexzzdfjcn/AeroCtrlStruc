@@ -10,9 +10,12 @@ from uuid import uuid4
 from config import MaterialProperties, ProjectConfig
 from main import run_case_from_config
 from mesh.mesh_data import (
+    BeamNode,
+    EquivalentBeamModel,
     ForceMomentResult,
     NodalPressureRecord,
     PressureMappingResult,
+    Rbe3Connection,
     TecplotDataset,
     TecplotZoneData,
     ValidationReport,
@@ -25,6 +28,7 @@ from Nastran.dmij_writer import write_pressure_dmij
 from Nastran.equivalent_beam import build_equivalent_beam_model, format_mass_summary_lines
 from Nastran.pressure_mapping import map_element_pressure_to_nodal
 from Nastran.pynastran_adapter import is_pynastran_available, read_bdf_no_xref
+from Nastran.reference_check import write_bdf_reference_check_csv
 from Nastran.spline_writer import (
     component_vsurface_aelist_id,
     write_spline_coupling,
@@ -443,6 +447,92 @@ def _custom_validation() -> ValidationReport:
 
 @unittest.skipUnless(PYNASTRAN_AVAILABLE, "pyNastran is not installed in the active interpreter.")
 class BdfWriterTest(unittest.TestCase):
+    def test_sol144_filters_aero_outputs_until_enabled(self) -> None:
+        with _workspace_temp_dir("bdf_sol144_aero_output_filter_") as temp_dir:
+            config = _config(temp_dir)
+            config.extra_case_control_lines_sol144 = [
+                "AEROF  = ALL",
+                "APRES  = ALL",
+                "STRESS = ALL",
+            ]
+
+            filtered_path = write_main_sol144(
+                config,
+                Path(temp_dir) / "main_sol144_filtered.bdf",
+                "structure_model.bdf",
+                "surface_beam_trim_coupling.bdf",
+                "structure_constraints_trim.bdf",
+                "aero_rigid_mesh.bdf",
+                "aero_trim.bdf",
+                "aero_pressure_dmij.bdf",
+                "spline_coupling.bdf",
+            )
+            filtered_text = filtered_path.read_text(encoding="utf-8")
+            self.assertNotIn("AEROF", filtered_text)
+            self.assertNotIn("APRES", filtered_text)
+            self.assertIn("STRESS = ALL", filtered_text)
+
+            config.sol144_include_aero_outputs = True
+            enabled_path = write_main_sol144(
+                config,
+                Path(temp_dir) / "main_sol144_enabled.bdf",
+                "structure_model.bdf",
+                "surface_beam_trim_coupling.bdf",
+                "structure_constraints_trim.bdf",
+                "aero_rigid_mesh.bdf",
+                "aero_trim.bdf",
+                "aero_pressure_dmij.bdf",
+                "spline_coupling.bdf",
+            )
+            enabled_text = enabled_path.read_text(encoding="utf-8")
+            self.assertIn("AEROF = ALL", enabled_text)
+            self.assertIn("APRES = ALL", enabled_text)
+
+    def test_reference_check_uses_structural_vsurface_ids_for_struc_spline6(self) -> None:
+        with _workspace_temp_dir("bdf_reference_check_struc_vsurface_") as temp_dir:
+            config = _config(temp_dir)
+            config.spline_vstype = "STRUC"
+            structural_mesh = prepare_surface_mesh(_dataset(), config)
+            aerodynamic_mesh = prepare_surface_mesh(_dataset(), config)
+            beam_model = EquivalentBeamModel(
+                mass_estimates=[],
+                beam_properties=[],
+                beam_nodes=[
+                    BeamNode(
+                        nid=config.beam_grid_id_offset,
+                        xyz=(0.0, 0.0, 0.0),
+                        component_name="body",
+                        station_index=0,
+                    )
+                ],
+                beam_elements=[],
+                concentrated_masses=[],
+                rbe3_connections=[
+                    Rbe3Connection(
+                        eid=config.rbe3_id_offset,
+                        refgrid=config.beam_grid_id_offset,
+                        independent_nids=[1, 2, 3],
+                        component_name="body",
+                        section_beam_nid=config.beam_grid_id_offset,
+                    )
+                ],
+            )
+            pressure_mapping = map_element_pressure_to_nodal(aerodynamic_mesh, config)
+
+            csv_path = write_bdf_reference_check_csv(
+                structural_mesh=structural_mesh,
+                aerodynamic_mesh=aerodynamic_mesh,
+                pressure_mapping=pressure_mapping,
+                beam_model=beam_model,
+                config=config,
+                diagnostics_dir=Path(temp_dir) / "diagnostics",
+            )
+
+            csv_text = csv_path.read_text(encoding="utf-8")
+            self.assertIn("section VSLIST structural elements -> CTRIA3/CQUAD4", csv_text)
+            self.assertNotIn("section VSLIST aerodynamic elements -> AETRIA3/AEQUAD4", csv_text)
+            self.assertNotIn(",FAIL,", csv_text)
+
     def test_output_files_contain_expected_cards(self) -> None:
         with _workspace_temp_dir("bdf_writer_") as temp_dir:
             config = _config(temp_dir)
@@ -591,10 +681,10 @@ class BdfWriterTest(unittest.TestCase):
             self.assertIn("PARAM", constraints_trim_text)
             self.assertIn("GRDPNT", constraints_trim_text)
             self.assertIn("SPC1", constraints_trim_text)
-            self.assertIn("SUPORT", constraints_trim_text)
+            self.assertNotIn("SUPORT", constraints_trim_text)
+            self.assertNotIn("SUPORT1", constraints_trim_text)
             _assert_aligned_comment(self, constraints_trim_text, "PARAM", ["N", "V1"])
             _assert_aligned_comment(self, constraints_trim_text, "SPC1", ["SID", "C", "G1"])
-            _assert_aligned_comment(self, constraints_trim_text, "SUPORT", ["ID1", "C1"])
 
             constraints_modal_text = constraints_modal_path.read_text(encoding="utf-8")
             self.assertIn("SPC1", constraints_modal_text)

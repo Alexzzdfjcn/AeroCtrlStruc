@@ -186,6 +186,9 @@ class NodalPressureRecord:
     pressure: float
     tributary_area: float
     area_vector: tuple[float, float, float]
+    raw_pressure: float | None = None
+    resolved_pressure: float | None = None
+    pressure_coefficient: float | None = None
 
 
 @dataclass

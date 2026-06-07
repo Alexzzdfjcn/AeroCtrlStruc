@@ -49,6 +49,7 @@ class ProjectConfig:
     v_inf: float = 0.0
     q_inf: float = 0.5*rho_inf*v_inf*v_inf
     use_cp: bool = False
+    pressure_reference_mode: str = "raw"
     structural_grid_id_offset: int = 1
     aero_grid_id_offset: int = 1000001
     structural_element_id_offset: int = 1
@@ -198,6 +199,7 @@ class ProjectConfig:
     extra_case_control_lines_sol101: list[str] = field(default_factory=list)
     extra_case_control_lines_sol144: list[str] = field(default_factory=list)
     extra_case_control_lines_sol103: list[str] = field(default_factory=list)
+    sol144_include_aero_outputs: bool = False
     extra_pressure_comments: list[str] = field(default_factory=list)
     # ── Nastran 运行配置 ──
     nastran_executable: str = "nastran"
@@ -354,6 +356,9 @@ class ProjectConfig:
                 )
         if self.use_cp and self.q_inf == 0.0:
             raise ValueError("q_inf must be non-zero when use_cp is true.")
+        self.pressure_reference_mode = str(self.pressure_reference_mode).strip().lower()
+        if self.pressure_reference_mode not in {"raw", "absolute_minus_pinf"}:
+            raise ValueError("pressure_reference_mode must be either 'raw' or 'absolute_minus_pinf'.")
         if self.dmij_value_mode.lower() == "cp_per_q" and self.q_inf == 0.0:
             raise ValueError("q_inf must be non-zero when dmij_value_mode is 'cp_per_q'.")
         if self.mapping_method.lower() != "area_weighted":

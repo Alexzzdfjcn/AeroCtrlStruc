@@ -90,6 +90,9 @@ def _mapping_from_template(
             pressure=pressure_value,
             tributary_area=template_record.tributary_area,
             area_vector=template_record.area_vector,
+            raw_pressure=None,
+            resolved_pressure=pressure_value,
+            pressure_coefficient=pressure_value / config.q_inf if config.q_inf != 0.0 else None,
         )
         for template_record, pressure_value in zip(template_mapping.nodal_pressures, pressure_values)
     ]
