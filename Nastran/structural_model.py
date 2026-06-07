@@ -84,6 +84,18 @@ def _beam_nodes_are_non_collinear(
     return _cross_norm(vector_ab, vector_ac) > 1.0e-12
 
 
+def _unique_structural_nodes_by_nid(mesh: PreparedSurfaceMesh) -> dict[int, PreparedNode]:
+    unique_nodes: dict[int, PreparedNode] = {}
+    for node in mesh.nodes:
+        existing = unique_nodes.get(node.structural_nid)
+        if existing is not None and existing.xyz != node.xyz:
+            raise ValueError(
+                f"Structural GRID {node.structural_nid} maps to inconsistent coordinates: {existing.xyz} vs {node.xyz}."
+            )
+        unique_nodes.setdefault(node.structural_nid, node)
+    return unique_nodes
+
+
 def _sorted_beam_nodes_for_component(
     beam_model: EquivalentBeamModel,
     component_name: str,
@@ -136,6 +148,42 @@ def select_free_trim_support_beam_nodes(
         if _beam_nodes_are_non_collinear(reference_node, node_b, node_c):
             return reference_node, node_b, node_c
     return _fallback_free_trim_support_beam_nodes(beam_model, config, reference_node)
+
+
+def select_free_trim_support_shell_nodes(
+    mesh: PreparedSurfaceMesh,
+    beam_model: EquivalentBeamModel | None,
+    config: ProjectConfig,
+) -> tuple[tuple[BeamNode, PreparedNode], tuple[BeamNode, PreparedNode], tuple[BeamNode, PreparedNode]]:
+    if beam_model is None:
+        raise ValueError("support_mode='free_trim' requires an equivalent beam model.")
+    beam_nodes = select_free_trim_support_beam_nodes(beam_model, config)
+    structural_nodes_by_nid = _unique_structural_nodes_by_nid(mesh)
+    used_structural_nids: set[int] = set()
+    resolved_pairs: list[tuple[BeamNode, PreparedNode]] = []
+
+    for beam_node in beam_nodes:
+        shell_ring_nids = beam_model.section_shell_ring_map.get(beam_node.nid, [])
+        candidate_nodes = sorted(
+            (
+                structural_nodes_by_nid[structural_nid]
+                for structural_nid in shell_ring_nids
+                if structural_nid in structural_nodes_by_nid
+            ),
+            key=lambda node: (_distance_squared(node.xyz, beam_node.xyz), node.structural_nid),
+        )
+        if not candidate_nodes:
+            raise ValueError(
+                f"Beam GRID {beam_node.nid} does not map to any structural shell GRID points for free-trim support."
+            )
+        shell_node = next(
+            (node for node in candidate_nodes if node.structural_nid not in used_structural_nids),
+            candidate_nodes[0],
+        )
+        used_structural_nids.add(shell_node.structural_nid)
+        resolved_pairs.append((beam_node, shell_node))
+
+    return resolved_pairs[0], resolved_pairs[1], resolved_pairs[2]
 
 
 def _is_fuselage_component(component_name: str, config: ProjectConfig) -> bool:
@@ -476,21 +524,25 @@ def write_structure_constraints_trim(
         )
         card_names = ("PARAM", "SPC1", "SUPORT")
     elif support_mode == "free_trim":
-        node_a, node_b, node_c = select_free_trim_support_beam_nodes(beam_model, config)
+        (beam_a, node_a), (beam_b, node_b), (beam_c, node_c) = select_free_trim_support_shell_nodes(
+            mesh,
+            beam_model,
+            config,
+        )
         model.add_suport1(
             config.suport1_id,
-            [node_a.nid, node_b.nid, node_c.nid],
+            [node_a.structural_nid, node_b.structural_nid, node_c.structural_nid],
             ["123", "23", "3"],
         )
         prefix_lines.extend(
             [
-                "$ Free-trim support generated from equivalent beam GRID points\n",
+                "$ Free-trim support generated from beam-selected structural shell GRID points\n",
                 f"$ reference_point = {config.reference_point}\n",
-                f"$ reference_grid_id = {node_a.nid}, component = {node_a.component_name}\n",
-                "$ SUPORT1 beam support nodes: "
-                f"A={node_a.nid}(123:{node_a.component_name}), "
-                f"B={node_b.nid}(23:{node_b.component_name}), "
-                f"C={node_c.nid}(3:{node_c.component_name})\n",
+                f"$ beam reference_grid_id = {beam_a.nid}, component = {beam_a.component_name}\n",
+                "$ Beam-driven shell support mapping: "
+                f"A={beam_a.nid}->{node_a.structural_nid}(123:{beam_a.component_name}), "
+                f"B={beam_b.nid}->{node_b.structural_nid}(23:{beam_b.component_name}), "
+                f"C={beam_c.nid}->{node_c.structural_nid}(3:{beam_c.component_name})\n",
             ]
         )
         card_names = ("SUPORT1",)

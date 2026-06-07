@@ -297,6 +297,87 @@ def read_tecplot_surface(path: str | Path) -> TecplotDataset:
     return TecplotDataset(zones=zones, variable_names=variables, source_file=str(input_path))
 
 
+def _same_oriented_connectivity(
+    reference: tuple[int, ...],
+    candidate: tuple[int, ...],
+) -> bool:
+    if len(reference) != len(candidate):
+        return False
+    node_count = len(reference)
+    for offset in range(node_count):
+        if all(reference[index] == candidate[(index + offset) % node_count] for index in range(node_count)):
+            return True
+    return False
+
+
+def validate_surface_dataset_compatibility(
+    reference: TecplotDataset,
+    candidate: TecplotDataset,
+    *,
+    reference_label: str,
+    candidate_label: str,
+) -> None:
+    if len(reference.zones) != len(candidate.zones):
+        raise ValueError(
+            f"{candidate_label} has {len(candidate.zones)} zones, expected {len(reference.zones)} from {reference_label}."
+        )
+
+    for zone_index, (reference_zone, candidate_zone) in enumerate(zip(reference.zones, candidate.zones), start=1):
+        if reference_zone.zone_name != candidate_zone.zone_name:
+            raise ValueError(
+                f"ZONE {zone_index} name mismatch between {reference_label} and {candidate_label}: "
+                f"{reference_zone.zone_name!r} vs {candidate_zone.zone_name!r}."
+            )
+        if reference_zone.node_count != candidate_zone.node_count:
+            raise ValueError(
+                f"ZONE {reference_zone.zone_name!r} node count mismatch between {reference_label} and "
+                f"{candidate_label}: {reference_zone.node_count} vs {candidate_zone.node_count}."
+            )
+        if reference_zone.element_count != candidate_zone.element_count:
+            raise ValueError(
+                f"ZONE {reference_zone.zone_name!r} element count mismatch between {reference_label} and "
+                f"{candidate_label}: {reference_zone.element_count} vs {candidate_zone.element_count}."
+            )
+        if reference_zone.element_type != candidate_zone.element_type:
+            raise ValueError(
+                f"ZONE {reference_zone.zone_name!r} element type mismatch between {reference_label} and "
+                f"{candidate_label}: {reference_zone.element_type} vs {candidate_zone.element_type}."
+            )
+
+        for node_id, (reference_xyz, candidate_xyz) in enumerate(zip(reference_zone.nodes, candidate_zone.nodes), start=1):
+            if any(abs(reference_value - candidate_value) > 1.0e-12 for reference_value, candidate_value in zip(reference_xyz, candidate_xyz)):
+                raise ValueError(
+                    f"ZONE {reference_zone.zone_name!r} node {node_id} coordinate mismatch between "
+                    f"{reference_label} and {candidate_label}: {reference_xyz} vs {candidate_xyz}."
+                )
+
+        for element_id, (reference_connectivity, candidate_connectivity) in enumerate(
+            zip(reference_zone.elements, candidate_zone.elements),
+            start=1,
+        ):
+            if not _same_oriented_connectivity(reference_connectivity, candidate_connectivity):
+                raise ValueError(
+                    f"ZONE {reference_zone.zone_name!r} element {element_id} connectivity mismatch between "
+                    f"{reference_label} and {candidate_label}: {reference_connectivity} vs {candidate_connectivity}."
+                )
+
+
+def validate_zone_name_alignment(
+    structural_dataset: TecplotDataset,
+    aerodynamic_dataset: TecplotDataset,
+    *,
+    structural_label: str,
+    aerodynamic_label: str,
+) -> None:
+    structural_zone_names = [zone.zone_name for zone in structural_dataset.zones]
+    aerodynamic_zone_names = [zone.zone_name for zone in aerodynamic_dataset.zones]
+    if structural_zone_names != aerodynamic_zone_names:
+        raise ValueError(
+            f"Structural/aerodynamic zone-name mismatch between {structural_label} and {aerodynamic_label}: "
+            f"{structural_zone_names} vs {aerodynamic_zone_names}."
+        )
+
+
 def save_parsed_dataset(data: TecplotDataset, output_path: str | Path) -> Path:
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)

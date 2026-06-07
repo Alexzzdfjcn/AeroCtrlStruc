@@ -3,19 +3,241 @@ from __future__ import annotations
 from pathlib import Path
 
 from config import ProjectConfig
+from mesh.mesh_data import BeamNode, EquivalentBeamModel, PreparedNode, PreparedSurfaceMesh
+from mesh.normals import compute_element_geometry
 from Nastran.card_comments import select_card_comments
-from project_io.bdf_writer import compress_ids_to_thru_fields
-from mesh.mesh_data import EquivalentBeamModel, PreparedSurfaceMesh
 from Nastran.pynastran_adapter import (
     add_reject_card_fields,
     new_bulk_model,
     resolve_bulk_field_size,
     write_bulk_include,
 )
+from project_io.bdf_writer import compress_ids_to_thru_fields
+
+
+AXIS_INDEX = {"x": 0, "y": 1, "z": 2}
 
 
 def component_vsurface_aelist_id(config: ProjectConfig, component_index: int) -> int:
     return config.spline_vsurface_aelist_id_offset + component_index
+
+
+def _distance_squared(point_a: tuple[float, float, float], point_b: tuple[float, float, float]) -> float:
+    return sum((coord_a - coord_b) ** 2 for coord_a, coord_b in zip(point_a, point_b))
+
+
+def _component_lookup(mesh: PreparedSurfaceMesh) -> dict[str, str]:
+    return {
+        component.zone_name: component.component_name
+        for component in mesh.components
+    }
+
+
+def _beam_section_nodes_by_component(beam_model: EquivalentBeamModel) -> dict[str, list[BeamNode]]:
+    beam_nodes_by_id = {node.nid: node for node in beam_model.beam_nodes}
+    section_nodes_by_component: dict[str, list[BeamNode]] = {}
+    for connection in beam_model.rbe3_connections:
+        if connection.section_beam_nid is None:
+            continue
+        section_node = beam_nodes_by_id.get(connection.section_beam_nid)
+        if section_node is None:
+            continue
+        section_nodes_by_component.setdefault(connection.component_name, []).append(section_node)
+    for component_name, section_nodes in section_nodes_by_component.items():
+        section_nodes_by_component[component_name] = sorted(
+            section_nodes,
+            key=lambda node: (node.station_index, node.nid),
+        )
+    return section_nodes_by_component
+
+
+def _axis_index_for_component(component_name: str, config: ProjectConfig) -> int:
+    return AXIS_INDEX[config.beam_component_axis_map.get(component_name, "x").lower()]
+
+
+def _nearest_section_node(
+    xyz: tuple[float, float, float],
+    section_nodes: list[BeamNode],
+    axis_index: int,
+) -> BeamNode:
+    return min(
+        section_nodes,
+        key=lambda beam_node: (
+            abs(xyz[axis_index] - beam_node.xyz[axis_index]),
+            _distance_squared(xyz, beam_node.xyz),
+            beam_node.station_index,
+            beam_node.nid,
+        ),
+    )
+
+
+def _unique_structural_representatives(
+    structural_mesh: PreparedSurfaceMesh,
+) -> dict[int, tuple[tuple[float, float, float], set[str]]]:
+    zone_to_component = _component_lookup(structural_mesh)
+    representatives: dict[int, tuple[tuple[float, float, float], set[str]]] = {}
+    for node in structural_mesh.nodes:
+        component_name = zone_to_component[node.zone_name]
+        existing = representatives.get(node.structural_nid)
+        if existing is None:
+            representatives[node.structural_nid] = (node.xyz, {component_name})
+            continue
+        existing_xyz, component_names = existing
+        if existing_xyz != node.xyz:
+            raise ValueError(
+                f"Structural GRID {node.structural_nid} maps to inconsistent coordinates: {existing_xyz} vs {node.xyz}."
+            )
+        component_names.add(component_name)
+    return representatives
+
+
+def _section_key(connection_index: int) -> int:
+    return connection_index
+
+
+def _build_structural_section_sets(
+    structural_mesh: PreparedSurfaceMesh,
+    beam_model: EquivalentBeamModel,
+    config: ProjectConfig,
+    section_connections: list,
+) -> dict[int, list[int]]:
+    representatives = _unique_structural_representatives(structural_mesh)
+    section_nodes_by_component = _beam_section_nodes_by_component(beam_model)
+    section_sets: dict[int, list[int]] = {_section_key(index): [] for index, _ in enumerate(section_connections)}
+
+    component_candidates_by_section: dict[int, list[int]] = {}
+    for section_index, connection in enumerate(section_connections):
+        component_name = connection.component_name
+        component_candidates_by_section[section_index] = sorted(
+            [
+                structural_nid
+                for structural_nid, (_, component_names) in representatives.items()
+                if component_name in component_names
+            ],
+            key=lambda structural_nid: _distance_squared(
+                representatives[structural_nid][0],
+                next(
+                    node.xyz
+                    for node in section_nodes_by_component[component_name]
+                    if node.nid == connection.section_beam_nid
+                ),
+            ),
+        )
+
+    for structural_nid, (xyz, component_names) in representatives.items():
+        best_section_index: int | None = None
+        best_key: tuple[float, float, int, int] | None = None
+        for section_index, connection in enumerate(section_connections):
+            component_name = connection.component_name
+            if component_name not in component_names:
+                continue
+            section_nodes = section_nodes_by_component.get(component_name, [])
+            if not section_nodes:
+                continue
+            axis_index = _axis_index_for_component(component_name, config)
+            section_node = next(node for node in section_nodes if node.nid == connection.section_beam_nid)
+            candidate_key = (
+                abs(xyz[axis_index] - section_node.xyz[axis_index]),
+                _distance_squared(xyz, section_node.xyz),
+                section_node.station_index,
+                section_node.nid,
+            )
+            if best_key is None or candidate_key < best_key:
+                best_key = candidate_key
+                best_section_index = section_index
+        if best_section_index is not None:
+            section_sets[best_section_index].append(structural_nid)
+
+    for section_index, connection in enumerate(section_connections):
+        unique_structural_nids = sorted(set(section_sets[section_index]))
+        if len(unique_structural_nids) >= 3:
+            section_sets[section_index] = unique_structural_nids
+            continue
+        supplemental_nids = component_candidates_by_section[section_index]
+        for structural_nid in supplemental_nids:
+            if structural_nid not in unique_structural_nids:
+                unique_structural_nids.append(structural_nid)
+            if len(unique_structural_nids) >= 3:
+                break
+        if not unique_structural_nids:
+            raise ValueError(
+                f"SPLINE section refgrid {connection.section_beam_nid} for component {connection.component_name!r} has no structural GRID points."
+            )
+        section_sets[section_index] = sorted(set(unique_structural_nids))
+    return section_sets
+
+
+def _build_aero_section_sets(
+    aero_mesh: PreparedSurfaceMesh,
+    beam_model: EquivalentBeamModel,
+    config: ProjectConfig,
+    section_connections: list,
+) -> tuple[dict[int, list[int]], dict[int, list[int]]]:
+    zone_to_component = _component_lookup(aero_mesh)
+    section_nodes_by_component = _beam_section_nodes_by_component(beam_model)
+    aero_element_ids_by_section: dict[int, list[int]] = {_section_key(index): [] for index, _ in enumerate(section_connections)}
+    aero_nodes_by_section: dict[int, set[int]] = {_section_key(index): set() for index, _ in enumerate(section_connections)}
+    elements_by_component: dict[str, list] = {}
+    for element in aero_mesh.elements:
+        component_name = zone_to_component[element.zone_name]
+        elements_by_component.setdefault(component_name, []).append(element)
+
+    for element in aero_mesh.elements:
+        component_name = zone_to_component[element.zone_name]
+        section_nodes = section_nodes_by_component.get(component_name, [])
+        if not section_nodes:
+            continue
+        _, _, centroid = compute_element_geometry(aero_mesh, element.node_refs)
+        axis_index = _axis_index_for_component(component_name, config)
+        section_node = _nearest_section_node(centroid, section_nodes, axis_index)
+        section_index = next(
+            index
+            for index, connection in enumerate(section_connections)
+            if connection.section_beam_nid == section_node.nid and connection.component_name == component_name
+        )
+        aero_element_ids_by_section[section_index].append(element.aerodynamic_eid)
+
+    for section_index, connection in enumerate(section_connections):
+        if aero_element_ids_by_section[section_index]:
+            continue
+        component_elements = elements_by_component.get(connection.component_name, [])
+        if not component_elements:
+            raise ValueError(
+                f"SPLINE section refgrid {connection.section_beam_nid} for component {connection.component_name!r} has no aerodynamic elements."
+            )
+        section_node_xyz = next(node.xyz for node in section_nodes_by_component[connection.component_name] if node.nid == connection.section_beam_nid)
+        nearest_element = min(
+            component_elements,
+            key=lambda element: _distance_squared(
+                compute_element_geometry(aero_mesh, element.node_refs)[2],
+                section_node_xyz,
+            ),
+        )
+        aero_element_ids_by_section[section_index].append(nearest_element.aerodynamic_eid)
+
+    elements_by_aero_eid = {
+        element.aerodynamic_eid: element
+        for element in aero_mesh.elements
+    }
+    for section_index, aerodynamic_eids in aero_element_ids_by_section.items():
+        for aerodynamic_eid in aerodynamic_eids:
+            element = elements_by_aero_eid[aerodynamic_eid]
+            for node_ref in element.node_refs:
+                aero_nodes_by_section[section_index].add(aero_mesh.node_by_ref(node_ref).aerodynamic_nid)
+        for aerodynamic_eid in aerodynamic_eids:
+            element = elements_by_aero_eid[aerodynamic_eid]
+            element_node_ids = {
+                aero_mesh.node_by_ref(node_ref).aerodynamic_nid
+                for node_ref in element.node_refs
+            }
+            if not element_node_ids.issubset(aero_nodes_by_section[section_index]):
+                raise ValueError(
+                    f"SPLINE section {section_index} contains an aerodynamic element whose AEGRID nodes are missing from its AELIST."
+                )
+    return (
+        {section_index: sorted(aero_nodes) for section_index, aero_nodes in aero_nodes_by_section.items()},
+        {section_index: sorted(set(aerodynamic_eids)) for section_index, aerodynamic_eids in aero_element_ids_by_section.items()},
+    )
 
 
 def write_spline_coupling(
@@ -23,6 +245,7 @@ def write_spline_coupling(
     config: ProjectConfig,
     output_path: str | Path,
     beam_model: EquivalentBeamModel | None = None,
+    structural_mesh: PreparedSurfaceMesh | None = None,
 ) -> Path:
     if not config.spline_enabled:
         return write_bulk_include(
@@ -32,13 +255,17 @@ def write_spline_coupling(
             size=resolve_bulk_field_size(config),
         )
 
+    aero_mesh = mesh
+    structural_mesh = structural_mesh or mesh
     model = new_bulk_model()
     prefix_lines = [
-        "$ Component-wise SPLINE6 coupling definitions\n",
-        "$ AERO_TO_SURFACE_SPLINE6\n",
+        "$ Section-wise SPLINE6 coupling definitions\n",
+        "$ AERO_TO_STRUCTURE_SECTION_SPLINE6\n",
         "$ CAERO is blank because the aerodynamic mesh is defined by AEGRID/AETRIA3/AEQUAD4.\n",
+        "$ Component AELIST/VSLIST entries are retained for compatibility; SPLINE6 uses section-level ids.\n",
     ]
-    for component_index, component in enumerate(mesh.components):
+
+    for component_index, component in enumerate(aero_mesh.components):
         vsurface_aelist_id = component_vsurface_aelist_id(config, component_index)
         prefix_lines.append(f"$ Component {component.component_name} from zone {component.zone_name}\n")
         add_reject_card_fields(
@@ -61,22 +288,71 @@ def write_spline_coupling(
                 ),
             ],
         )
+
+    if beam_model is None or not beam_model.rbe3_connections:
+        prefix_lines.append("$ No equivalent beam RBE3 connections were generated.\n")
+        return write_bulk_include(
+            model,
+            output_path,
+            prefix_lines=prefix_lines,
+            size=resolve_bulk_field_size(config),
+            card_comments=select_card_comments("AELIST"),
+        )
+
+    section_connections = list(beam_model.rbe3_connections)
+    structural_sets = _build_structural_section_sets(structural_mesh, beam_model, config, section_connections)
+    aero_nodes_by_section, aero_elements_by_section = _build_aero_section_sets(
+        aero_mesh,
+        beam_model,
+        config,
+        section_connections,
+    )
+
+    for section_index, connection in enumerate(section_connections):
+        aelist_id = config.section_spline_aelist_id_offset + section_index
+        vsurface_aelist_id = config.section_spline_vsurface_aelist_id_offset + section_index
+        struct_set_id = config.section_spline_struct_set_id_offset + section_index
+        spline_id = config.spline_id_offset + section_index
+        aerodynamic_node_ids = aero_nodes_by_section[section_index]
+        aerodynamic_element_ids = aero_elements_by_section[section_index]
+        structural_node_ids = structural_sets[section_index]
+        prefix_lines.append(
+            f"$ Section spline {spline_id}: component={connection.component_name}, refgrid={connection.refgrid}, "
+            f"aero_nodes={len(aerodynamic_node_ids)}, aero_elements={len(aerodynamic_element_ids)}, "
+            f"struct_nodes={len(structural_node_ids)}\n"
+        )
+        add_reject_card_fields(
+            model,
+            [
+                "AELIST",
+                aelist_id,
+                *compress_ids_to_thru_fields(aerodynamic_node_ids),
+            ],
+        )
+        add_reject_card_fields(
+            model,
+            [
+                "AELIST",
+                vsurface_aelist_id,
+                *compress_ids_to_thru_fields(aerodynamic_element_ids),
+            ],
+        )
         add_reject_card_fields(
             model,
             [
                 "SET1",
-                component.structural_set_id,
-                *compress_ids_to_thru_fields(component.structural_node_ids),
+                struct_set_id,
+                *compress_ids_to_thru_fields(structural_node_ids),
             ],
         )
 
         spline_fields: list[object] = [
             "SPLINE6",
-            component.spline_id,
+            spline_id,
             None,
-            component.aelist_id,
+            aelist_id,
             None,
-            component.structural_set_id,
+            struct_set_id,
             config.spline_dz,
             config.spline_method.upper(),
             config.spline_usage.upper(),

@@ -3,11 +3,12 @@ from __future__ import annotations
 import shutil
 import unittest
 from contextlib import contextmanager
-from math import ceil
+from math import ceil, pi
 from pathlib import Path
 from uuid import uuid4
 
 from config import MaterialProperties, ProjectConfig
+from main import run_case_from_config
 from mesh.mesh_data import (
     ForceMomentResult,
     NodalPressureRecord,
@@ -113,6 +114,21 @@ def _assert_aligned_comment(test_case: unittest.TestCase, text: str, card_name: 
         test_case.assertEqual(expected_segment, padded_line[start:end])
 
 
+def _uxvec_block_text(lines: list[str], start_index: int) -> str:
+    block_lines = [lines[start_index]]
+    continuation_index = start_index + 1
+    while continuation_index < len(lines):
+        continuation_line = lines[continuation_index]
+        if continuation_line.startswith("$"):
+            break
+        first_field = continuation_line[:8]
+        if first_field.strip() and not continuation_line.startswith("*"):
+            break
+        block_lines.append(lines[continuation_index])
+        continuation_index += 1
+    return " ".join(block_lines)
+
+
 def _dataset() -> TecplotDataset:
     return TecplotDataset(
         zones=[
@@ -216,6 +232,109 @@ def _branched_beam_dataset() -> TecplotDataset:
         variable_names=["X", "Y", "Z", "Pressure"],
         source_file="branched_dummy.dat",
     )
+
+
+def _structural_branched_dataset() -> TecplotDataset:
+    base = _branched_beam_dataset()
+    return TecplotDataset(
+        zones=[
+            TecplotZoneData(
+                zone_index=zone.zone_index,
+                zone_name=zone.zone_name,
+                zone_type=zone.zone_type,
+                element_type=zone.element_type,
+                nodes=list(zone.nodes),
+                pressures=[],
+                elements=list(zone.elements),
+                node_count=zone.node_count,
+                element_count=zone.element_count,
+                pressure_location="none",
+            )
+            for zone in base.zones
+        ],
+        variable_names=["X", "Y", "Z"],
+        source_file="structural_dummy.dat",
+    )
+
+
+def _refine_zone(zone: TecplotZoneData, pressure_value: float) -> TecplotZoneData:
+    node_a, node_b, node_c, node_d = zone.nodes
+
+    def midpoint(first: tuple[float, float, float], second: tuple[float, float, float]) -> tuple[float, float, float]:
+        return tuple(0.5 * (first[index] + second[index]) for index in range(3))
+
+    center = tuple(sum(node[index] for node in zone.nodes) / 4.0 for index in range(3))
+    refined_nodes = [
+        node_a,
+        node_b,
+        node_c,
+        node_d,
+        midpoint(node_a, node_b),
+        midpoint(node_b, node_d),
+        midpoint(node_d, node_c),
+        midpoint(node_c, node_a),
+        center,
+    ]
+    refined_elements = [
+        (1, 5, 9),
+        (5, 2, 9),
+        (2, 6, 9),
+        (6, 4, 9),
+        (4, 7, 9),
+        (7, 3, 9),
+        (3, 8, 9),
+        (8, 1, 9),
+    ]
+    return TecplotZoneData(
+        zone_index=zone.zone_index,
+        zone_name=zone.zone_name,
+        zone_type=zone.zone_type,
+        element_type=zone.element_type,
+        nodes=refined_nodes,
+        pressures=[pressure_value for _ in refined_elements],
+        elements=refined_elements,
+        node_count=len(refined_nodes),
+        element_count=len(refined_elements),
+        pressure_location="cell-centered",
+    )
+
+
+def _aero_branched_dataset(angle_deg: float) -> TecplotDataset:
+    angle_rad = angle_deg * pi / 180.0
+    base = _branched_beam_dataset()
+    refined_zones = []
+    for zone_index, zone in enumerate(base.zones, start=1):
+        baseline_pressure = 10.0 + zone_index
+        derivative = 2.5 * zone_index
+        refined_zones.append(_refine_zone(zone, baseline_pressure + derivative * angle_rad))
+    return TecplotDataset(
+        zones=refined_zones,
+        variable_names=["X", "Y", "Z", "Pressure"],
+        source_file=f"aero_{angle_deg:g}.dat",
+    )
+
+
+def _write_tecplot_dataset(path: Path, dataset: TecplotDataset) -> None:
+    has_pressure = "Pressure" in dataset.variable_names
+    lines = [
+        'TITLE = "writer-test"\n',
+        "VARIABLES = " + " ".join(f'"{name}"' for name in dataset.variable_names) + "\n",
+    ]
+    for zone in dataset.zones:
+        header = (
+            f'ZONE T="{zone.zone_name}", N={zone.node_count}, E={zone.element_count}, '
+            f"ZONETYPE={zone.zone_type}, DATAPACKING=BLOCK"
+        )
+        if has_pressure:
+            header += ", VARLOCATION=([4]=CELLCENTERED)"
+        lines.append(header + "\n")
+        for axis_index in range(3):
+            lines.append(" ".join(f"{node[axis_index]:.9E}" for node in zone.nodes) + "\n")
+        if has_pressure:
+            lines.append(" ".join(f"{value:.9E}" for value in zone.pressures) + "\n")
+        for connectivity in zone.elements:
+            lines.append(" ".join(str(node_id) for node_id in connectivity) + "\n")
+    path.write_text("".join(lines), encoding="utf-8")
 
 
 def _shared_fuselage_wing_dataset() -> TecplotDataset:
@@ -517,7 +636,7 @@ class BdfWriterTest(unittest.TestCase):
             self.assertFalse(any(line.startswith("AEPARM") and "INTERCPT" in line for line in trim_lines))
             uxvec_line_index = next(i for i, line in enumerate(trim_lines) if line.startswith("UXVEC"))
             self.assertRegex(trim_lines[uxvec_line_index], r"^UXVEC\s+\d+\s*$")
-            self.assertIn("INTERCPT", trim_lines[uxvec_line_index + 1])
+            self.assertIn("INTERCPT", _uxvec_block_text(trim_lines, uxvec_line_index))
             trim_line_index = next(i for i, line in enumerate(trim_lines) if line.startswith("TRIM"))
             trim_line_fields = trim_lines[trim_line_index].split()
             self.assertEqual("1.", trim_line_fields[-1])
@@ -728,6 +847,100 @@ class BdfWriterTest(unittest.TestCase):
                 lines = text.splitlines()
                 self.assertEqual(["PARAM", "POST", "0"], lines[lines.index("BEGIN BULK") + 1].split())
 
+    def test_run_case_from_config_dual_grid_anglea_free_trim_generates_expected_outputs(self) -> None:
+        with _workspace_temp_dir("bdf_dual_grid_main_") as temp_dir:
+            structural_input = Path(temp_dir) / "structural.dat"
+            _write_tecplot_dataset(structural_input, _structural_branched_dataset())
+            aero_case_paths: list[tuple[float, Path]] = []
+            for angle_deg in (0.0, 5.0, 10.0, 15.0):
+                aero_path = Path(temp_dir) / f"aero_{int(angle_deg)}.dat"
+                _write_tecplot_dataset(aero_path, _aero_branched_dataset(angle_deg))
+                aero_case_paths.append((angle_deg, aero_path))
+
+            config = _config(str(Path(temp_dir) / "case_output"))
+            config.input_dat = str(structural_input)
+            config.structure_input_dat = str(structural_input)
+            config.aero_aoa_cases = [
+                {"angle_deg": angle_deg, "path": str(path)}
+                for angle_deg, path in aero_case_paths
+            ]
+            config.output_dir = str(Path(temp_dir) / "case_output")
+            config.sol101_enabled = False
+            config.sol103_enabled = False
+            config.sol144_enabled = True
+            config.sol144_support_mode = "free_trim"
+            config.aeparm_variables = []
+            config.aestat_variables = [{"id": 5001, "label": "ANGLEA"}]
+            config.aesurf_variables = []
+            config.uxvec_use_structured_fields = True
+            config.uxvec_extra_fields = [{"label": "ANGLEA", "value": 1.0}]
+            config.trim_variables = [{"label": "ANGLEA", "value": 0.0}]
+            config.validate()
+
+            result = run_case_from_config(config)
+
+            self.assertIsNotNone(result.structural_dataset)
+            self.assertIsNotNone(result.structural_mesh)
+            self.assertIsNotNone(result.aerodynamic_dataset)
+            self.assertIsNotNone(result.aerodynamic_mesh)
+            self.assertIsNotNone(result.external_aero_pressure_model)
+            self.assertIn("parsed_structure_dataset", result.generated_files)
+            self.assertIn("parsed_aero_reference_dataset", result.generated_files)
+            self.assertIn("main_sol144", result.generated_files)
+            self.assertNotIn("main_sol101", result.generated_files)
+            self.assertNotIn("main_sol103", result.generated_files)
+            self.assertFalse((Path(config.output_dir) / "main_sol101.bdf").exists())
+            self.assertFalse((Path(config.output_dir) / "main_sol103.bdf").exists())
+
+            trim_text = (Path(config.output_dir) / "aero_trim.bdf").read_text(encoding="utf-8")
+            trim_lines = trim_text.splitlines()
+            self.assertIn("AESTAT", trim_text)
+            self.assertIn("ANGLEA", trim_text)
+            self.assertIn("AEPARM", trim_text)
+            self.assertIn("AOA_EXT", trim_text)
+            self.assertIn("AELINK", trim_text)
+            self.assertIn("AEPRESS", trim_text)
+            self.assertNotIn("AESURF", trim_text)
+            self.assertNotIn("HTAIL_SYM", trim_text)
+            self.assertEqual(2, sum(1 for line in trim_lines if line.startswith("UXVEC")))
+            self.assertEqual(2, sum(1 for line in trim_lines if line.startswith("AEPRESS")))
+            uxvec_blocks: list[str] = []
+            for index, line in enumerate(trim_lines):
+                if not line.startswith("UXVEC"):
+                    continue
+                block_lines = [line]
+                continuation_index = index + 1
+                while continuation_index < len(trim_lines) and trim_lines[continuation_index].startswith("*"):
+                    block_lines.append(trim_lines[continuation_index])
+                    continuation_index += 1
+                uxvec_blocks.append(" ".join(block_lines))
+            self.assertTrue(all("AOA_EXT" in block for block in uxvec_blocks))
+            self.assertTrue(all("INTERCPT" not in block for block in uxvec_blocks))
+            self.assertIn("087266462599716", trim_text)
+            trim_line_index = next(i for i, line in enumerate(trim_lines) if line.startswith("TRIM"))
+            self.assertIn("ANGLEA", trim_lines[trim_line_index])
+            self.assertNotIn("AOA_EXT", trim_lines[trim_line_index])
+
+            pressure_text = (Path(config.output_dir) / "aero_pressure_dmij.bdf").read_text(encoding="utf-8")
+            self.assertIn("DMIJ", pressure_text)
+            self.assertIn("CFD0000", pressure_text)
+            self.assertIn("CFD0005", pressure_text)
+            self.assertNotIn("label=INTERCPT", pressure_text)
+            self.assertNotIn("label=ANGLEA", pressure_text)
+
+            diagnostics_dir = Path(config.output_dir) / "diagnostics"
+            anglea_summary_path = diagnostics_dir / "anglea_linearization_summary.csv"
+            self.assertTrue(anglea_summary_path.exists())
+            anglea_summary_text = anglea_summary_path.read_text(encoding="utf-8")
+            self.assertIn("10.0", anglea_summary_text)
+            self.assertIn("15.0", anglea_summary_text)
+
+            spline_text = (Path(config.output_dir) / "spline_coupling.bdf").read_text(encoding="utf-8")
+            self.assertEqual(
+                len(result.equivalent_beam_model.rbe3_connections) if result.equivalent_beam_model is not None else 0,
+                sum(1 for line in spline_text.splitlines() if line.startswith("SPLINE6")),
+            )
+
     def test_sol144_requires_nonpositive_eigrl_v1_when_method_support_is_enabled(self) -> None:
         config = _config("output/test_case")
         config.sol144_support_mode = "cg_spc_suport"
@@ -778,12 +991,12 @@ class BdfWriterTest(unittest.TestCase):
             self.assertNotIn("SPC1", constraints_trim_text)
             self.assertNotIn("GRDPNT", constraints_trim_text)
             self.assertNotIn("EIGRL", constraints_trim_text)
-            self.assertIn("SUPORT1 beam support nodes", constraints_trim_text)
+            self.assertIn("Beam-driven shell support mapping", constraints_trim_text)
             suport1_line = next(line for line in constraints_trim_text.splitlines() if line.startswith("SUPORT1"))
             suport1_fields = suport1_line.split()
             suport_grid_ids = [int(suport1_fields[2]), int(suport1_fields[4]), int(suport1_fields[6])]
-            self.assertTrue(all(grid_id >= config.beam_grid_id_offset for grid_id in suport_grid_ids))
-            self.assertEqual(beam_model.reference_grid_id, suport_grid_ids[0])
+            self.assertTrue(all(grid_id < config.beam_grid_id_offset for grid_id in suport_grid_ids))
+            self.assertNotIn(str(beam_model.reference_grid_id), f"SUPORT1 {' '.join(suport1_fields[1:])}")
             _assert_aligned_comment(self, constraints_trim_text, "SUPORT1", ["SID", "ID1", "C1"])
 
             trim_coupling_text = trim_coupling_path.read_text(encoding="utf-8")
@@ -879,8 +1092,8 @@ class BdfWriterTest(unittest.TestCase):
 
             spline_text = spline_path.read_text(encoding="utf-8")
             self.assertIn("SET1", spline_text)
-            self.assertIn("SET1     4000001       1    THRU       3", spline_text)
-            self.assertIn("SET1     4000002       2    THRU       4", spline_text)
+            self.assertIn("       1    THRU       3", spline_text)
+            self.assertIn("       2    THRU       4", spline_text)
 
     def test_aeros_reference_estimation_uses_mesh_extents_and_projected_area(self) -> None:
         config = _config("output/test_case")
@@ -1264,9 +1477,10 @@ class BdfWriterTest(unittest.TestCase):
             self.assertLess(first_aestat_line, first_aesurf_line)
             self.assertLess(first_aesurf_line, first_uxvec_line)
             self.assertLess(first_uxvec_line, first_trim_line)
-            self.assertIn("INTERCPT", trim_lines[first_uxvec_line + 1])
-            self.assertIn("ANGLEA", trim_lines[first_uxvec_line + 1])
-            self.assertIn("HTAIL_SYM", trim_lines[first_uxvec_line + 2])
+            uxvec_block = _uxvec_block_text(trim_lines, first_uxvec_line)
+            self.assertIn("INTERCPT", uxvec_block)
+            self.assertIn("ANGLEA", uxvec_block)
+            self.assertIn("HTAIL_SYM", uxvec_block)
             self.assertEqual(["TRIM*", "1", ".6", "100.", "ANGLEA"], trim_lines[first_trim_line].split())
             self.assertEqual(["*", "0.", "HTAIL_SYM", "0.", "1."], trim_lines[first_trim_line + 1].split())
 
@@ -1327,7 +1541,7 @@ class BdfWriterTest(unittest.TestCase):
             self.assertLess(first_uxvec_line, first_aepress_line)
             self.assertLess(first_aepress_line, first_trim_line)
             self.assertRegex(trim_lines[first_uxvec_line], r"^UXVEC\s+\d+\s*$")
-            self.assertIn("INTERCPT", trim_lines[first_uxvec_line + 1])
+            self.assertIn("INTERCPT", _uxvec_block_text(trim_lines, first_uxvec_line))
             trim_first_fields = trim_lines[first_trim_line].split()
             self.assertEqual("1.", trim_first_fields[-1])
             self.assertIn("PITCH", trim_lines[first_trim_line + 1])

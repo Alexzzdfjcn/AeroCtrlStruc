@@ -136,6 +136,7 @@ def write_main_sol144(
         _param_post_line(config),
         f"{'PARAM':<8}{'K6ROT':<8}{100.0:>8.1f}",
         f"{'PARAM':<8}{'BAILOUT':<8}{-1:>8}",
+        "MDLPRM,MLTSPLIN,1",
         f"INCLUDE '{structure_filename}'",
         f"INCLUDE '{surface_beam_trim_coupling_filename}'",
         f"INCLUDE '{structure_constraints_filename}'",

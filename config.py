@@ -21,6 +21,13 @@ def _to_xyz(value: list[float] | tuple[float, float, float]) -> tuple[float, flo
     return float(value[0]), float(value[1]), float(value[2])
 
 
+def _normalize_float(value: Any, *, field_name: str) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{field_name} must be numeric. Got: {value!r}") from exc
+
+
 @dataclass
 class MaterialProperties:
     youngs_modulus: float = 70.0e9
@@ -32,7 +39,9 @@ class MaterialProperties:
 @dataclass
 class ProjectConfig:
     input_dat: str
-    output_dir: str
+    structure_input_dat: str = ""
+    aero_aoa_cases: list[dict[str, Any]] = field(default_factory=list)
+    output_dir: str = ""
     unit_system: str = "SI"
     reference_point: tuple[float, float, float] = (0.0, 0.0, 0.0)
     p_inf: float = 0.0
@@ -129,9 +138,13 @@ class ProjectConfig:
     spline_ncycle: int | None = None
     spline_augwei: float | None = None
     spline_aelist_id_offset: int = 3000001
+    section_spline_aelist_id_offset: int = 3100001
     spline_vsurface_aelist_id_offset: int = 3500001
+    section_spline_vsurface_aelist_id_offset: int = 3600001
     spline_struct_set_id_offset: int = 4000001
+    section_spline_struct_set_id_offset: int = 4100001
     spline_id_offset: int = 5000001
+    anglea_derivative_reference_deg: float = 5.0
     aeparm_variables: list[dict[str, Any]] = field(default_factory=list)
     aestat_variables: list[dict[str, Any]] = field(
         default_factory=lambda: [{"id": 5001, "label": "ANGLEA"}]
@@ -190,6 +203,7 @@ class ProjectConfig:
     nastran_executable: str = "nastran"
     nastran_command_args: list[str] = field(default_factory=list)
     nastran_timeout_seconds: int = 18000  # 5 小时
+    nastran_run_mode: str = "snapshot"
     nastran_output_subdir: str = "nastran_run"
     # ──────────────────────
     config_path: Path | None = None
@@ -262,6 +276,28 @@ class ProjectConfig:
         return _resolve(self.base_dir, self.input_dat)
 
     @property
+    def uses_dual_grid_inputs(self) -> bool:
+        return bool(str(self.structure_input_dat).strip() or self.aero_aoa_cases)
+
+    @property
+    def structure_input_dat_path(self) -> Path:
+        structure_input = str(self.structure_input_dat).strip()
+        return _resolve(self.base_dir, structure_input or self.input_dat)
+
+    @property
+    def aero_aoa_case_paths(self) -> list[tuple[float, Path]]:
+        return [
+            (float(item["angle_deg"]), _resolve(self.base_dir, item["path"]))
+            for item in self.aero_aoa_cases
+        ]
+
+    @property
+    def aero_reference_input_dat_path(self) -> Path:
+        if self.aero_aoa_cases:
+            return next(path for angle_deg, path in self.aero_aoa_case_paths if angle_deg == 0.0)
+        return self.input_dat_path
+
+    @property
     def output_dir_path(self) -> Path:
         return _resolve(self.base_dir, self.output_dir)
 
@@ -271,11 +307,51 @@ class ProjectConfig:
 
     @property
     def resolved_case_name(self) -> str:
-        return self.case_name or self.input_dat_path.stem
+        if self.case_name:
+            return self.case_name
+        return self.aero_reference_input_dat_path.stem if self.uses_dual_grid_inputs else self.input_dat_path.stem
 
     def validate(self) -> None:
-        if not self.input_dat:
+        if not str(self.input_dat).strip():
             raise ValueError("input_dat must be provided.")
+        if not str(self.output_dir).strip():
+            raise ValueError("output_dir must be provided.")
+        self.structure_input_dat = str(self.structure_input_dat).strip()
+        if self.uses_dual_grid_inputs and (not self.structure_input_dat or not self.aero_aoa_cases):
+            raise ValueError(
+                "Dual-grid input mode requires both structure_input_dat and aero_aoa_cases."
+            )
+        normalized_aoa_cases: list[dict[str, Any]] = []
+        seen_aoa_angles: set[float] = set()
+        for index, item in enumerate(self.aero_aoa_cases):
+            if not isinstance(item, dict):
+                raise ValueError("aero_aoa_cases entries must be objects with angle_deg and path.")
+            if "angle_deg" not in item or "path" not in item:
+                raise ValueError("Each aero_aoa_cases entry must define angle_deg and path.")
+            angle_deg = _normalize_float(item["angle_deg"], field_name=f"aero_aoa_cases[{index}].angle_deg")
+            path = str(item["path"]).strip()
+            if not path:
+                raise ValueError(f"aero_aoa_cases[{index}].path must be non-empty.")
+            if angle_deg in seen_aoa_angles:
+                raise ValueError(f"Duplicate aero_aoa_cases angle_deg detected: {angle_deg}")
+            seen_aoa_angles.add(angle_deg)
+            normalized_aoa_cases.append({"angle_deg": angle_deg, "path": path})
+        normalized_aoa_cases.sort(key=lambda item: item["angle_deg"])
+        self.aero_aoa_cases = normalized_aoa_cases
+        self.anglea_derivative_reference_deg = _normalize_float(
+            self.anglea_derivative_reference_deg,
+            field_name="anglea_derivative_reference_deg",
+        )
+        if self.anglea_derivative_reference_deg <= 0.0:
+            raise ValueError("anglea_derivative_reference_deg must be positive.")
+        if self.aero_aoa_cases:
+            available_angles = {item["angle_deg"] for item in self.aero_aoa_cases}
+            if 0.0 not in available_angles:
+                raise ValueError("aero_aoa_cases must contain a 0.0-degree reference case.")
+            if self.anglea_derivative_reference_deg not in available_angles:
+                raise ValueError(
+                    "aero_aoa_cases must contain the anglea_derivative_reference_deg case."
+                )
         if self.use_cp and self.q_inf == 0.0:
             raise ValueError("q_inf must be non-zero when use_cp is true.")
         if self.dmij_value_mode.lower() == "cp_per_q" and self.q_inf == 0.0:
@@ -334,6 +410,9 @@ class ProjectConfig:
             "beam_property_id_offset": self.beam_property_id_offset,
             "conm2_id_offset": self.conm2_id_offset,
             "rbe3_id_offset": self.rbe3_id_offset,
+            "section_spline_aelist_id_offset": self.section_spline_aelist_id_offset,
+            "section_spline_vsurface_aelist_id_offset": self.section_spline_vsurface_aelist_id_offset,
+            "section_spline_struct_set_id_offset": self.section_spline_struct_set_id_offset,
         }
         if any(value <= 0 for value in id_offsets.values()):
             raise ValueError("All grid/element/property/mass/RBE3 ID offsets must be positive.")
@@ -348,6 +427,17 @@ class ProjectConfig:
         ]
         if len(set(element_offsets)) != len(element_offsets):
             raise ValueError("Structural/aero/beam/mass/RBE3 element ID offsets must be unique.")
+        set_offsets = [
+            self.spline_aelist_id_offset,
+            self.section_spline_aelist_id_offset,
+            self.spline_vsurface_aelist_id_offset,
+            self.section_spline_vsurface_aelist_id_offset,
+            self.spline_struct_set_id_offset,
+            self.section_spline_struct_set_id_offset,
+            self.spline_id_offset,
+        ]
+        if len(set(set_offsets)) != len(set_offsets):
+            raise ValueError("Spline AELIST/SET1/SPLINE6 ID offsets must be unique.")
         if self.bdf_field_format.lower() not in {"small", "large"}:
             raise ValueError("bdf_field_format must be either 'small' or 'large'.")
         if self.support_mode.lower() not in {"cg_spc_suport", "free_trim", "none"}:
@@ -405,6 +495,12 @@ class ProjectConfig:
             raise ValueError("aepress_dmij_name must be 1 to 8 characters long.")
         if self.aepress_dmiji_name and len(self.aepress_dmiji_name) > 8:
             raise ValueError("aepress_dmiji_name must be at most 8 characters long.")
+        self.nastran_run_mode = str(self.nastran_run_mode).strip().lower()
+        if self.nastran_run_mode not in {"in_place", "snapshot"}:
+            raise ValueError("nastran_run_mode must be either 'in_place' or 'snapshot'.")
+        self.nastran_output_subdir = str(self.nastran_output_subdir).strip()
+        if self.nastran_run_mode == "snapshot" and not self.nastran_output_subdir:
+            raise ValueError("nastran_output_subdir must be non-empty when nastran_run_mode='snapshot'.")
         if not isinstance(self.aeparm_variables, list):
             raise ValueError("aeparm_variables must be a list.")
         normalized_aeparm_variables: list[dict[str, Any]] = []
@@ -657,6 +753,18 @@ class ProjectConfig:
         self.trim_variables = normalized_trim_variables
         self.trim_labels = trim_labels
         self.trim_values = trim_values
+        if self.uses_dual_grid_inputs and self.sol144_enabled and self.sol144_support_mode == "free_trim":
+            reserved_dual_grid_labels = {"AOA_EXT"}
+            configured_trim_labels = aeparm_labels | aestat_labels | aesurf_labels
+            conflicting_reserved_labels = reserved_dual_grid_labels.intersection(configured_trim_labels)
+            if conflicting_reserved_labels:
+                raise ValueError(
+                    "Dual-grid ANGLEA free-trim reserves helper labels "
+                    f"{sorted(reserved_dual_grid_labels)}. Conflicting configured labels: "
+                    f"{sorted(conflicting_reserved_labels)}"
+                )
+            if "ANGLEA" not in aestat_labels:
+                raise ValueError("Dual-grid ANGLEA free-trim requires an AESTAT label named ANGLEA.")
         if self.dmij_row_component not in {1, 2, 3, 5, 6}:
             raise ValueError("dmij_row_component must be one of 1, 2, 3, 5 or 6.")
         if self.dmij_value_mode.lower() not in {"cp_per_q", "actual_pressure"}:

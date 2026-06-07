@@ -6,12 +6,11 @@ from pathlib import Path
 from interpreter import ensure_project_interpreter
 
 from config import ProjectConfig
-from Nastran.aero_trim import write_aero_trim
-from Nastran.pynastran_adapter import require_pynastran
-from project_io.tecplot_reader import read_tecplot_surface, save_parsed_dataset
 from mesh.mesh_data import BuildResult
 from mesh.mesh_preprocess import prepare_surface_mesh
 from Nastran.aero_rigid_mesh import write_aero_rigid_mesh
+from Nastran.aero_trim import write_aero_trim
+from Nastran.anglea_pressure import build_anglea_pressure_model
 from Nastran.case_control import write_main_sol101, write_main_sol103, write_main_sol144
 from Nastran.dmij_writer import write_pressure_dmij
 from Nastran.equivalent_beam import (
@@ -20,6 +19,7 @@ from Nastran.equivalent_beam import (
     write_mass_summary_csv,
 )
 from Nastran.pressure_mapping import map_element_pressure_to_nodal
+from Nastran.pynastran_adapter import require_pynastran
 from Nastran.spline_writer import (
     write_spline_coupling,
     write_surface_beam_modal_coupling,
@@ -27,140 +27,201 @@ from Nastran.spline_writer import (
     write_surface_beam_trim_coupling,
 )
 from Nastran.structural_model import (
-    write_structural_model,
-    write_structural_model_modal,
     write_structure_constraints_modal,
     write_structure_constraints_spc,
     write_structure_constraints_trim,
+    write_structural_model,
+    write_structural_model_modal,
 )
 from Nastran.validation import build_validation_report, write_validation_csvs
+from project_io.tecplot_reader import (
+    read_tecplot_surface,
+    save_parsed_dataset,
+    validate_surface_dataset_compatibility,
+    validate_zone_name_alignment,
+)
+
+
+def _load_input_datasets(
+    config: ProjectConfig,
+) -> tuple[
+    object,
+    object,
+    dict[float, object],
+]:
+    if config.uses_dual_grid_inputs:
+        structural_dataset = read_tecplot_surface(config.structure_input_dat_path)
+        aerodynamic_case_paths = dict(config.aero_aoa_case_paths)
+        aerodynamic_datasets_by_angle = {
+            angle_deg: read_tecplot_surface(path)
+            for angle_deg, path in aerodynamic_case_paths.items()
+        }
+        aerodynamic_reference_dataset = aerodynamic_datasets_by_angle[0.0]
+        validate_zone_name_alignment(
+            structural_dataset,
+            aerodynamic_reference_dataset,
+            structural_label=str(config.structure_input_dat_path),
+            aerodynamic_label=str(config.aero_reference_input_dat_path),
+        )
+        for angle_deg, candidate_dataset in aerodynamic_datasets_by_angle.items():
+            validate_surface_dataset_compatibility(
+                aerodynamic_reference_dataset,
+                candidate_dataset,
+                reference_label=str(config.aero_reference_input_dat_path),
+                candidate_label=str(aerodynamic_case_paths[angle_deg]),
+            )
+        return structural_dataset, aerodynamic_reference_dataset, aerodynamic_datasets_by_angle
+
+    dataset = read_tecplot_surface(config.input_dat_path)
+    return dataset, dataset, {0.0: dataset}
 
 
 def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> BuildResult:
-    """Run the full Tecplot-to-Nastran preprocessing workflow for one case.
-
-    Parameters
-    ----------
-    config: 项目配置。
-    run_sol144: 若为 True，BDF 生成完成后自动调用 Nastran 运行 SOL 144。
-    """
+    """Run the Tecplot-to-Nastran preprocessing workflow for one case."""
 
     config.output_dir_path.mkdir(parents=True, exist_ok=True)
     require_pynastran()
 
-    dataset = read_tecplot_surface(config.input_dat_path)
-    prepared_mesh = prepare_surface_mesh(dataset, config)
-    equivalent_beam_model = build_equivalent_beam_model(prepared_mesh, config)
+    structural_dataset, aerodynamic_dataset, aerodynamic_datasets_by_angle = _load_input_datasets(config)
+
+    structural_mesh = prepare_surface_mesh(structural_dataset, config)
+    aerodynamic_meshes_by_angle = {
+        angle_deg: prepare_surface_mesh(dataset, config)
+        for angle_deg, dataset in aerodynamic_datasets_by_angle.items()
+    }
+    aerodynamic_mesh = aerodynamic_meshes_by_angle[0.0]
+    equivalent_beam_model = build_equivalent_beam_model(structural_mesh, config)
     if equivalent_beam_model is not None and equivalent_beam_model.reference_point_xyz is not None:
         config.reference_point = equivalent_beam_model.reference_point_xyz
-    pressure_mapping = map_element_pressure_to_nodal(prepared_mesh, config)
-    validation = build_validation_report(prepared_mesh, pressure_mapping, config)
 
+    if config.uses_dual_grid_inputs:
+        external_aero_pressure_model = build_anglea_pressure_model(aerodynamic_meshes_by_angle, config)
+        pressure_mapping = external_aero_pressure_model.reference_mapping
+    else:
+        external_aero_pressure_model = None
+        pressure_mapping = map_element_pressure_to_nodal(aerodynamic_mesh, config)
+    validation = build_validation_report(aerodynamic_mesh, pressure_mapping, config)
+
+    needs_sol101 = config.sol101_enabled
+    needs_sol103 = config.sol103_enabled
+    needs_sol144 = config.sol144_enabled
     generated_files: dict[str, Path] = {}
-    generated_files["parsed_dataset"] = save_parsed_dataset(
-        dataset,
-        config.output_dir_path / "parsed_dataset.pkl",
-    )
-    generated_files["structure_model"] = write_structural_model(
-        prepared_mesh,
-        config,
-        config.output_dir_path / "structure_model.bdf",
-        equivalent_beam_model,
-    )
-    generated_files["structure_model_modal"] = write_structural_model_modal(
-        prepared_mesh,
-        config,
-        config.output_dir_path / "structure_model_modal.bdf",
-        equivalent_beam_model,
-    )
-    generated_files["structure_constraints_spc"] = write_structure_constraints_spc(
-        config,
-        config.output_dir_path / "structure_constraints_spc.bdf",
-        prepared_mesh,
-        equivalent_beam_model,
-    )
-    generated_files["structure_constraints_trim"] = write_structure_constraints_trim(
-        config,
-        config.output_dir_path / "structure_constraints_trim.bdf",
-        prepared_mesh,
-        equivalent_beam_model,
-    )
-    generated_files["structure_constraints_modal"] = write_structure_constraints_modal(
-        config,
-        config.output_dir_path / "structure_constraints_modal.bdf",
-        prepared_mesh,
-        equivalent_beam_model,
-    )
-    generated_files["aero_rigid_mesh"] = write_aero_rigid_mesh(
-        prepared_mesh,
-        config,
-        config.output_dir_path / "aero_rigid_mesh.bdf",
-    )
-    generated_files["aero_trim"] = write_aero_trim(
-        prepared_mesh,
-        config,
-        config.output_dir_path / "aero_trim.bdf",
-    )
-    generated_files["aero_pressure_dmij"] = write_pressure_dmij(
-        pressure_mapping,
-        validation,
-        config,
-        config.output_dir_path / "aero_pressure_dmij.bdf",
-    )
-    generated_files["spline_coupling"] = write_spline_coupling(
-        prepared_mesh,
-        config,
-        config.output_dir_path / "spline_coupling.bdf",
-        equivalent_beam_model,
-    )
-    generated_files["surface_beam_rbe3"] = write_surface_beam_rbe3(
-        config,
-        config.output_dir_path / "surface_beam_rbe3.bdf",
-        equivalent_beam_model,
-    )
-    generated_files["surface_beam_trim_coupling"] = write_surface_beam_trim_coupling(
-        config,
-        config.output_dir_path / "surface_beam_trim_coupling.bdf",
-        equivalent_beam_model,
-    )
-    generated_files["surface_beam_modal_coupling"] = write_surface_beam_modal_coupling(
-        config,
-        config.output_dir_path / "surface_beam_modal_coupling.bdf",
-        equivalent_beam_model,
-    )
 
-    sol103_path = config.output_dir_path / "main_sol103.bdf"
-    if config.sol103_enabled:
-        generated_files["main_sol103"] = write_main_sol103(
-            config,
-            sol103_path,
-            "structure_model_modal.bdf",
-            "surface_beam_modal_coupling.bdf",
-            "structure_constraints_modal.bdf",
+    if config.uses_dual_grid_inputs:
+        generated_files["parsed_structure_dataset"] = save_parsed_dataset(
+            structural_dataset,
+            config.output_dir_path / "parsed_structure_dataset.pkl",
+        )
+        generated_files["parsed_aero_reference_dataset"] = save_parsed_dataset(
+            aerodynamic_dataset,
+            config.output_dir_path / "parsed_aero_reference_dataset.pkl",
         )
     else:
-        sol103_path.write_text("$ SOL103 generation disabled by configuration.\n", encoding="utf-8")
-        generated_files["main_sol103"] = sol103_path
+        generated_files["parsed_dataset"] = save_parsed_dataset(
+            aerodynamic_dataset,
+            config.output_dir_path / "parsed_dataset.pkl",
+        )
 
-    sol101_path = config.output_dir_path / "main_sol101.bdf"
-    if config.sol101_enabled:
+    if needs_sol101 or needs_sol144:
+        generated_files["structure_model"] = write_structural_model(
+            structural_mesh,
+            config,
+            config.output_dir_path / "structure_model.bdf",
+            equivalent_beam_model,
+        )
+    if needs_sol103:
+        generated_files["structure_model_modal"] = write_structural_model_modal(
+            structural_mesh,
+            config,
+            config.output_dir_path / "structure_model_modal.bdf",
+            equivalent_beam_model,
+        )
+    if needs_sol101:
+        generated_files["structure_constraints_spc"] = write_structure_constraints_spc(
+            config,
+            config.output_dir_path / "structure_constraints_spc.bdf",
+            structural_mesh,
+            equivalent_beam_model,
+        )
+    if needs_sol144:
+        generated_files["structure_constraints_trim"] = write_structure_constraints_trim(
+            config,
+            config.output_dir_path / "structure_constraints_trim.bdf",
+            structural_mesh,
+            equivalent_beam_model,
+        )
+    if needs_sol103 and config.sol103_boundary_mode != "free_free":
+        generated_files["structure_constraints_modal"] = write_structure_constraints_modal(
+            config,
+            config.output_dir_path / "structure_constraints_modal.bdf",
+            structural_mesh,
+            equivalent_beam_model,
+        )
+    if needs_sol144:
+        generated_files["aero_rigid_mesh"] = write_aero_rigid_mesh(
+            aerodynamic_mesh,
+            config,
+            config.output_dir_path / "aero_rigid_mesh.bdf",
+        )
+        generated_files["aero_trim"] = write_aero_trim(
+            aerodynamic_mesh,
+            config,
+            config.output_dir_path / "aero_trim.bdf",
+            external_pressure_model=external_aero_pressure_model,
+        )
+        generated_files["spline_coupling"] = write_spline_coupling(
+            aerodynamic_mesh,
+            config,
+            config.output_dir_path / "spline_coupling.bdf",
+            equivalent_beam_model,
+            structural_mesh=structural_mesh,
+        )
+        generated_files["surface_beam_trim_coupling"] = write_surface_beam_trim_coupling(
+            config,
+            config.output_dir_path / "surface_beam_trim_coupling.bdf",
+            equivalent_beam_model,
+        )
+    if needs_sol101:
+        generated_files["surface_beam_rbe3"] = write_surface_beam_rbe3(
+            config,
+            config.output_dir_path / "surface_beam_rbe3.bdf",
+            equivalent_beam_model,
+        )
+    if needs_sol103:
+        generated_files["surface_beam_modal_coupling"] = write_surface_beam_modal_coupling(
+            config,
+            config.output_dir_path / "surface_beam_modal_coupling.bdf",
+            equivalent_beam_model,
+        )
+    if needs_sol101 or needs_sol144:
+        generated_files["aero_pressure_dmij"] = write_pressure_dmij(
+            external_aero_pressure_model or pressure_mapping,
+            validation,
+            config,
+            config.output_dir_path / "aero_pressure_dmij.bdf",
+        )
+
+    if needs_sol101:
         generated_files["main_sol101"] = write_main_sol101(
             config,
-            sol101_path,
+            config.output_dir_path / "main_sol101.bdf",
             "structure_model.bdf",
             "surface_beam_rbe3.bdf",
             "structure_constraints_spc.bdf",
             "aero_pressure_dmij.bdf",
         )
-    else:
-        sol101_path.write_text("$ SOL101 generation disabled by configuration.\n", encoding="utf-8")
-        generated_files["main_sol101"] = sol101_path
-
-    sol144_path = config.output_dir_path / "main_sol144.bdf"
-    if config.sol144_enabled:
+    if needs_sol103:
+        generated_files["main_sol103"] = write_main_sol103(
+            config,
+            config.output_dir_path / "main_sol103.bdf",
+            "structure_model_modal.bdf",
+            "surface_beam_modal_coupling.bdf",
+            "structure_constraints_modal.bdf",
+        )
+    if needs_sol144:
         generated_files["main_sol144"] = write_main_sol144(
             config,
-            sol144_path,
+            config.output_dir_path / "main_sol144.bdf",
             "structure_model.bdf",
             "surface_beam_trim_coupling.bdf",
             "structure_constraints_trim.bdf",
@@ -169,15 +230,12 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
             "aero_pressure_dmij.bdf",
             "spline_coupling.bdf",
         )
-    else:
-        sol144_path.write_text("$ SOL144 generation disabled by configuration.\n", encoding="utf-8")
-        generated_files["main_sol144"] = sol144_path
 
     if config.export_csv:
         generated_files.update(
             write_validation_csvs(
                 validation,
-                pressure_mapping,
+                external_aero_pressure_model or pressure_mapping,
                 config.diagnostics_dir_path,
             )
         )
@@ -188,33 +246,37 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
             )
 
     result = BuildResult(
-        dataset=dataset,
-        prepared_mesh=prepared_mesh,
+        dataset=aerodynamic_dataset,
+        prepared_mesh=aerodynamic_mesh,
         equivalent_beam_model=equivalent_beam_model,
         pressure_mapping=pressure_mapping,
         validation=validation,
         output_dir=config.output_dir_path,
         generated_files=generated_files,
+        structural_dataset=structural_dataset if config.uses_dual_grid_inputs else None,
+        structural_mesh=structural_mesh if config.uses_dual_grid_inputs else None,
+        aerodynamic_dataset=aerodynamic_dataset if config.uses_dual_grid_inputs else None,
+        aerodynamic_mesh=aerodynamic_mesh if config.uses_dual_grid_inputs else None,
+        external_aero_pressure_model=external_aero_pressure_model,
     )
 
-    # ── 可选：运行 Nastran SOL 144 ────────────────────────────
-    if run_sol144 and config.sol144_enabled:
+    if run_sol144 and needs_sol144:
         from Nastran.runner import run_nastran
 
-        print(f"\n{'='*60}")
-        print(f" 调用 Nastran SOL 144")
-        print(f" BDF 目录: {config.output_dir_path}")
-        print(f"{'='*60}\n")
+        print(f"\n{'=' * 60}")
+        print(" Running Nastran SOL 144")
+        print(f" BDF directory: {config.output_dir_path}")
+        print(f"{'=' * 60}\n")
         run_result = run_nastran(config.output_dir_path, config)
         result.nastran_run = run_result
-        print(f"\n{'='*60}")
-        print(f" Nastran SOL 144 运行完成")
-        print(f" 输出目录: {run_result.run_dir}")
-        print(f" 耗时: {run_result.elapsed_seconds:.1f}s")
-        print(f" 返回码: {run_result.returncode}")
-        print(f"{'='*60}")
-    elif run_sol144 and not config.sol144_enabled:
-        print("警告: --run 已指定但 sol144_enabled=False，跳过 Nastran 运行。")
+        print(f"\n{'=' * 60}")
+        print(" Nastran SOL 144 finished")
+        print(f" Output directory: {run_result.run_dir}")
+        print(f" Elapsed: {run_result.elapsed_seconds:.1f}s")
+        print(f" Return code: {run_result.returncode}")
+        print(f"{'=' * 60}")
+    elif run_sol144 and not needs_sol144:
+        print("Warning: --run was requested but sol144_enabled is false, skipping Nastran.")
 
     return result
 
@@ -226,11 +288,34 @@ def run_case(config_path: str | Path, *, run_sol144: bool = False) -> BuildResul
 def print_case_summary(config_path: str | Path, result: BuildResult) -> None:
     config = ProjectConfig.from_json(config_path)
     print(f"Config: {Path(config_path).resolve()}")
-    print(f"Input: {config.input_dat_path}")
+    if config.uses_dual_grid_inputs:
+        print(f"Structural input: {config.structure_input_dat_path}")
+        print(f"Aerodynamic reference input: {config.aero_reference_input_dat_path}")
+        print("Aerodynamic AOA cases:")
+        for angle_deg, path in config.aero_aoa_case_paths:
+            print(f"  {angle_deg:g} deg: {path}")
+    else:
+        print(f"Input: {config.input_dat_path}")
     print(f"Output directory: {result.output_dir}")
-    print(f"Zone count: {len(result.dataset.zones)}")
-    print(f"Node count: {len(result.prepared_mesh.nodes)}")
-    print(f"Element count: {len(result.prepared_mesh.elements)}")
+    if config.uses_dual_grid_inputs and result.structural_dataset is not None and result.aerodynamic_dataset is not None:
+        assert result.structural_mesh is not None
+        assert result.aerodynamic_mesh is not None
+        print(f"Structural zone count: {len(result.structural_dataset.zones)}")
+        print(f"Structural node count: {len(result.structural_mesh.nodes)}")
+        print(f"Structural element count: {len(result.structural_mesh.elements)}")
+        print(f"Aerodynamic zone count: {len(result.aerodynamic_dataset.zones)}")
+        print(f"Aerodynamic node count: {len(result.aerodynamic_mesh.nodes)}")
+        print(f"Aerodynamic element count: {len(result.aerodynamic_mesh.elements)}")
+        if result.external_aero_pressure_model is not None:
+            for row in result.external_aero_pressure_model.linearization_rows:
+                print(
+                    f"ANGLEA linearization {row.angle_deg:g} deg: "
+                    f"pressure RMS={row.pressure_rms_error:.6g}, max={row.pressure_max_error:.6g}"
+                )
+    else:
+        print(f"Zone count: {len(result.dataset.zones)}")
+        print(f"Node count: {len(result.prepared_mesh.nodes)}")
+        print(f"Element count: {len(result.prepared_mesh.elements)}")
     if config.print_mass_summary and result.equivalent_beam_model is not None:
         for line in format_mass_summary_lines(result.equivalent_beam_model):
             print(line)
@@ -241,7 +326,7 @@ def print_case_summary(config_path: str | Path, result: BuildResult) -> None:
 
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Build structural and aerodynamic Nastran files from a Tecplot surface mesh."
+        description="Build structural and aerodynamic Nastran files from Tecplot surface meshes."
     )
     parser.add_argument(
         "--config",
@@ -253,7 +338,7 @@ def _parse_args() -> argparse.Namespace:
         "--run",
         action="store_true",
         default=False,
-        help="生成 BDF 后自动调用 Nastran 运行 SOL 144。",
+        help="Generate BDF files and then run Nastran SOL 144.",
     )
     return parser.parse_args()
 

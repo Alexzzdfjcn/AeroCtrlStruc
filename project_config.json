@@ -1,6 +1,25 @@
 {
-  "input_dat": "data/HTFJ/HTFJ_coarse.dat",
-  "output_dir": "output/HTFJ_coarse",
+  "input_dat": "data/HTFJ/Struc/HTFJ_coarse.dat",
+  "structure_input_dat": "data/HTFJ/Struc/HTFJ_coarse.dat",
+  "aero_aoa_cases": [
+    {
+      "angle_deg": 0.0,
+      "path": "data/HTFJ/AOA/0.dat"
+    },
+    {
+      "angle_deg": 5.0,
+      "path": "data/HTFJ/AOA/5.dat"
+    },
+    {
+      "angle_deg": 10.0,
+      "path": "data/HTFJ/AOA/10.dat"
+    },
+    {
+      "angle_deg": 15.0,
+      "path": "data/HTFJ/AOA/15.dat"
+    }
+  ],
+  "output_dir": "output/HTFJ_AOA_free_trim",
   "unit_system": "SI",
   "reference_point": [
     0.0,
@@ -28,8 +47,8 @@
   "case_name": "HTFJ_case",
   "export_csv": true,
   "spline_enabled": true,
-  "sol101_enabled": true,
-  "sol103_enabled": true,
+  "sol101_enabled": false,
+  "sol103_enabled": false,
   "sol144_enabled": true,
   "param_post": 0,
   "sol103_internal_coupling": "rigid_section_spider",
@@ -115,26 +134,7 @@
       "label": "ANGLEA"
     }
   ],
-  "aesurf_variables": [
-    {
-      "id": 6001,
-      "label": "HTAIL_SYM",
-      "cid1": 0,
-      "component_name_1": "shuiwei_left",
-      "cid2": 0,
-      "component_name_2": "shuiwei_right",
-      "eff": 1.0,
-      "ldw": "LDW",
-      "crefc": 1.0,
-      "crefs": 1.0,
-      "pllim": -0.5235987756,
-      "pulim": 0.5235987756,
-      "hmllim": null,
-      "hmulim": null,
-      "tqllim": null,
-      "tqulim": null
-    }
-  ],
+  "aesurf_variables": [],
   "aepress_mach": 0.6,
   "aepress_symxz": "ASYMM",
   "aepress_symxy": "ASYMM",
@@ -145,10 +145,6 @@
   "uxvec_extra_fields": [
     {
       "label": "ANGLEA",
-      "value": 1.0
-    },
-    {
-      "label": "HTAIL_SYM",
       "value": 1.0
     }
   ],
@@ -171,12 +167,9 @@
     {
       "label": "ANGLEA",
       "value": 0.0
-    },
-    {
-      "label": "HTAIL_SYM",
-      "value": 0.0
     }
   ],
+  "anglea_derivative_reference_deg": 5.0,
   "aeconfig_name": "RAERO",
   "aeuxref_mode": "TRIM",
   "aeros_acsid": 0,
@@ -201,5 +194,6 @@
   "nastran_executable": "nastran",
   "nastran_command_args": [],
   "nastran_timeout_seconds": 18000,
+  "nastran_run_mode": "in_place",
   "nastran_output_subdir": "nastran_run"
 }

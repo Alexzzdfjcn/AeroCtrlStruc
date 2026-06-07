@@ -198,6 +198,44 @@ class PressureMappingResult:
 
 
 @dataclass
+class ExternalAeroPressureColumn:
+    label: str
+    gcj: tuple[int, int]
+    values: list[float]
+    source_description: str = ""
+
+
+@dataclass
+class ExternalAeroPressureState:
+    uxvec_id: int
+    matrix_name: str
+    angle_deg: float
+    angle_rad: float
+    values: list[float]
+    source_description: str = ""
+
+
+@dataclass
+class PressureLinearizationDiagnostic:
+    angle_deg: float
+    pressure_rms_error: float
+    pressure_max_error: float
+    actual_force: tuple[float, float, float]
+    predicted_force: tuple[float, float, float]
+    actual_moment: tuple[float, float, float]
+    predicted_moment: tuple[float, float, float]
+
+
+@dataclass
+class ExternalAeroPressureModel:
+    reference_mapping: PressureMappingResult
+    columns: list[ExternalAeroPressureColumn] = field(default_factory=list)
+    states: list[ExternalAeroPressureState] = field(default_factory=list)
+    diagnostics: dict[str, Any] = field(default_factory=dict)
+    linearization_rows: list[PressureLinearizationDiagnostic] = field(default_factory=list)
+
+
+@dataclass
 class ValidationRow:
     element_ref: int
     zone_name: str
@@ -224,4 +262,9 @@ class BuildResult:
     validation: ValidationReport
     output_dir: Path
     generated_files: dict[str, Path]
-    nastran_run: RunResult | None = None  # 仅当调用 run_nastran() 时填充
+    structural_dataset: TecplotDataset | None = None
+    structural_mesh: PreparedSurfaceMesh | None = None
+    aerodynamic_dataset: TecplotDataset | None = None
+    aerodynamic_mesh: PreparedSurfaceMesh | None = None
+    external_aero_pressure_model: ExternalAeroPressureModel | None = None
+    nastran_run: RunResult | None = None  # Filled when run_nastran() executes.
