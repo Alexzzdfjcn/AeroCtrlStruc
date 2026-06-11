@@ -416,6 +416,26 @@ def write_structural_model_modal(
     )
 
 
+def write_structural_model_gui(
+    mesh: PreparedSurfaceMesh,
+    config: ProjectConfig,
+    output_path: str | Path,
+    beam_model: EquivalentBeamModel | None = None,
+) -> Path:
+    """Write result-display geometry without CONM2 follower objects."""
+
+    material_density = 0.0 if config.mass_model.lower() == "beam_conm2" else config.material_properties.density
+    return _write_structural_model_variant(
+        mesh,
+        config,
+        output_path,
+        beam_model,
+        material_density=material_density,
+        include_conm2=False,
+        density_comment_label="pyNastranGUI result-display model without CONM2",
+    )
+
+
 def write_structure_constraints_spc(
     config: ProjectConfig,
     output_path: str | Path,

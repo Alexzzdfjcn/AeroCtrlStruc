@@ -158,3 +158,20 @@ def write_main_sol144(
         case_control_lines=case_control_lines,
         bulk_lines=bulk_lines,
     )
+
+
+def write_main_gui(
+    config: ProjectConfig,
+    output_path: str | Path,
+    structure_filename: str,
+) -> Path:
+    """Write geometry-only deck for loading SOL144 OP2 results in pyNastranGUI."""
+
+    return write_case_control_deck(
+        output_path,
+        sol=101,
+        title=f"{config.resolved_case_name} pyNastranGUI result-display geometry",
+        executive_lines=[],
+        case_control_lines=["ECHO = NONE"],
+        bulk_lines=[f"INCLUDE '{structure_filename}'"],
+    )

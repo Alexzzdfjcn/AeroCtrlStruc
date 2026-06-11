@@ -23,7 +23,7 @@ from mesh.mesh_data import (
 from mesh.mesh_preprocess import prepare_surface_mesh
 from Nastran.aero_rigid_mesh import estimate_aeros_reference_values, write_aero_rigid_mesh
 from Nastran.aero_trim import write_aero_trim
-from Nastran.case_control import write_main_sol101, write_main_sol103, write_main_sol144
+from Nastran.case_control import write_main_gui, write_main_sol101, write_main_sol103, write_main_sol144
 from Nastran.dmij_writer import write_pressure_dmij
 from Nastran.equivalent_beam import build_equivalent_beam_model, format_mass_summary_lines
 from Nastran.pressure_mapping import map_element_pressure_to_nodal
@@ -40,6 +40,7 @@ from Nastran.structural_model import (
     select_free_trim_support_beam_nodes,
     select_free_trim_support_nodes,
     write_structural_model,
+    write_structural_model_gui,
     write_structural_model_modal,
     write_structure_constraints_modal,
     write_structure_constraints_spc,
@@ -549,6 +550,12 @@ class BdfWriterTest(unittest.TestCase):
                 Path(temp_dir) / "structure_model_modal.bdf",
                 beam_model,
             )
+            structure_gui_path = write_structural_model_gui(
+                mesh,
+                config,
+                Path(temp_dir) / "structure_model_gui.bdf",
+                beam_model,
+            )
             constraints_spc_path = write_structure_constraints_spc(
                 config,
                 Path(temp_dir) / "structure_constraints_spc.bdf",
@@ -617,6 +624,11 @@ class BdfWriterTest(unittest.TestCase):
                 pressure_path.name,
                 spline_path.name,
             )
+            gui_path = write_main_gui(
+                config,
+                Path(temp_dir) / "main_sol144_gui.bdf",
+                structure_gui_path.name,
+            )
 
             structure_model = read_bdf_no_xref(structure_path, punch=True)
             self.assertGreaterEqual(len(structure_model.nodes), 3)
@@ -637,6 +649,15 @@ class BdfWriterTest(unittest.TestCase):
             self.assertGreaterEqual(len(structure_modal_model.elements), 1)
             self.assertEqual(1, len(structure_modal_model.materials))
             self.assertGreaterEqual(len(structure_modal_model.properties), 1)
+
+            structure_gui_model = read_bdf_no_xref(structure_gui_path, punch=True)
+            self.assertEqual(len(structure_model.nodes), len(structure_gui_model.nodes))
+            self.assertEqual(len(structure_model.elements), len(structure_gui_model.elements))
+            self.assertEqual(0, len(structure_gui_model.masses))
+            self.assertFalse(
+                any(line.startswith("CONM2") for line in structure_gui_path.read_text(encoding="utf-8").splitlines())
+            )
+            self.assertIn("structure_model_gui.bdf", gui_path.read_text(encoding="utf-8"))
 
             structure_text = structure_path.read_text(encoding="utf-8")
             self.assertIn("GRID", structure_text)
@@ -987,6 +1008,8 @@ class BdfWriterTest(unittest.TestCase):
             self.assertIn("parsed_structure_dataset", result.generated_files)
             self.assertIn("parsed_aero_reference_dataset", result.generated_files)
             self.assertIn("main_sol144", result.generated_files)
+            self.assertIn("main_sol144_gui", result.generated_files)
+            self.assertIn("structure_model_gui", result.generated_files)
             self.assertNotIn("main_sol101", result.generated_files)
             self.assertNotIn("main_sol103", result.generated_files)
             self.assertFalse((Path(config.output_dir) / "main_sol101.bdf").exists())

@@ -11,7 +11,7 @@ from mesh.mesh_preprocess import prepare_surface_mesh
 from Nastran.aero_rigid_mesh import write_aero_rigid_mesh
 from Nastran.aero_trim import write_aero_trim
 from Nastran.anglea_pressure import build_anglea_pressure_model
-from Nastran.case_control import write_main_sol101, write_main_sol103, write_main_sol144
+from Nastran.case_control import write_main_gui, write_main_sol101, write_main_sol103, write_main_sol144
 from Nastran.dmij_writer import write_pressure_dmij
 from Nastran.equivalent_beam import (
     build_equivalent_beam_model,
@@ -32,6 +32,7 @@ from Nastran.structural_model import (
     write_structure_constraints_spc,
     write_structure_constraints_trim,
     write_structural_model,
+    write_structural_model_gui,
     write_structural_model_modal,
 )
 from Nastran.validation import build_validation_report, write_mesh_quality_csv, write_validation_csvs
@@ -128,6 +129,13 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
             structural_mesh,
             config,
             config.output_dir_path / "structure_model.bdf",
+            equivalent_beam_model,
+        )
+    if needs_sol144:
+        generated_files["structure_model_gui"] = write_structural_model_gui(
+            structural_mesh,
+            config,
+            config.output_dir_path / "structure_model_gui.bdf",
             equivalent_beam_model,
         )
     if needs_sol103:
@@ -230,6 +238,11 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
             "aero_trim.bdf",
             "aero_pressure_dmij.bdf",
             "spline_coupling.bdf",
+        )
+        generated_files["main_sol144_gui"] = write_main_gui(
+            config,
+            config.output_dir_path / "main_sol144_gui.bdf",
+            "structure_model_gui.bdf",
         )
 
     if config.export_csv:
