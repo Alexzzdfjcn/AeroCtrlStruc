@@ -623,6 +623,14 @@ class BdfWriterTest(unittest.TestCase):
             self.assertGreaterEqual(len(structure_model.elements), 1)
             self.assertEqual(1, len(structure_model.materials))
             self.assertGreaterEqual(len(structure_model.properties), 1)
+            for shell_property in structure_model.properties.values():
+                if shell_property.type != "PSHELL":
+                    continue
+                self.assertEqual(config.material_id, shell_property.mid1)
+                self.assertEqual(config.material_id, shell_property.mid2)
+                self.assertEqual(config.material_id, shell_property.mid3)
+                self.assertEqual(config.pshell_bending_inertia_ratio, shell_property.twelveIt3)
+                self.assertAlmostEqual(config.pshell_transverse_shear_ratio, shell_property.tst)
 
             structure_modal_model = read_bdf_no_xref(structure_modal_path, punch=True)
             self.assertGreaterEqual(len(structure_modal_model.nodes), 3)
@@ -681,6 +689,8 @@ class BdfWriterTest(unittest.TestCase):
             self.assertIn("PARAM", constraints_trim_text)
             self.assertIn("GRDPNT", constraints_trim_text)
             self.assertIn("SPC1", constraints_trim_text)
+            self.assertIn("single-point components 3 stabilization", constraints_trim_text)
+            self.assertTrue(any(line.startswith("SPC1") and line.split()[2] == "3" for line in constraints_trim_text.splitlines()))
             self.assertNotIn("SUPORT", constraints_trim_text)
             self.assertNotIn("SUPORT1", constraints_trim_text)
             _assert_aligned_comment(self, constraints_trim_text, "PARAM", ["N", "V1"])

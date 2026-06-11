@@ -6,7 +6,10 @@ CardCommentSpec = list[list[str]]
 
 CARD_COMMENT_FIELDS: dict[str, CardCommentSpec] = {
     "MAT1": [["MID", "E", "G", "NU", "RHO", "A", "TREF", "GE"]],
-    "PSHELL": [["PID", "MID1", "T"]],
+    "PSHELL": [
+        ["PID", "MID1", "T", "MID2", "12I/T3", "MID3", "TS/T", "NSM"],
+        ["Z1", "Z2", "MID4"],
+    ],
     "GRID": [["NID", "CP", "X1", "X2", "X3", "CD", "PS", "SEID"]],
     "CTRIA3": [["EID", "PID", "G1", "G2", "G3"]],
     "CQUAD4": [["EID", "PID", "G1", "G2", "G3", "G4"]],

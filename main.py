@@ -34,7 +34,7 @@ from Nastran.structural_model import (
     write_structural_model,
     write_structural_model_modal,
 )
-from Nastran.validation import build_validation_report, write_validation_csvs
+from Nastran.validation import build_validation_report, write_mesh_quality_csv, write_validation_csvs
 from project_io.tecplot_reader import (
     read_tecplot_surface,
     save_parsed_dataset,
@@ -85,9 +85,9 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
 
     structural_dataset, aerodynamic_dataset, aerodynamic_datasets_by_angle = _load_input_datasets(config)
 
-    structural_mesh = prepare_surface_mesh(structural_dataset, config)
+    structural_mesh = prepare_surface_mesh(structural_dataset, config, mesh_role="structural")
     aerodynamic_meshes_by_angle = {
-        angle_deg: prepare_surface_mesh(dataset, config)
+        angle_deg: prepare_surface_mesh(dataset, config, mesh_role="aero")
         for angle_deg, dataset in aerodynamic_datasets_by_angle.items()
     }
     aerodynamic_mesh = aerodynamic_meshes_by_angle[0.0]
@@ -239,6 +239,11 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
                 external_aero_pressure_model or pressure_mapping,
                 config.diagnostics_dir_path,
             )
+        )
+        generated_files["structural_element_quality_csv"] = write_mesh_quality_csv(
+            structural_mesh,
+            config,
+            config.diagnostics_dir_path / "structural_element_quality.csv",
         )
         if needs_sol144:
             generated_files["bdf_reference_check_csv"] = write_bdf_reference_check_csv(

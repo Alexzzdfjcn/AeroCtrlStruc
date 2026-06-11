@@ -43,7 +43,7 @@ def _config(output_dir: str) -> ProjectConfig:
 
 def _write_solver_outputs(cwd: Path, bdf_filename: str) -> None:
     stem = Path(bdf_filename).stem
-    (cwd / f"{stem}.f06").write_text("MSC Nastran test output\nSolver completed normally.\n", encoding="utf-8")
+    (cwd / f"{stem}.f06").write_text("MSC Nastran test output\n* * * END OF JOB * * *\n", encoding="utf-8")
     (cwd / f"{stem}.log").write_text("solver log\n", encoding="utf-8")
     (cwd / f"{stem}.op2").write_bytes(b"op2")
 
@@ -120,3 +120,21 @@ class RunnerTest(unittest.TestCase):
         config.nastran_run_mode = "bad_mode"
         with self.assertRaisesRegex(ValueError, "nastran_run_mode must be either 'in_place' or 'snapshot'."):
             config.validate()
+
+    def test_run_nastran_rejects_incomplete_f06_even_with_zero_return_code(self) -> None:
+        with _workspace_temp_dir("runner_incomplete_") as bdf_dir:
+            (bdf_dir / "main_sol144.bdf").write_text("SOL 144\nCEND\nBEGIN BULK\nENDDATA\n", encoding="utf-8")
+            config = _config(str(bdf_dir))
+            config.validate()
+
+            def _fake_run(cmd, **kwargs):
+                cwd = Path(kwargs["cwd"])
+                (cwd / "main_sol144.f06").write_text("MAIN: Exception access violation\n", encoding="utf-8")
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+            with (
+                patch("Nastran.runner.runner.shutil.which", return_value="nastran"),
+                patch("Nastran.runner.runner.subprocess.run", side_effect=_fake_run),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "does not contain 'END OF JOB'"):
+                    run_nastran(bdf_dir, config)

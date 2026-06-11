@@ -77,6 +77,12 @@ class ProjectConfig:
     mapping_method: str = "area_weighted"
     coordinate_scale: float = 100.0
     merge_structural_coincident_nodes: bool = True
+    structural_triangle_quad_merge_enabled: bool = False
+    structural_triangle_quad_merge_min_triangle_aspect: float = 20.0
+    structural_triangle_quad_merge_max_quad_aspect: float = 10.0
+    structural_triangle_quad_merge_min_improvement: float = 5.0
+    structural_triangle_quad_merge_min_quad_angle_deg: float = 0.1
+    structural_triangle_quad_merge_max_quad_angle_deg: float = 179.9
     mass_model: str = "beam_conm2"
     print_mass_summary: bool = True
     beam_element_type: str = "CBAR"
@@ -126,6 +132,8 @@ class ProjectConfig:
     aerodynamic_cp: int = 0
     default_thickness: float = 0.01
     material_id: int = 1
+    pshell_bending_inertia_ratio: float = 1.0
+    pshell_transverse_shear_ratio: float = 5.0 / 6.0
     spline_usage: str = "BOTH"
     spline_method: str = "FPS6"
     spline_methvs: str = "VS6"
@@ -174,6 +182,7 @@ class ProjectConfig:
     spc_id: int = 1
     reference_spc_components: str = "1246"
     body_spc1_components: str = "246"
+    sol144_stabilization_spc_components: str = "3"
     reference_suport_components: str = "35"
     sol144_trim_refgrid_components: str = "123456"
     sol144_trim_independent_components: str = "123"
@@ -366,6 +375,54 @@ class ProjectConfig:
         self.param_post = int(self.param_post)
         if self.coordinate_scale <= 0.0:
             raise ValueError("coordinate_scale must be positive.")
+        self.pshell_bending_inertia_ratio = _normalize_float(
+            self.pshell_bending_inertia_ratio,
+            field_name="pshell_bending_inertia_ratio",
+        )
+        self.pshell_transverse_shear_ratio = _normalize_float(
+            self.pshell_transverse_shear_ratio,
+            field_name="pshell_transverse_shear_ratio",
+        )
+        if self.pshell_bending_inertia_ratio <= 0.0:
+            raise ValueError("pshell_bending_inertia_ratio must be positive.")
+        if self.pshell_transverse_shear_ratio <= 0.0:
+            raise ValueError("pshell_transverse_shear_ratio must be positive.")
+        self.structural_triangle_quad_merge_enabled = bool(self.structural_triangle_quad_merge_enabled)
+        self.structural_triangle_quad_merge_min_triangle_aspect = _normalize_float(
+            self.structural_triangle_quad_merge_min_triangle_aspect,
+            field_name="structural_triangle_quad_merge_min_triangle_aspect",
+        )
+        self.structural_triangle_quad_merge_max_quad_aspect = _normalize_float(
+            self.structural_triangle_quad_merge_max_quad_aspect,
+            field_name="structural_triangle_quad_merge_max_quad_aspect",
+        )
+        self.structural_triangle_quad_merge_min_improvement = _normalize_float(
+            self.structural_triangle_quad_merge_min_improvement,
+            field_name="structural_triangle_quad_merge_min_improvement",
+        )
+        self.structural_triangle_quad_merge_min_quad_angle_deg = _normalize_float(
+            self.structural_triangle_quad_merge_min_quad_angle_deg,
+            field_name="structural_triangle_quad_merge_min_quad_angle_deg",
+        )
+        self.structural_triangle_quad_merge_max_quad_angle_deg = _normalize_float(
+            self.structural_triangle_quad_merge_max_quad_angle_deg,
+            field_name="structural_triangle_quad_merge_max_quad_angle_deg",
+        )
+        if self.structural_triangle_quad_merge_min_triangle_aspect <= 0.0:
+            raise ValueError("structural_triangle_quad_merge_min_triangle_aspect must be positive.")
+        if self.structural_triangle_quad_merge_max_quad_aspect <= 0.0:
+            raise ValueError("structural_triangle_quad_merge_max_quad_aspect must be positive.")
+        if self.structural_triangle_quad_merge_min_improvement < 0.0:
+            raise ValueError("structural_triangle_quad_merge_min_improvement must be non-negative.")
+        if not 0.0 < self.structural_triangle_quad_merge_min_quad_angle_deg < 180.0:
+            raise ValueError("structural_triangle_quad_merge_min_quad_angle_deg must be between 0 and 180.")
+        if not 0.0 < self.structural_triangle_quad_merge_max_quad_angle_deg < 180.0:
+            raise ValueError("structural_triangle_quad_merge_max_quad_angle_deg must be between 0 and 180.")
+        if self.structural_triangle_quad_merge_min_quad_angle_deg >= self.structural_triangle_quad_merge_max_quad_angle_deg:
+            raise ValueError(
+                "structural_triangle_quad_merge_min_quad_angle_deg must be less than "
+                "structural_triangle_quad_merge_max_quad_angle_deg."
+            )
         if self.mass_model.lower() not in {"beam_conm2", "shell"}:
             raise ValueError("mass_model must be either 'beam_conm2' or 'shell'.")
         if self.beam_element_type.upper() not in {"CBAR", "CBEAM"}:
@@ -480,6 +537,7 @@ class ProjectConfig:
         for field_name in (
             "reference_spc_components",
             "body_spc1_components",
+            "sol144_stabilization_spc_components",
             "reference_suport_components",
         ):
             components = str(getattr(self, field_name)).strip()

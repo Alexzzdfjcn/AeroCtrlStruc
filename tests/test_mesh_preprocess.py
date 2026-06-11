@@ -157,6 +157,44 @@ class MeshPreprocessTest(unittest.TestCase):
         self.assertNotEqual(mesh.nodes[1].structural_nid, mesh.nodes[3].structural_nid)
         self.assertEqual(mesh.nodes[2].structural_nid, mesh.nodes[4].structural_nid)
 
+    def test_structural_triangle_quad_merge_only_applies_to_structural_role(self) -> None:
+        dataset = TecplotDataset(
+            zones=[
+                TecplotZoneData(
+                    zone_index=1,
+                    zone_name="zoneA",
+                    zone_type="FETriangle",
+                    element_type="CTRIA3",
+                    nodes=[
+                        (0.0, 0.0, 0.0),
+                        (1.0, 0.0, 0.0),
+                        (1.0, 1.0, 0.0),
+                        (0.0, 1.0, 0.0),
+                    ],
+                    pressures=[1.0, 2.0],
+                    elements=[(1, 2, 3), (1, 3, 4)],
+                    node_count=4,
+                    element_count=2,
+                    pressure_location="cell-centered",
+                ),
+            ],
+            variable_names=["X", "Y", "Z", "Pressure"],
+            source_file="quad_merge.dat",
+        )
+        config = _config()
+        config.structural_triangle_quad_merge_enabled = True
+        config.structural_triangle_quad_merge_min_triangle_aspect = 1.0
+        config.structural_triangle_quad_merge_max_quad_aspect = 2.0
+        config.structural_triangle_quad_merge_min_improvement = 0.0
+
+        structural_mesh = prepare_surface_mesh(dataset, config, mesh_role="structural")
+        aero_mesh = prepare_surface_mesh(dataset, config, mesh_role="aero")
+
+        self.assertEqual(1, len(structural_mesh.elements))
+        self.assertEqual("CQUAD4", structural_mesh.elements[0].element_type)
+        self.assertEqual(2, len(aero_mesh.elements))
+        self.assertTrue(all(element.element_type == "CTRIA3" for element in aero_mesh.elements))
+
 
 if __name__ == "__main__":
     unittest.main()

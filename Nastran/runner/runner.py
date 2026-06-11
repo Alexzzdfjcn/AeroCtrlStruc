@@ -128,11 +128,15 @@ def run_nastran(
         )
 
     fatal_lines: list[str] = []
+    completed_normally = False
     try:
         with f06_path.open("r", encoding="utf-8", errors="replace") as fh:
             for line in fh:
-                if "FATAL" in line.upper():
+                upper_line = line.upper()
+                if "FATAL" in upper_line:
                     fatal_lines.append(line.rstrip())
+                if "END OF JOB" in upper_line:
+                    completed_normally = True
     except OSError:
         pass
 
@@ -142,6 +146,16 @@ def run_nastran(
         raise RuntimeError(
             f"Nastran completed but f06 contains {len(fatal_lines)} fatal line(s):\n"
             f"{preview}"
+        )
+    if not completed_normally:
+        raise RuntimeError(
+            "Nastran did not complete normally: f06 does not contain 'END OF JOB'.\n"
+            f"F06: {f06_path}\n"
+            f"Return code: {returncode}\n"
+            f"--- stdout (last 2000 chars) ---\n"
+            f"{stdout[-2000:] if stdout else '(empty)'}\n"
+            f"--- stderr (last 2000 chars) ---\n"
+            f"{stderr[-2000:] if stderr else '(empty)'}"
         )
 
     return RunResult(

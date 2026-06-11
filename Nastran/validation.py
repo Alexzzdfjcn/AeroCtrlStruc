@@ -150,3 +150,46 @@ def write_validation_csvs(
         files["anglea_linearization_summary_csv"] = anglea_csv
 
     return files
+
+
+def write_mesh_quality_csv(
+    mesh: PreparedSurfaceMesh,
+    config: ProjectConfig,
+    output_path: str | Path,
+) -> Path:
+    rows, _ = evaluate_mesh_quality(
+        mesh,
+        reference_point=config.reference_point,
+        min_area=config.min_area,
+        expected_normal_direction=config.expected_normal_direction,
+    )
+    target_path = Path(output_path)
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    with target_path.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(
+            [
+                "element_ref",
+                "structural_eid",
+                "aerodynamic_eid",
+                "zone_name",
+                "element_type",
+                "area",
+                "aspect_ratio",
+                "normal_dot",
+            ]
+        )
+        for element, row in zip(mesh.elements, rows):
+            writer.writerow(
+                [
+                    row.element_ref,
+                    element.structural_eid,
+                    element.aerodynamic_eid,
+                    row.zone_name,
+                    row.element_type,
+                    row.area,
+                    row.aspect_ratio,
+                    row.normal_dot,
+                ]
+            )
+    return target_path

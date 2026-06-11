@@ -259,6 +259,10 @@ def _write_structural_model_variant(
             component.structural_pid,
             mid1=config.material_id,
             t=component.thickness,
+            mid2=config.material_id,
+            twelveIt3=config.pshell_bending_inertia_ratio,
+            mid3=config.material_id,
+            tst=config.pshell_transverse_shear_ratio,
         )
 
     unique_structural_nodes: dict[int, PreparedNode] = {}
@@ -514,11 +518,20 @@ def write_structure_constraints_trim(
         ) = _cg_support_data(config, beam_model)
         model.add_param("GRDPNT", [reference_grid_id])
         model.add_spc1(config.spc_id, config.reference_spc_components, reference_shell_nids)
+        vertical_stabilization_nid = reference_shell_nids[0]
+        model.add_spc1(
+            config.spc_id,
+            config.sol144_stabilization_spc_components,
+            [vertical_stabilization_nid],
+        )
         model.add_spc1(config.spc_id, config.body_spc1_components, body_shell_nids)
         prefix_lines.extend(
             [
                 *support_comment_lines,
                 f"$ PARAM GRDPNT uses reference_grid_id={reference_grid_id}\n",
+                f"$ SPC1 {config.spc_id}: single-point components "
+                f"{config.sol144_stabilization_spc_components} stabilization at shell GRID "
+                f"{vertical_stabilization_nid}\n",
                 "$ cg_spc_suport uses SPC trim stabilization only to avoid UM/UR DOF overlap.\n",
             ]
         )

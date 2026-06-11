@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from .mesh_data import PreparedSurfaceMesh, ValidationRow
-from .normals import compute_element_geometry, norm, vector_sub
+from .normals import compute_element_geometry, cross, norm, vector_sub
 
 
 def edge_length(a: tuple[float, float, float], b: tuple[float, float, float]) -> float:
@@ -13,7 +13,21 @@ def aspect_ratio(points: list[tuple[float, float, float]]) -> float:
     positive_lengths = [length for length in lengths if length > 0.0]
     if not positive_lengths:
         return float("inf")
-    return max(positive_lengths) / min(positive_lengths)
+    if len(points) < 3:
+        return max(positive_lengths) / min(positive_lengths)
+    area_twice_vector = (0.0, 0.0, 0.0)
+    for index in range(1, len(points) - 1):
+        triangle_area_twice = cross(vector_sub(points[index], points[0]), vector_sub(points[index + 1], points[0]))
+        area_twice_vector = (
+            area_twice_vector[0] + triangle_area_twice[0],
+            area_twice_vector[1] + triangle_area_twice[1],
+            area_twice_vector[2] + triangle_area_twice[2],
+        )
+    area_twice = norm(area_twice_vector)
+    if area_twice <= 0.0:
+        return float("inf")
+    longest_edge = max(positive_lengths)
+    return longest_edge * longest_edge / area_twice
 
 
 def evaluate_mesh_quality(
