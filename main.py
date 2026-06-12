@@ -18,6 +18,7 @@ from Nastran.equivalent_beam import (
     format_mass_summary_lines,
     write_mass_summary_csv,
 )
+from Nastran.internal_structure import augment_with_internal_structure, write_internal_structure_summary_csv
 from Nastran.pressure_mapping import map_element_pressure_to_nodal
 from Nastran.pynastran_adapter import require_pynastran
 from Nastran.reference_check import write_bdf_reference_check_csv
@@ -93,6 +94,7 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
     }
     aerodynamic_mesh = aerodynamic_meshes_by_angle[0.0]
     equivalent_beam_model = build_equivalent_beam_model(structural_mesh, config)
+    equivalent_beam_model = augment_with_internal_structure(structural_mesh, equivalent_beam_model, config)
     if equivalent_beam_model is not None and equivalent_beam_model.reference_point_xyz is not None:
         config.reference_point = equivalent_beam_model.reference_point_xyz
 
@@ -272,6 +274,11 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
                 equivalent_beam_model,
                 config.diagnostics_dir_path / "mass_summary.csv",
             )
+            if equivalent_beam_model.internal_structure_summary:
+                generated_files["internal_structure_summary_csv"] = write_internal_structure_summary_csv(
+                    equivalent_beam_model,
+                    config.diagnostics_dir_path / "internal_structure_summary.csv",
+                )
 
     result = BuildResult(
         dataset=aerodynamic_dataset,

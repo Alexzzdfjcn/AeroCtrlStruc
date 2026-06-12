@@ -121,6 +121,35 @@ class ProjectConfig:
     beam_property_id_offset: int = 8000001
     conm2_id_offset: int = 9000001
     rbe3_id_offset: int = 10000001
+    internal_structure_enabled: bool = False
+    internal_structure_grid_id_offset: int = 11000001
+    internal_structure_element_id_offset: int = 12000001
+    internal_structure_property_id_offset: int = 13000001
+    internal_structure_rbe3_id_offset: int = 14000001
+    internal_structure_skin_connection_count: int = 4
+    wing_spar_chord_fractions: list[float] = field(default_factory=lambda: [0.2, 0.65])
+    wing_rib_span_fractions: list[float] = field(
+        default_factory=lambda: [0.0, 0.12, 0.25, 0.4, 0.58, 0.78, 1.0]
+    )
+    wing_rib_chord_fractions: list[float] = field(default_factory=lambda: [0.05, 0.2, 0.65, 0.95])
+    fuselage_frame_x_fractions: list[float] = field(
+        default_factory=lambda: [0.08, 0.18, 0.3, 0.43, 0.56, 0.7, 0.84, 0.94]
+    )
+    fuselage_longeron_angles_deg: list[float] = field(
+        default_factory=lambda: [0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0]
+    )
+    internal_wing_spar_area: float = 0.008
+    internal_wing_spar_i1: float = 2.0e-4
+    internal_wing_spar_i2: float = 8.0e-5
+    internal_wing_rib_area: float = 0.004
+    internal_wing_rib_i1: float = 8.0e-5
+    internal_wing_rib_i2: float = 3.0e-5
+    internal_fuselage_frame_area: float = 0.006
+    internal_fuselage_frame_i1: float = 1.2e-4
+    internal_fuselage_frame_i2: float = 6.0e-5
+    internal_fuselage_longeron_area: float = 0.005
+    internal_fuselage_longeron_i1: float = 8.0e-5
+    internal_fuselage_longeron_i2: float = 4.0e-5
     bdf_field_format: str = "small"
     component_name_map: dict[str, str] = field(default_factory=dict)
     min_area: float = 1.0e-12
@@ -449,6 +478,46 @@ class ProjectConfig:
                 )
         if self.beam_attach_tolerance <= 0.0:
             raise ValueError("beam_attach_tolerance must be positive.")
+        self.internal_structure_enabled = bool(self.internal_structure_enabled)
+        self.internal_structure_skin_connection_count = int(self.internal_structure_skin_connection_count)
+        if self.internal_structure_skin_connection_count < 3:
+            raise ValueError("internal_structure_skin_connection_count must be >= 3.")
+        for field_name in (
+            "wing_spar_chord_fractions",
+            "wing_rib_span_fractions",
+            "wing_rib_chord_fractions",
+            "fuselage_frame_x_fractions",
+        ):
+            values = sorted({_normalize_float(value, field_name=field_name) for value in getattr(self, field_name)})
+            if len(values) < 2 or any(value < 0.0 or value > 1.0 for value in values):
+                raise ValueError(f"{field_name} must contain at least two unique values between 0 and 1.")
+            setattr(self, field_name, values)
+        self.fuselage_longeron_angles_deg = sorted(
+            {
+                _normalize_float(value, field_name="fuselage_longeron_angles_deg") % 360.0
+                for value in self.fuselage_longeron_angles_deg
+            }
+        )
+        if len(self.fuselage_longeron_angles_deg) < 3:
+            raise ValueError("fuselage_longeron_angles_deg must contain at least three unique angles.")
+        for field_name in (
+            "internal_wing_spar_area",
+            "internal_wing_spar_i1",
+            "internal_wing_spar_i2",
+            "internal_wing_rib_area",
+            "internal_wing_rib_i1",
+            "internal_wing_rib_i2",
+            "internal_fuselage_frame_area",
+            "internal_fuselage_frame_i1",
+            "internal_fuselage_frame_i2",
+            "internal_fuselage_longeron_area",
+            "internal_fuselage_longeron_i1",
+            "internal_fuselage_longeron_i2",
+        ):
+            value = _normalize_float(getattr(self, field_name), field_name=field_name)
+            if value <= 0.0:
+                raise ValueError(f"{field_name} must be positive.")
+            setattr(self, field_name, value)
         normalized_pairs: list[list[str]] = []
         for pair_index, pair in enumerate(self.beam_symmetric_component_pairs):
             if len(pair) != 2:
@@ -473,6 +542,10 @@ class ProjectConfig:
             "beam_property_id_offset": self.beam_property_id_offset,
             "conm2_id_offset": self.conm2_id_offset,
             "rbe3_id_offset": self.rbe3_id_offset,
+            "internal_structure_grid_id_offset": self.internal_structure_grid_id_offset,
+            "internal_structure_element_id_offset": self.internal_structure_element_id_offset,
+            "internal_structure_property_id_offset": self.internal_structure_property_id_offset,
+            "internal_structure_rbe3_id_offset": self.internal_structure_rbe3_id_offset,
             "section_spline_aelist_id_offset": self.section_spline_aelist_id_offset,
             "section_spline_vsurface_aelist_id_offset": self.section_spline_vsurface_aelist_id_offset,
             "section_spline_struct_set_id_offset": self.section_spline_struct_set_id_offset,
@@ -481,12 +554,25 @@ class ProjectConfig:
             raise ValueError("All grid/element/property/mass/RBE3 ID offsets must be positive.")
         if self.structural_grid_id_offset == self.beam_grid_id_offset:
             raise ValueError("structural_grid_id_offset and beam_grid_id_offset must be different.")
+        if len(
+            {
+                self.structural_grid_id_offset,
+                self.aero_grid_id_offset,
+                self.beam_grid_id_offset,
+                self.internal_structure_grid_id_offset,
+            }
+        ) != 4:
+            raise ValueError("Structural/aero/equivalent-beam/internal-structure GRID ID offsets must be unique.")
+        if self.beam_property_id_offset == self.internal_structure_property_id_offset:
+            raise ValueError("beam_property_id_offset and internal_structure_property_id_offset must be different.")
         element_offsets = [
             self.structural_element_id_offset,
             self.aero_element_id_offset,
             self.beam_element_id_offset,
             self.conm2_id_offset,
             self.rbe3_id_offset,
+            self.internal_structure_element_id_offset,
+            self.internal_structure_rbe3_id_offset,
         ]
         if len(set(element_offsets)) != len(element_offsets):
             raise ValueError("Structural/aero/beam/mass/RBE3 element ID offsets must be unique.")

@@ -28,6 +28,7 @@ from Nastran.aero_trim import write_aero_trim
 from Nastran.case_control import write_main_gui, write_main_sol101, write_main_sol103, write_main_sol144
 from Nastran.dmij_writer import write_pressure_dmij
 from Nastran.equivalent_beam import build_equivalent_beam_model, format_mass_summary_lines
+from Nastran.internal_structure import augment_with_internal_structure, write_internal_structure_summary_csv
 from Nastran.pressure_mapping import map_element_pressure_to_nodal
 from Nastran.pynastran_adapter import is_pynastran_available, read_bdf_no_xref
 from Nastran.reference_check import write_bdf_reference_check_csv
@@ -450,6 +451,54 @@ def _custom_validation() -> ValidationReport:
 
 @unittest.skipUnless(PYNASTRAN_AVAILABLE, "pyNastran is not installed in the active interpreter.")
 class BdfWriterTest(unittest.TestCase):
+    def test_internal_structure_adds_wing_and_fuselage_skeleton(self) -> None:
+        with _workspace_temp_dir("bdf_internal_structure_") as temp_dir:
+            config = _config(temp_dir)
+            config.internal_structure_enabled = True
+            config.beam_component_role_map = {"body": "fuselage", "jiyi_left": "wing"}
+            config.wing_rib_span_fractions = [0.0, 0.5, 1.0]
+            config.wing_rib_chord_fractions = [0.05, 0.2, 0.65, 0.95]
+            config.wing_spar_chord_fractions = [0.2, 0.65]
+            config.fuselage_frame_x_fractions = [0.1, 0.5, 0.9]
+            config.fuselage_longeron_angles_deg = [0.0, 90.0, 180.0, 270.0]
+            config.validate()
+            mesh = prepare_surface_mesh(_shared_fuselage_wing_dataset(), config)
+            beam_model = build_equivalent_beam_model(mesh, config)
+            self.assertIsNotNone(beam_model)
+            assert beam_model is not None
+
+            original_spline_connections = sum(connection.use_for_spline for connection in beam_model.rbe3_connections)
+            augmented = augment_with_internal_structure(mesh, beam_model, config)
+            self.assertIs(beam_model, augmented)
+            self.assertEqual(24, beam_model.internal_structure_summary["nodes"])
+            self.assertEqual(33, beam_model.internal_structure_summary["elements"])
+            self.assertEqual(24, beam_model.internal_structure_summary["connections"])
+            self.assertEqual(
+                original_spline_connections,
+                sum(connection.use_for_spline for connection in beam_model.rbe3_connections),
+            )
+            self.assertTrue(
+                all(
+                    not connection.use_for_spline
+                    for connection in beam_model.rbe3_connections
+                    if connection.eid >= config.internal_structure_rbe3_id_offset
+                )
+            )
+
+            structure_path = write_structural_model(mesh, config, Path(temp_dir) / "structure_model.bdf", beam_model)
+            coupling_path = write_surface_beam_trim_coupling(
+                config,
+                Path(temp_dir) / "surface_beam_trim_coupling.bdf",
+                beam_model,
+            )
+            summary_path = write_internal_structure_summary_csv(
+                beam_model,
+                Path(temp_dir) / "internal_structure_summary.csv",
+            )
+            self.assertIn(str(config.internal_structure_grid_id_offset), structure_path.read_text(encoding="utf-8"))
+            self.assertIn(str(config.internal_structure_rbe3_id_offset), coupling_path.read_text(encoding="utf-8"))
+            self.assertIn("elements,33", summary_path.read_text(encoding="utf-8"))
+
     def test_sol144_filters_aero_outputs_until_enabled(self) -> None:
         with _workspace_temp_dir("bdf_sol144_aero_output_filter_") as temp_dir:
             config = _config(temp_dir)

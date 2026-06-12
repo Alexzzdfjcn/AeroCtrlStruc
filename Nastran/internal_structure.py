@@ -1,0 +1,245 @@
+from __future__ import annotations
+
+import csv
+from math import cos, pi, sin
+from pathlib import Path
+
+from config import ProjectConfig
+from mesh.mesh_data import (
+    BeamElement,
+    BeamNode,
+    BeamProperty,
+    EquivalentBeamModel,
+    PreparedNode,
+    PreparedSurfaceMesh,
+    Rbe3Connection,
+)
+
+
+def _distance_squared(a: tuple[float, float, float], b: tuple[float, float, float]) -> float:
+    return sum((left - right) ** 2 for left, right in zip(a, b))
+
+
+def _orientation(a: tuple[float, float, float], b: tuple[float, float, float]) -> tuple[float, float, float]:
+    direction = tuple(right - left for left, right in zip(a, b))
+    candidates = [(0.0, 0.0, 1.0), (0.0, 1.0, 0.0), (1.0, 0.0, 0.0)]
+    return min(candidates, key=lambda vector: abs(sum(x * y for x, y in zip(direction, vector))))
+
+
+def _component_nodes(
+    mesh: PreparedSurfaceMesh,
+    config: ProjectConfig,
+    role: str,
+) -> list[tuple[str, list[PreparedNode]]]:
+    result: list[tuple[str, list[PreparedNode]]] = []
+    for component in mesh.components:
+        component_role = config.beam_component_role_map.get(component.component_name, "").lower()
+        if component_role != role:
+            continue
+        ids = set(component.structural_node_ids)
+        nodes = [
+            node
+            for node in mesh.nodes
+            if node.zone_name == component.zone_name and node.structural_nid in ids
+        ]
+        if nodes:
+            result.append((component.component_name, nodes))
+    return result
+
+
+def _section_nodes(
+    nodes: list[PreparedNode],
+    axis_index: int,
+    target: float,
+    fraction_band: float = 0.025,
+) -> list[PreparedNode]:
+    values = [node.xyz[axis_index] for node in nodes]
+    band = max((max(values) - min(values)) * fraction_band, 1.0e-6)
+    selected = [node for node in nodes if abs(node.xyz[axis_index] - target) <= band]
+    if len(selected) >= 4:
+        return selected
+    return sorted(nodes, key=lambda node: abs(node.xyz[axis_index] - target))[:max(4, len(selected))]
+
+
+def _wing_station_geometry(
+    nodes: list[PreparedNode],
+    span_fraction: float,
+) -> tuple[float, float, float, float]:
+    span_values = [abs(node.xyz[1]) for node in nodes]
+    target_span = min(span_values) + span_fraction * (max(span_values) - min(span_values))
+    selected = _section_nodes(nodes, 1, target_span if sum(node.xyz[1] for node in nodes) >= 0.0 else -target_span)
+    x_values = [node.xyz[0] for node in selected]
+    z_values = [node.xyz[2] for node in selected]
+    y_sign = 1.0 if sum(node.xyz[1] for node in nodes) >= 0.0 else -1.0
+    return min(x_values), max(x_values), y_sign * target_span, 0.5 * (min(z_values) + max(z_values))
+
+
+def _fuselage_station_geometry(
+    nodes: list[PreparedNode],
+    x_fraction: float,
+) -> tuple[float, float, float, float, float]:
+    x_values = [node.xyz[0] for node in nodes]
+    target_x = min(x_values) + x_fraction * (max(x_values) - min(x_values))
+    selected = _section_nodes(nodes, 0, target_x, fraction_band=0.02)
+    y_values = [node.xyz[1] for node in selected]
+    z_values = [node.xyz[2] for node in selected]
+    center_y = 0.5 * (min(y_values) + max(y_values))
+    center_z = 0.5 * (min(z_values) + max(z_values))
+    radius_y = max(0.5 * (max(y_values) - min(y_values)), 1.0e-3)
+    radius_z = max(0.5 * (max(z_values) - min(z_values)), 1.0e-3)
+    return target_x, center_y, center_z, radius_y, radius_z
+
+
+def augment_with_internal_structure(
+    mesh: PreparedSurfaceMesh,
+    beam_model: EquivalentBeamModel | None,
+    config: ProjectConfig,
+) -> EquivalentBeamModel | None:
+    if not config.internal_structure_enabled:
+        return beam_model
+    if beam_model is None:
+        raise ValueError("internal_structure_enabled requires mass_model='beam_conm2' in the first-stage implementation.")
+
+    next_nid = config.internal_structure_grid_id_offset
+    next_eid = config.internal_structure_element_id_offset
+    next_pid = config.internal_structure_property_id_offset
+    next_rbe3 = config.internal_structure_rbe3_id_offset
+    element_counts: dict[str, int] = {}
+    node_counts: dict[str, int] = {}
+    all_shell_nodes_by_component = {
+        component_name: nodes
+        for role in ("wing", "fuselage")
+        for component_name, nodes in _component_nodes(mesh, config, role)
+    }
+    created_nodes: list[BeamNode] = []
+
+    def add_property(name: str, area: float, i1: float, i2: float) -> int:
+        nonlocal next_pid
+        beam_model.beam_properties.append(
+            BeamProperty(next_pid, config.material_id, area, i1, i2, i1 + i2, name)
+        )
+        next_pid += 1
+        return next_pid - 1
+
+    def add_node(xyz: tuple[float, float, float], name: str, station: int, shell_component: str) -> BeamNode:
+        nonlocal next_nid, next_rbe3
+        node = BeamNode(next_nid, xyz, name, station)
+        next_nid += 1
+        beam_model.beam_nodes.append(node)
+        created_nodes.append(node)
+        node_counts[name] = node_counts.get(name, 0) + 1
+        candidates = sorted(
+            all_shell_nodes_by_component[shell_component],
+            key=lambda shell_node: _distance_squared(shell_node.xyz, xyz),
+        )
+        independent_nids = sorted(
+            {node.structural_nid for node in candidates[:config.internal_structure_skin_connection_count]}
+        )
+        beam_model.rbe3_connections.append(
+            Rbe3Connection(next_rbe3, node.nid, independent_nids, name, node.nid, use_for_spline=False)
+        )
+        next_rbe3 += 1
+        return node
+
+    def add_element(pid: int, node_a: BeamNode, node_b: BeamNode, name: str) -> None:
+        nonlocal next_eid
+        beam_model.beam_elements.append(
+            BeamElement(next_eid, pid, node_a.nid, node_b.nid, _orientation(node_a.xyz, node_b.xyz), name)
+        )
+        element_counts[name] = element_counts.get(name, 0) + 1
+        next_eid += 1
+
+    spar_pid = add_property(
+        "internal_wing_spar",
+        config.internal_wing_spar_area,
+        config.internal_wing_spar_i1,
+        config.internal_wing_spar_i2,
+    )
+    rib_pid = add_property(
+        "internal_wing_rib",
+        config.internal_wing_rib_area,
+        config.internal_wing_rib_i1,
+        config.internal_wing_rib_i2,
+    )
+    frame_pid = add_property(
+        "internal_fuselage_frame",
+        config.internal_fuselage_frame_area,
+        config.internal_fuselage_frame_i1,
+        config.internal_fuselage_frame_i2,
+    )
+    longeron_pid = add_property(
+        "internal_fuselage_longeron",
+        config.internal_fuselage_longeron_area,
+        config.internal_fuselage_longeron_i1,
+        config.internal_fuselage_longeron_i2,
+    )
+
+    for component_name, wing_nodes in _component_nodes(mesh, config, "wing"):
+        chord_fractions = sorted(set(config.wing_rib_chord_fractions + config.wing_spar_chord_fractions))
+        station_rows: list[dict[float, BeamNode]] = []
+        for station, span_fraction in enumerate(config.wing_rib_span_fractions):
+            x_min, x_max, y, z = _wing_station_geometry(wing_nodes, span_fraction)
+            row = {
+                chord_fraction: add_node(
+                    (x_min + chord_fraction * (x_max - x_min), y, z),
+                    f"internal_wing_{component_name}",
+                    station,
+                    component_name,
+                )
+                for chord_fraction in chord_fractions
+            }
+            station_rows.append(row)
+            ordered_nodes = [row[chord_fraction] for chord_fraction in chord_fractions]
+            for node_a, node_b in zip(ordered_nodes, ordered_nodes[1:]):
+                add_element(rib_pid, node_a, node_b, "internal_wing_rib")
+
+        for spar_fraction in config.wing_spar_chord_fractions:
+            spar_nodes = [row[spar_fraction] for row in station_rows]
+            for node_a, node_b in zip(spar_nodes, spar_nodes[1:]):
+                add_element(spar_pid, node_a, node_b, "internal_wing_spar")
+
+    for component_name, fuselage_nodes in _component_nodes(mesh, config, "fuselage"):
+        frame_rows: list[list[BeamNode]] = []
+        angles = [angle * pi / 180.0 for angle in config.fuselage_longeron_angles_deg]
+        for station, x_fraction in enumerate(config.fuselage_frame_x_fractions):
+            x, center_y, center_z, radius_y, radius_z = _fuselage_station_geometry(fuselage_nodes, x_fraction)
+            row = [
+                add_node(
+                    (x, center_y + radius_y * cos(angle), center_z + radius_z * sin(angle)),
+                    "internal_fuselage",
+                    station,
+                    component_name,
+                )
+                for angle in angles
+            ]
+            frame_rows.append(row)
+            for index, node_a in enumerate(row):
+                add_element(frame_pid, node_a, row[(index + 1) % len(row)], "internal_fuselage_frame")
+        for angle_index in range(len(angles)):
+            longeron_nodes = [row[angle_index] for row in frame_rows]
+            for node_a, node_b in zip(longeron_nodes, longeron_nodes[1:]):
+                add_element(longeron_pid, node_a, node_b, "internal_fuselage_longeron")
+
+    beam_model.internal_structure_summary = {
+        "nodes": len(created_nodes),
+        "elements": next_eid - config.internal_structure_element_id_offset,
+        "connections": next_rbe3 - config.internal_structure_rbe3_id_offset,
+        "properties": 4,
+        **{f"nodes_{name}": count for name, count in sorted(node_counts.items())},
+        **{f"elements_{name}": count for name, count in sorted(element_counts.items())},
+    }
+    return beam_model
+
+
+def write_internal_structure_summary_csv(
+    beam_model: EquivalentBeamModel,
+    output_path: str | Path,
+) -> Path:
+    path = Path(output_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(["quantity", "count"])
+        for key, value in beam_model.internal_structure_summary.items():
+            writer.writerow([key, value])
+    return path

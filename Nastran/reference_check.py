@@ -90,7 +90,11 @@ def write_bdf_reference_check_csv(
     )
 
     if beam_model is not None and beam_model.rbe3_connections:
-        section_connections = list(beam_model.rbe3_connections)
+        section_connections = [
+            connection
+            for connection in beam_model.rbe3_connections
+            if connection.use_for_spline
+        ]
         structural_sets = _build_structural_section_sets(
             structural_mesh,
             beam_model,

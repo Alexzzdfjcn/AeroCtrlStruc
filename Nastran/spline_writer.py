@@ -331,7 +331,11 @@ def write_spline_coupling(
             card_comments=select_card_comments("AELIST"),
         )
 
-    section_connections = list(beam_model.rbe3_connections)
+    section_connections = [
+        connection
+        for connection in beam_model.rbe3_connections
+        if connection.use_for_spline
+    ]
     structural_sets = _build_structural_section_sets(structural_mesh, beam_model, config, section_connections)
     aero_nodes_by_section, aero_elements_by_section = _build_aero_section_sets(
         aero_mesh,
