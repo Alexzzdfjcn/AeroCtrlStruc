@@ -5,6 +5,7 @@ import unittest
 from config import MaterialProperties, ProjectConfig
 from mesh.mesh_data import TecplotDataset, TecplotZoneData
 from mesh.mesh_preprocess import prepare_surface_mesh
+from mesh.normals import compute_element_geometry
 
 
 def _config() -> ProjectConfig:
@@ -32,6 +33,72 @@ def _config() -> ProjectConfig:
 
 
 class MeshPreprocessTest(unittest.TestCase):
+    def test_prepare_surface_mesh_orients_closed_zone_outward(self) -> None:
+        dataset = TecplotDataset(
+            zones=[
+                TecplotZoneData(
+                    zone_index=1,
+                    zone_name="zoneA",
+                    zone_type="FETriangle",
+                    element_type="CTRIA3",
+                    nodes=[
+                        (0.0, 0.0, 0.0),
+                        (1.0, 0.0, 0.0),
+                        (0.0, 1.0, 0.0),
+                        (0.0, 0.0, 1.0),
+                    ],
+                    pressures=[1.0] * 4,
+                    elements=[
+                        (1, 3, 2),
+                        (1, 2, 4),
+                        (2, 3, 4),
+                        (3, 1, 4),
+                    ],
+                    node_count=4,
+                    element_count=4,
+                    pressure_location="cell-centered",
+                ),
+            ],
+            variable_names=["X", "Y", "Z", "Pressure"],
+            source_file="inward_tetra.dat",
+        )
+        config = _config()
+        mesh = prepare_surface_mesh(dataset, config)
+        signed_volume = 0.0
+        for element in mesh.elements:
+            _, area_vector, centroid = compute_element_geometry(mesh, element.node_refs)
+            signed_volume += sum(
+                area_vector[index] * centroid[index]
+                for index in range(3)
+            ) / 3.0
+        self.assertAlmostEqual(1.0 / 6.0, signed_volume)
+
+    def test_prepare_surface_mesh_does_not_orient_open_zone(self) -> None:
+        dataset = TecplotDataset(
+            zones=[
+                TecplotZoneData(
+                    zone_index=1,
+                    zone_name="openZone",
+                    zone_type="FETriangle",
+                    element_type="CTRIA3",
+                    nodes=[
+                        (0.0, 0.0, 1.0),
+                        (1.0, 0.0, 1.0),
+                        (0.0, 1.0, 1.0),
+                    ],
+                    pressures=[1.0] * 3,
+                    elements=[(1, 3, 2)],
+                    node_count=3,
+                    element_count=1,
+                    pressure_location="cell-centered",
+                ),
+            ],
+            variable_names=["X", "Y", "Z", "Pressure"],
+            source_file="open_surface.dat",
+        )
+        mesh = prepare_surface_mesh(dataset, _config())
+        self.assertEqual((1, 3, 2), mesh.elements[0].node_refs)
+
     def test_prepare_surface_mesh_applies_offsets_and_maps(self) -> None:
         dataset = TecplotDataset(
             zones=[

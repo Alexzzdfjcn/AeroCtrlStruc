@@ -154,6 +154,8 @@ class ProjectConfig:
     component_name_map: dict[str, str] = field(default_factory=dict)
     min_area: float = 1.0e-12
     expected_normal_direction: str = "outward"
+    auto_orient_closed_surfaces: bool = True
+    max_open_edge_fraction_for_orientation: float = 0.05
     structural_cp: int = 0
     structural_cd: int = 0
     structural_ps: str = ""
@@ -634,6 +636,11 @@ class ProjectConfig:
         if self.expected_normal_direction.lower() not in {"outward", "inward"}:
             raise ValueError(
                 "expected_normal_direction must be either 'outward' or 'inward'."
+            )
+        self.auto_orient_closed_surfaces = bool(self.auto_orient_closed_surfaces)
+        if not 0.0 <= self.max_open_edge_fraction_for_orientation <= 1.0:
+            raise ValueError(
+                "max_open_edge_fraction_for_orientation must be between 0.0 and 1.0."
             )
         if self.aepress_mach <= 0.0 or self.aepress_mach == 1.0:
             raise ValueError("aepress_mach must be > 0.0 and != 1.0.")

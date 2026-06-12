@@ -142,6 +142,8 @@
   "component_name_map": {},
   "min_area": 1e-12,
   "expected_normal_direction": "outward",
+  "auto_orient_closed_surfaces": true,
+  "max_open_edge_fraction_for_orientation": 0.05,
   "structural_cp": 0,
   "structural_cd": 0,
   "structural_ps": "",

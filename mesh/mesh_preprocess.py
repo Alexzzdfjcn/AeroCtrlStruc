@@ -247,6 +247,76 @@ def _merge_structural_triangles_to_quads(mesh: PreparedSurfaceMesh, config: Proj
     )
 
 
+def _orient_closed_surface_zones(mesh: PreparedSurfaceMesh, config: ProjectConfig) -> PreparedSurfaceMesh:
+    if not config.auto_orient_closed_surfaces:
+        return mesh
+
+    elements_by_zone: dict[str, list[PreparedSurfaceElement]] = {}
+    for element in mesh.elements:
+        elements_by_zone.setdefault(element.zone_name, []).append(element)
+
+    zones_to_flip: set[str] = set()
+    for zone_name, zone_elements in elements_by_zone.items():
+        edge_directions: dict[tuple[int, int], list[tuple[int, int]]] = {}
+        signed_volume = 0.0
+        for element in zone_elements:
+            for edge in _directed_edges(element.node_refs):
+                key = tuple(sorted(edge))
+                edge_directions.setdefault(key, []).append(edge)
+            points = [mesh.node_by_ref(node_ref).xyz for node_ref in element.node_refs]
+            area_vector = _polygon_area_vector(points)
+            centroid = tuple(
+                sum(point[index] for point in points) / len(points)
+                for index in range(3)
+            )
+            signed_volume += _dot(area_vector, centroid) / 3.0
+
+        if not edge_directions or abs(signed_volume) <= config.min_area:
+            continue
+        open_edge_count = sum(
+            len(directions) != 2
+            for directions in edge_directions.values()
+        )
+        open_edge_fraction = open_edge_count / len(edge_directions)
+        has_inconsistent_shared_edges = any(
+            len(directions) == 2 and directions[0] == directions[1]
+            for directions in edge_directions.values()
+        )
+        is_nearly_closed = (
+            open_edge_fraction <= config.max_open_edge_fraction_for_orientation
+            and not has_inconsistent_shared_edges
+        )
+        if not is_nearly_closed:
+            continue
+        expects_outward = config.expected_normal_direction.lower() == "outward"
+        if (expects_outward and signed_volume < 0.0) or (not expects_outward and signed_volume > 0.0):
+            zones_to_flip.add(zone_name)
+
+    if not zones_to_flip:
+        return mesh
+    flipped_elements = [
+        PreparedSurfaceElement(
+            element_ref=element.element_ref,
+            zone_index=element.zone_index,
+            zone_name=element.zone_name,
+            element_type=element.element_type,
+            node_refs=tuple(reversed(element.node_refs)) if element.zone_name in zones_to_flip else element.node_refs,
+            structural_eid=element.structural_eid,
+            aerodynamic_eid=element.aerodynamic_eid,
+            structural_pid=element.structural_pid,
+            aerodynamic_cmpid=element.aerodynamic_cmpid,
+            pressure_value=element.pressure_value,
+        )
+        for element in mesh.elements
+    ]
+    return PreparedSurfaceMesh(
+        nodes=mesh.nodes,
+        elements=flipped_elements,
+        components=mesh.components,
+        source_file=mesh.source_file,
+    )
+
+
 def prepare_surface_mesh(
     dataset: TecplotDataset,
     config: ProjectConfig,
@@ -371,6 +441,7 @@ def prepare_surface_mesh(
         components=components,
         source_file=dataset.source_file,
     )
+    mesh = _orient_closed_surface_zones(mesh, config)
     if mesh_role.lower() == "structural":
         return _merge_structural_triangles_to_quads(mesh, config)
     return mesh
