@@ -94,6 +94,24 @@ def _aepress_fields(config: ProjectConfig) -> list[object]:
     ]
 
 
+def _aeforce_fields(
+    config: ProjectConfig,
+    uxvec_id: int,
+    matrix_name: str,
+) -> list[object]:
+    return [
+        "AEFORCE",
+        config.aepress_mach,
+        config.aepress_symxz.upper(),
+        config.aepress_symxy.upper(),
+        uxvec_id,
+        "AERO",
+        None,
+        matrix_name,
+        None,
+    ]
+
+
 def _trim_fields(config: ProjectConfig) -> list[object]:
     fields: list[object] = ["TRIM", config.trim_id, config.aepress_mach, config.q_inf]
     for index, (label, value) in enumerate(zip(config.trim_labels, config.trim_values)):
@@ -205,19 +223,23 @@ def _dual_grid_anglea_groups(
         ]
         for state in pressure_model.states
     ]
-    aepress_group = [
-        [
-            "AEPRESS",
-            config.aepress_mach,
-            config.aepress_symxz.upper(),
-            config.aepress_symxy.upper(),
-            state.uxvec_id,
-            state.matrix_name,
-            config.aepress_dmiji_name or None,
-        ]
+    external_load_group = [
+        (
+            _aeforce_fields(config, state.uxvec_id, state.matrix_name)
+            if config.external_aero_load_type == "equivalent_force"
+            else [
+                "AEPRESS",
+                config.aepress_mach,
+                config.aepress_symxz.upper(),
+                config.aepress_symxy.upper(),
+                state.uxvec_id,
+                state.matrix_name,
+                config.aepress_dmiji_name or None,
+            ]
+        )
         for state in pressure_model.states
     ]
-    return aeparm_group, aelink_group, uxvec_group, aepress_group
+    return aeparm_group, aelink_group, uxvec_group, external_load_group
 
 
 def write_aero_trim(
@@ -232,13 +254,20 @@ def write_aero_trim(
     aesurf_group = _aesurf_fields(mesh, config)
     aelink_group: list[list[object]] = []
     if external_pressure_model is not None and external_pressure_model.states:
-        aeparm_group, aelink_group, uxvec_group, aepress_group = _dual_grid_anglea_groups(
+        aeparm_group, aelink_group, uxvec_group, external_load_group = _dual_grid_anglea_groups(
             external_pressure_model,
             config,
         )
     else:
         uxvec_group = [_uxvec_fields(config)]
-        aepress_group = [_aepress_fields(config)]
+        external_load_group = [_aepress_fields(config)]
+    external_load_card_name = (
+        "AEFORCE"
+        if external_pressure_model is not None
+        and external_pressure_model.states
+        and config.external_aero_load_type == "equivalent_force"
+        else "AEPRESS"
+    )
     trim_group = [_trim_fields(config)]
 
     for aeparm_fields in aeparm_group:
@@ -273,14 +302,14 @@ def write_aero_trim(
         )
     for uxvec_fields in uxvec_group:
         add_card_fields(validation_model, "UXVEC", uxvec_fields)
-    for aepress_fields in aepress_group:
-        add_card_fields(validation_model, "AEPRESS", aepress_fields)
+    for external_load_fields in external_load_group:
+        add_card_fields(validation_model, external_load_card_name, external_load_fields)
     add_card_fields(validation_model, "TRIM", trim_group[0])
 
     size = resolve_bulk_field_size(
         config,
         require_large=fields_need_large(
-            aeparm_group + aestat_group + aesurf_group + aelink_group + uxvec_group + aepress_group + trim_group
+            aeparm_group + aestat_group + aesurf_group + aelink_group + uxvec_group + external_load_group + trim_group
         ),
     )
 
@@ -296,6 +325,6 @@ def write_aero_trim(
     lines.extend(_render_card_group("AELINK", aelink_group, size))
     lines.extend(_render_uxvec_group(uxvec_group, size))
     lines.append("$STATIC AERO\n")
-    lines.extend(_render_card_group("AEPRESS", aepress_group, size))
+    lines.extend(_render_card_group(external_load_card_name, external_load_group, size))
     lines.extend(_render_card_group("TRIM", trim_group, size))
     return write_lines(output_path, lines)

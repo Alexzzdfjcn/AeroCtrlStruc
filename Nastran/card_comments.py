@@ -46,6 +46,7 @@ CARD_COMMENT_FIELDS: dict[str, CardCommentSpec] = {
         ["LABEL1", "UX1", "LABEL2", "UX2", "LABEL3", "UX3", "LABEL4", "UX4"],
     ],
     "AEPRESS": [["MACH", "SYMXZ", "SYMXY", "UXID", "DMIJ", "DMIJI"]],
+    "AEFORCE": [["MACH", "SYMXZ", "SYMXY", "UXID", "MESH", "LSET", "DMIK", "PERQ"]],
     "TRIM": [
         ["ID", "MACH", "Q", "LABEL1", "UX1", "LABEL2", "UX2", "AEQR"],
         ["LABEL3", "UX3", "LABEL4", "UX4", "LABEL5", "UX5"],

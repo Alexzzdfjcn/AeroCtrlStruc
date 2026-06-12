@@ -166,6 +166,7 @@ class ProjectConfig:
     aepress_symxy: str = "ASYMM"
     aepress_dmij_name: str = "CFDPRS"
     aepress_dmiji_name: str = ""
+    external_aero_load_type: str = "pressure"
     uxvec_id: int = 101
     uxvec_use_structured_fields: bool = field(default=False, repr=False)
     uxvec_intercpt_value: float = 1.0
@@ -558,6 +559,11 @@ class ProjectConfig:
             raise ValueError("aepress_dmij_name must be 1 to 8 characters long.")
         if self.aepress_dmiji_name and len(self.aepress_dmiji_name) > 8:
             raise ValueError("aepress_dmiji_name must be at most 8 characters long.")
+        self.external_aero_load_type = str(self.external_aero_load_type).strip().lower()
+        if self.external_aero_load_type not in {"pressure", "equivalent_force"}:
+            raise ValueError("external_aero_load_type must be either 'pressure' or 'equivalent_force'.")
+        if self.external_aero_load_type == "equivalent_force" and self.q_inf == 0.0:
+            raise ValueError("q_inf must be non-zero when external_aero_load_type is 'equivalent_force'.")
         self.nastran_run_mode = str(self.nastran_run_mode).strip().lower()
         if self.nastran_run_mode not in {"in_place", "snapshot"}:
             raise ValueError("nastran_run_mode must be either 'in_place' or 'snapshot'.")

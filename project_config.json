@@ -157,6 +157,7 @@
   "aepress_symxy": "ASYMM",
   "aepress_dmij_name": "CFDPRS",
   "aepress_dmiji_name": "",
+  "external_aero_load_type": "equivalent_force",
   "uxvec_id": 101,
   "uxvec_intercpt_value": 1.0,
   "uxvec_extra_fields": [
@@ -206,7 +207,7 @@
     "  DISPLACEMENT(PLOT) = ALL"],
   "sol144_include_aero_outputs": false,
   "extra_pressure_comments": [
-    "External aerodynamic trim cards are written to aero_trim.bdf and the DMIJ matrix is written to aero_pressure_dmij.bdf."
+    "External aerodynamic trim cards are written to aero_trim.bdf and three-direction equivalent nodal forces are written as DMIK matrices in aero_pressure_dmij.bdf."
   ],
   "nastran_executable": "nastran",
   "nastran_command_args": [],

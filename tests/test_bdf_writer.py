@@ -12,6 +12,8 @@ from main import run_case_from_config
 from mesh.mesh_data import (
     BeamNode,
     EquivalentBeamModel,
+    ExternalAeroPressureModel,
+    ExternalAeroPressureState,
     ForceMomentResult,
     NodalPressureRecord,
     PressureMappingResult,
@@ -1802,6 +1804,87 @@ class BdfWriterTest(unittest.TestCase):
             self.assertRegex(pressure_text, r"(?<!\d)\.?11111(?!\d)")
             self.assertRegex(pressure_text, r"(?<!\d)\.?22222(?!\d)")
             self.assertRegex(pressure_text, r"(?<!\d)\.?33333(?!\d)")
+
+    def test_equivalent_force_mode_writes_three_direction_dmik_and_aeforce(self) -> None:
+        with _workspace_temp_dir("bdf_dmik_force_") as temp_dir:
+            config = _config(temp_dir)
+            config.external_aero_load_type = "equivalent_force"
+            config.pressure_sign = -1.0
+            config.q_inf = 10.0
+            config.validate()
+            pressure_mapping = _custom_pressure_mapping([20.0, 30.0])
+            pressure_mapping.nodal_pressures[0].area_vector = (1.0, 2.0, 3.0)
+            pressure_mapping.nodal_pressures[1].area_vector = (-2.0, 1.0, 0.5)
+            pressure_model = ExternalAeroPressureModel(
+                reference_mapping=pressure_mapping,
+                states=[
+                    ExternalAeroPressureState(101, "CFD0000", 0.0, 0.0, [20.0, 30.0]),
+                    ExternalAeroPressureState(102, "CFD0005", 5.0, 5.0 * pi / 180.0, [25.0, 35.0]),
+                ],
+            )
+
+            force_path = write_pressure_dmij(
+                pressure_model,
+                _custom_validation(),
+                config,
+                Path(temp_dir) / "aero_pressure_dmij.bdf",
+            )
+            force_text = force_path.read_text(encoding="utf-8")
+            self.assertIn("DMIK", force_text)
+            self.assertNotIn("DMIJ", force_text)
+            self.assertRegex(force_text, r"1000\s+1\s+-2")
+            self.assertRegex(force_text, r"1000\s+2\s+-4")
+            self.assertRegex(force_text, r"1000\s+3\s+-6")
+            self.assertRegex(force_text, r"1001\s+1\s+6")
+            self.assertRegex(force_text, r"1001\s+2\s+-3")
+            self.assertRegex(force_text, r"1001\s+3\s+-1.5")
+
+            mesh = prepare_surface_mesh(_dataset(), config)
+            trim_path = write_aero_trim(
+                mesh,
+                config,
+                Path(temp_dir) / "aero_trim.bdf",
+                external_pressure_model=pressure_model,
+            )
+            trim_text = trim_path.read_text(encoding="utf-8")
+            self.assertEqual(2, sum(line.startswith("AEFORCE") for line in trim_text.splitlines()))
+            self.assertNotIn("AEPRESS", trim_text)
+            self.assertIn("AERO", trim_text)
+            self.assertIn("CFD0000", trim_text)
+            self.assertIn("CFD0005", trim_text)
+            _assert_aligned_comment(self, trim_text, "AEFORCE", ["MACH", "SYMXZ", "SYMXY", "UXID"], width=16)
+
+    def test_equivalent_force_dmik_splits_large_columns(self) -> None:
+        with _workspace_temp_dir("bdf_dmik_force_split_") as temp_dir:
+            config = _config(temp_dir)
+            config.external_aero_load_type = "equivalent_force"
+            config.q_inf = 10.0
+            config.validate()
+            pressure_mapping = _custom_pressure_mapping([1.0] * 1667)
+            for record in pressure_mapping.nodal_pressures:
+                record.area_vector = (1.0, 1.0, 1.0)
+            pressure_model = ExternalAeroPressureModel(
+                reference_mapping=pressure_mapping,
+                states=[
+                    ExternalAeroPressureState(101, "CFD0000", 0.0, 0.0, [1.0] * 1667),
+                    ExternalAeroPressureState(102, "CFD0005", 5.0, 5.0 * pi / 180.0, [1.0] * 1667),
+                ],
+            )
+
+            force_path = write_pressure_dmij(
+                pressure_model,
+                _custom_validation(),
+                config,
+                Path(temp_dir) / "aero_pressure_dmij.bdf",
+            )
+            matrix_lines = [
+                line
+                for line in force_path.read_text(encoding="utf-8").splitlines()
+                if line.startswith("DMIK")
+            ]
+            self.assertEqual(6, len(matrix_lines))
+            self.assertEqual(3, sum("CFD0000" in line for line in matrix_lines))
+            self.assertEqual(3, sum("CFD0005" in line for line in matrix_lines))
 
     def test_default_small_field_and_optional_large_field_outputs(self) -> None:
         with _workspace_temp_dir("bdf_size_") as temp_dir:

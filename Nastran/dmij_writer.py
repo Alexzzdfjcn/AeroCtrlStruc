@@ -25,6 +25,15 @@ def _rounded_dmij_value(pressure_value: float, config: ProjectConfig) -> float:
     return round(_dmij_value(pressure_value, config), 5)
 
 
+def _equivalent_force_per_q(
+    pressure_value: float,
+    area_vector: tuple[float, float, float],
+    config: ProjectConfig,
+) -> tuple[float, float, float]:
+    scale = config.pressure_sign * pressure_value / config.q_inf
+    return tuple(round(component * scale, 8) for component in area_vector)
+
+
 def _coerce_pressure_model(
     pressure_mapping_or_model: PressureMappingResult | ExternalAeroPressureModel,
 ) -> ExternalAeroPressureModel:
@@ -107,6 +116,50 @@ def _state_matrix_lines(
     return lines
 
 
+def _state_force_matrix_lines(
+    state: ExternalAeroPressureState,
+    reference_mapping: PressureMappingResult,
+    config: ProjectConfig,
+    size: int,
+) -> list[str]:
+    lines = [
+        f"$ State UXVEC {state.uxvec_id}: angle_deg={state.angle_deg:g}, angle_rad={state.angle_rad}\n",
+        f"$ {state.source_description}\n",
+    ]
+    lines.extend(format_card_comment_lines("DMIK", size=size))
+    lines.extend(
+        format_bdf_card(
+            ["DMIK", state.matrix_name, 0, 9, 1, 0, 0, None, 1],
+            size=size,
+        )
+    )
+    row_fields: list[list[object]] = []
+    for record, pressure_value in zip(reference_mapping.nodal_pressures, state.values):
+        for component, force_per_q in enumerate(
+            _equivalent_force_per_q(pressure_value, record.area_vector, config),
+            start=1,
+        ):
+            if force_per_q == 0.0:
+                continue
+            row_fields.append(
+                [
+                    record.aerodynamic_nid,
+                    component,
+                    force_per_q,
+                    None,
+                ]
+            )
+    # MSC Nastran permits a DMIK column to be continued by repeating GJ/CJ.
+    # Bounded logical cards avoid an input-reader access violation on large CFD meshes.
+    rows_per_card = 5000
+    for start in range(0, len(row_fields), rows_per_card):
+        card_fields: list[object] = ["DMIK", state.matrix_name, 1, 1, None]
+        for row in row_fields[start:start + rows_per_card]:
+            card_fields.extend(row)
+        lines.extend(format_bdf_card(card_fields, size=size))
+    return lines
+
+
 def write_pressure_dmij(
     pressure_mapping: PressureMappingResult | ExternalAeroPressureModel,
     validation: ValidationReport,
@@ -116,10 +169,11 @@ def write_pressure_dmij(
     pressure_model = _coerce_pressure_model(pressure_mapping)
     reference_mapping = pressure_model.reference_mapping
     size = resolve_bulk_field_size(config)
-    matrix_card_name = "DMIJ"
+    use_equivalent_force = config.external_aero_load_type == "equivalent_force"
+    matrix_card_name = "DMIK" if use_equivalent_force else "DMIJ"
 
     prefix_lines = [
-        "$ External aerodynamic pressure DMIJ include\n",
+        f"$ External aerodynamic {'equivalent force DMIK' if use_equivalent_force else 'pressure DMIJ'} include\n",
         f"$ Case: {config.resolved_case_name}\n",
         f"$ Unit system: {config.unit_system}\n",
         f"$ Pressure source: {reference_mapping.pressure_source}\n",
@@ -128,7 +182,12 @@ def write_pressure_dmij(
         f"$ rho_inf: {config.rho_inf}\n",
         f"$ v_inf: {config.v_inf}\n",
         f"$ q_inf: {config.q_inf}\n",
-        f"$ DMIJ value mode: {config.dmij_value_mode}\n",
+        f"$ External aerodynamic load type: {config.external_aero_load_type}\n",
+        (
+            "$ DMIK values: equivalent nodal force divided by q_inf\n"
+            if use_equivalent_force
+            else f"$ DMIJ value mode: {config.dmij_value_mode}\n"
+        ),
     ]
     for comment in config.extra_pressure_comments:
         prefix_lines.append(f"$ {comment}\n")
@@ -140,7 +199,11 @@ def write_pressure_dmij(
             f"$ Mapped moment: {reference_mapping.mapped_result.moment}\n",
             f"$ Force delta: {validation.summary['force_delta']}\n",
             f"$ Moment delta: {validation.summary['moment_delta']}\n",
-            "$ DMIJ pressure-per-unit-dynamic-pressure matrix\n",
+            (
+                "$ DMIK three-direction equivalent nodal force-per-unit-dynamic-pressure matrix\n"
+                if use_equivalent_force
+                else "$ DMIJ pressure-per-unit-dynamic-pressure matrix\n"
+            ),
         ]
     )
     for column in pressure_model.columns:
@@ -156,8 +219,13 @@ def write_pressure_dmij(
     if pressure_model.states:
         _validate_state_pressure_model(pressure_model, config)
         for state in pressure_model.states:
-            lines.extend(_state_matrix_lines(state, reference_mapping, config, size))
+            if use_equivalent_force:
+                lines.extend(_state_force_matrix_lines(state, reference_mapping, config, size))
+            else:
+                lines.extend(_state_matrix_lines(state, reference_mapping, config, size))
     else:
+        if use_equivalent_force:
+            raise ValueError("Equivalent-force aerodynamic loading requires solver states.")
         lines.extend(format_card_comment_lines(matrix_card_name, size=size))
         lines.extend(
             format_bdf_card(

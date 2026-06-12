@@ -79,8 +79,12 @@ def write_bdf_reference_check_csv(
     reference_mapping = _coerce_pressure_mapping(pressure_mapping)
     missing_count += _append_check_row(
         rows,
-        category="DMIJ",
-        reference="pressure rows -> AEGRID",
+        category="DMIK" if config.external_aero_load_type == "equivalent_force" else "DMIJ",
+        reference=(
+            "three-direction equivalent force rows -> AEGRID"
+            if config.external_aero_load_type == "equivalent_force"
+            else "pressure rows -> AEGRID"
+        ),
         checked_ids=(record.aerodynamic_nid for record in reference_mapping.nodal_pressures),
         valid_ids=aerodynamic_grid_ids,
     )
