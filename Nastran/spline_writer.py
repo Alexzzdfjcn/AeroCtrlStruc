@@ -52,7 +52,12 @@ def _beam_section_nodes_by_component(beam_model: EquivalentBeamModel) -> dict[st
 
 
 def _axis_index_for_component(component_name: str, config: ProjectConfig) -> int:
-    return AXIS_INDEX[config.beam_component_axis_map.get(component_name, "x").lower()]
+    mapped_name = config.spline_component_parent_map.get(component_name, component_name)
+    return AXIS_INDEX[config.beam_component_axis_map.get(mapped_name, "x").lower()]
+
+
+def _coupling_component(component_name: str, config: ProjectConfig) -> str:
+    return config.spline_component_parent_map.get(component_name, component_name)
 
 
 def _nearest_section_node(
@@ -73,11 +78,12 @@ def _nearest_section_node(
 
 def _unique_structural_representatives(
     structural_mesh: PreparedSurfaceMesh,
+    config: ProjectConfig,
 ) -> dict[int, tuple[tuple[float, float, float], set[str]]]:
     zone_to_component = _component_lookup(structural_mesh)
     representatives: dict[int, tuple[tuple[float, float, float], set[str]]] = {}
     for node in structural_mesh.nodes:
-        component_name = zone_to_component[node.zone_name]
+        component_name = _coupling_component(zone_to_component[node.zone_name], config)
         existing = representatives.get(node.structural_nid)
         if existing is None:
             representatives[node.structural_nid] = (node.xyz, {component_name})
@@ -101,7 +107,7 @@ def _build_structural_section_sets(
     config: ProjectConfig,
     section_connections: list,
 ) -> dict[int, list[int]]:
-    representatives = _unique_structural_representatives(structural_mesh)
+    representatives = _unique_structural_representatives(structural_mesh, config)
     section_nodes_by_component = _beam_section_nodes_by_component(beam_model)
     section_sets: dict[int, list[int]] = {_section_key(index): [] for index, _ in enumerate(section_connections)}
 
@@ -211,11 +217,11 @@ def _build_aero_section_sets(
     aero_nodes_by_section: dict[int, set[int]] = {_section_key(index): set() for index, _ in enumerate(section_connections)}
     elements_by_component: dict[str, list] = {}
     for element in aero_mesh.elements:
-        component_name = zone_to_component[element.zone_name]
+        component_name = _coupling_component(zone_to_component[element.zone_name], config)
         elements_by_component.setdefault(component_name, []).append(element)
 
     for element in aero_mesh.elements:
-        component_name = zone_to_component[element.zone_name]
+        component_name = _coupling_component(zone_to_component[element.zone_name], config)
         section_nodes = section_nodes_by_component.get(component_name, [])
         if not section_nodes:
             continue

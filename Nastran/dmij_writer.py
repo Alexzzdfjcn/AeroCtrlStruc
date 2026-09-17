@@ -160,6 +160,41 @@ def _state_force_matrix_lines(
     return lines
 
 
+def _single_force_matrix_lines(
+    reference_mapping: PressureMappingResult,
+    config: ProjectConfig,
+    size: int,
+) -> list[str]:
+    """Write one INTERCPT DMIK column for a legacy single pressure state."""
+    lines = [
+        "$ Single-state UXVEC INTERCPT equivalent-force matrix\n",
+        "$ The three Cartesian components are retained for every AEGRID node.\n",
+    ]
+    lines.extend(format_card_comment_lines("DMIK", size=size))
+    lines.extend(
+        format_bdf_card(
+            ["DMIK", config.aepress_dmij_name, 0, 9, 1, 0, 0, None, 1],
+            size=size,
+        )
+    )
+    row_fields: list[list[object]] = []
+    for record in reference_mapping.nodal_pressures:
+        for component, force_per_q in enumerate(
+            _equivalent_force_per_q(record.pressure, record.area_vector, config),
+            start=1,
+        ):
+            if force_per_q == 0.0:
+                continue
+            row_fields.append([record.aerodynamic_nid, component, force_per_q, None])
+    rows_per_card = 5000
+    for start in range(0, len(row_fields), rows_per_card):
+        card_fields: list[object] = ["DMIK", config.aepress_dmij_name, 1, 1, None]
+        for row in row_fields[start:start + rows_per_card]:
+            card_fields.extend(row)
+        lines.extend(format_bdf_card(card_fields, size=size))
+    return lines
+
+
 def write_pressure_dmij(
     pressure_mapping: PressureMappingResult | ExternalAeroPressureModel,
     validation: ValidationReport,
@@ -225,36 +260,37 @@ def write_pressure_dmij(
                 lines.extend(_state_matrix_lines(state, reference_mapping, config, size))
     else:
         if use_equivalent_force:
-            raise ValueError("Equivalent-force aerodynamic loading requires solver states.")
-        lines.extend(format_card_comment_lines(matrix_card_name, size=size))
-        lines.extend(
-            format_bdf_card(
-                [matrix_card_name, config.aepress_dmij_name, 0, 9, 1, 0, 0, None, len(pressure_model.columns)],
-                size=size,
+            lines.extend(_single_force_matrix_lines(reference_mapping, config, size))
+        else:
+            lines.extend(format_card_comment_lines(matrix_card_name, size=size))
+            lines.extend(
+                format_bdf_card(
+                    [matrix_card_name, config.aepress_dmij_name, 0, 9, 1, 0, 0, None, len(pressure_model.columns)],
+                    size=size,
+                )
             )
-        )
 
-        rows_by_column = [
-            [
-                row_entry
-                for row_entry in zip(
-                    reference_mapping.nodal_pressures,
-                    column.values,
-                )
+            rows_by_column = [
+                [
+                    row_entry
+                    for row_entry in zip(
+                        reference_mapping.nodal_pressures,
+                        column.values,
+                    )
+                ]
+                for column in pressure_model.columns
             ]
-            for column in pressure_model.columns
-        ]
-        for column, rows in zip(pressure_model.columns, rows_by_column):
-            card_fields: list[object] = [matrix_card_name, config.aepress_dmij_name, column.gcj[0], column.gcj[1], None]
-            for record, pressure_value in rows:
-                card_fields.extend(
-                    [
-                        record.aerodynamic_nid,
-                        config.dmij_row_component,
-                        _rounded_dmij_value(pressure_value, config),
-                        None,
-                    ]
-                )
-            lines.extend(format_bdf_card(card_fields, size=size))
+            for column, rows in zip(pressure_model.columns, rows_by_column):
+                card_fields: list[object] = [matrix_card_name, config.aepress_dmij_name, column.gcj[0], column.gcj[1], None]
+                for record, pressure_value in rows:
+                    card_fields.extend(
+                        [
+                            record.aerodynamic_nid,
+                            config.dmij_row_component,
+                            _rounded_dmij_value(pressure_value, config),
+                            None,
+                        ]
+                    )
+                lines.extend(format_bdf_card(card_fields, size=size))
 
     return write_lines(output_path, lines)

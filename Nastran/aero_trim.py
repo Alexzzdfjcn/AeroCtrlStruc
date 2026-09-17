@@ -260,12 +260,16 @@ def write_aero_trim(
         )
     else:
         uxvec_group = [_uxvec_fields(config)]
-        external_load_group = [_aepress_fields(config)]
+        external_load_group = [
+            (
+                _aeforce_fields(config, config.uxvec_id, config.aepress_dmij_name)
+                if config.external_aero_load_type == "equivalent_force"
+                else _aepress_fields(config)
+            )
+        ]
     external_load_card_name = (
         "AEFORCE"
-        if external_pressure_model is not None
-        and external_pressure_model.states
-        and config.external_aero_load_type == "equivalent_force"
+        if config.external_aero_load_type == "equivalent_force"
         else "AEPRESS"
     )
     trim_group = [_trim_fields(config)]

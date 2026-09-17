@@ -16,6 +16,33 @@ from mesh.mesh_data import (
 )
 
 
+AXIS_INDEX = {"x": 0, "y": 1, "z": 2}
+
+
+def _aircraft_axis_indices(config: ProjectConfig) -> tuple[int, int, int]:
+    """Return longitudinal, lateral, and vertical Cartesian indices."""
+    axis_map = config.aircraft_axis_map
+    return (
+        AXIS_INDEX[axis_map["longitudinal"]],
+        AXIS_INDEX[axis_map["lateral"]],
+        AXIS_INDEX[axis_map["vertical"]],
+    )
+
+
+def _axis_xyz(
+    longitudinal: float,
+    lateral: float,
+    vertical: float,
+    config: ProjectConfig,
+) -> tuple[float, float, float]:
+    longitudinal_index, lateral_index, vertical_index = _aircraft_axis_indices(config)
+    values = [0.0, 0.0, 0.0]
+    values[longitudinal_index] = longitudinal
+    values[lateral_index] = lateral
+    values[vertical_index] = vertical
+    return tuple(values)
+
+
 def _distance_squared(a: tuple[float, float, float], b: tuple[float, float, float]) -> float:
     return sum((left - right) ** 2 for left, right in zip(a, b))
 
@@ -64,30 +91,48 @@ def _section_nodes(
 def _wing_station_geometry(
     nodes: list[PreparedNode],
     span_fraction: float,
+    config: ProjectConfig,
 ) -> tuple[float, float, float, float]:
-    span_values = [abs(node.xyz[1]) for node in nodes]
+    longitudinal_index, lateral_index, vertical_index = _aircraft_axis_indices(config)
+    span_values = [abs(node.xyz[lateral_index]) for node in nodes]
     target_span = min(span_values) + span_fraction * (max(span_values) - min(span_values))
-    selected = _section_nodes(nodes, 1, target_span if sum(node.xyz[1] for node in nodes) >= 0.0 else -target_span)
-    x_values = [node.xyz[0] for node in selected]
-    z_values = [node.xyz[2] for node in selected]
-    y_sign = 1.0 if sum(node.xyz[1] for node in nodes) >= 0.0 else -1.0
-    return min(x_values), max(x_values), y_sign * target_span, 0.5 * (min(z_values) + max(z_values))
+    side_sign = 1.0 if sum(node.xyz[lateral_index] for node in nodes) >= 0.0 else -1.0
+    target_lateral = side_sign * target_span
+    selected = _section_nodes(nodes, lateral_index, target_lateral)
+    longitudinal_values = [node.xyz[longitudinal_index] for node in selected]
+    vertical_values = [node.xyz[vertical_index] for node in selected]
+    return (
+        min(longitudinal_values),
+        max(longitudinal_values),
+        target_lateral,
+        0.5 * (min(vertical_values) + max(vertical_values)),
+    )
 
 
 def _fuselage_station_geometry(
     nodes: list[PreparedNode],
     x_fraction: float,
+    config: ProjectConfig,
 ) -> tuple[float, float, float, float, float]:
-    x_values = [node.xyz[0] for node in nodes]
-    target_x = min(x_values) + x_fraction * (max(x_values) - min(x_values))
-    selected = _section_nodes(nodes, 0, target_x, fraction_band=0.02)
-    y_values = [node.xyz[1] for node in selected]
-    z_values = [node.xyz[2] for node in selected]
-    center_y = 0.5 * (min(y_values) + max(y_values))
-    center_z = 0.5 * (min(z_values) + max(z_values))
-    radius_y = max(0.5 * (max(y_values) - min(y_values)), 1.0e-3)
-    radius_z = max(0.5 * (max(z_values) - min(z_values)), 1.0e-3)
-    return target_x, center_y, center_z, radius_y, radius_z
+    longitudinal_index, lateral_index, vertical_index = _aircraft_axis_indices(config)
+    longitudinal_values = [node.xyz[longitudinal_index] for node in nodes]
+    target_longitudinal = min(longitudinal_values) + x_fraction * (
+        max(longitudinal_values) - min(longitudinal_values)
+    )
+    selected = _section_nodes(nodes, longitudinal_index, target_longitudinal, fraction_band=0.02)
+    lateral_values = [node.xyz[lateral_index] for node in selected]
+    vertical_values = [node.xyz[vertical_index] for node in selected]
+    center_lateral = 0.5 * (min(lateral_values) + max(lateral_values))
+    center_vertical = 0.5 * (min(vertical_values) + max(vertical_values))
+    radius_lateral = max(0.5 * (max(lateral_values) - min(lateral_values)), 1.0e-3)
+    radius_vertical = max(0.5 * (max(vertical_values) - min(vertical_values)), 1.0e-3)
+    return (
+        target_longitudinal,
+        center_lateral,
+        center_vertical,
+        radius_lateral,
+        radius_vertical,
+    )
 
 
 def augment_with_internal_structure(
@@ -112,6 +157,7 @@ def augment_with_internal_structure(
         for component_name, nodes in _component_nodes(mesh, config, role)
     }
     created_nodes: list[BeamNode] = []
+    station_rows_by_component: dict[str, list[dict[float, BeamNode]]] = {}
 
     def add_property(name: str, area: float, i1: float, i2: float) -> int:
         nonlocal next_pid
@@ -178,10 +224,15 @@ def augment_with_internal_structure(
         chord_fractions = sorted(set(config.wing_rib_chord_fractions + config.wing_spar_chord_fractions))
         station_rows: list[dict[float, BeamNode]] = []
         for station, span_fraction in enumerate(config.wing_rib_span_fractions):
-            x_min, x_max, y, z = _wing_station_geometry(wing_nodes, span_fraction)
+            x_min, x_max, lateral, vertical = _wing_station_geometry(wing_nodes, span_fraction, config)
             row = {
                 chord_fraction: add_node(
-                    (x_min + chord_fraction * (x_max - x_min), y, z),
+                    _axis_xyz(
+                        x_min + chord_fraction * (x_max - x_min),
+                        lateral,
+                        vertical,
+                        config,
+                    ),
                     f"internal_wing_{component_name}",
                     station,
                     component_name,
@@ -197,15 +248,41 @@ def augment_with_internal_structure(
             spar_nodes = [row[spar_fraction] for row in station_rows]
             for node_a, node_b in zip(spar_nodes, spar_nodes[1:]):
                 add_element(spar_pid, node_a, node_b, "internal_wing_spar")
+        station_rows_by_component[component_name] = station_rows
+
+    # Join fixed-wing and morphing-wing skeletons at the configured component
+    # interface.  The terminal/root rows are already fitted to each component,
+    # so one connector per spar is sufficient for a continuous load path.
+    for child_component, parent_component in config.beam_component_parent_map.items():
+        parent_rows = station_rows_by_component.get(parent_component)
+        child_rows = station_rows_by_component.get(child_component)
+        if not parent_rows or not child_rows:
+            continue
+        parent_terminal = parent_rows[-1]
+        child_root = child_rows[0]
+        for spar_fraction in config.wing_spar_chord_fractions:
+            parent_node = parent_terminal.get(spar_fraction)
+            child_node = child_root.get(spar_fraction)
+            if parent_node is not None and child_node is not None:
+                add_element(spar_pid, parent_node, child_node, "internal_wing_interface_spar")
 
     for component_name, fuselage_nodes in _component_nodes(mesh, config, "fuselage"):
         frame_rows: list[list[BeamNode]] = []
         angles = [angle * pi / 180.0 for angle in config.fuselage_longeron_angles_deg]
         for station, x_fraction in enumerate(config.fuselage_frame_x_fractions):
-            x, center_y, center_z, radius_y, radius_z = _fuselage_station_geometry(fuselage_nodes, x_fraction)
+            x, center_lateral, center_vertical, radius_lateral, radius_vertical = _fuselage_station_geometry(
+                fuselage_nodes,
+                x_fraction,
+                config,
+            )
             row = [
                 add_node(
-                    (x, center_y + radius_y * cos(angle), center_z + radius_z * sin(angle)),
+                    _axis_xyz(
+                        x,
+                        center_lateral + radius_lateral * cos(angle),
+                        center_vertical + radius_vertical * sin(angle),
+                        config,
+                    ),
                     "internal_fuselage",
                     station,
                     component_name,

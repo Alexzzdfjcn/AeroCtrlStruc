@@ -76,6 +76,13 @@ class ProjectConfig:
     pressure_sign: float = -1.0
     mapping_method: str = "area_weighted"
     coordinate_scale: float = 100.0
+    aircraft_axis_map: dict[str, str] = field(
+        default_factory=lambda: {
+            "longitudinal": "x",
+            "lateral": "y",
+            "vertical": "z",
+        }
+    )
     merge_structural_coincident_nodes: bool = True
     structural_triangle_quad_merge_enabled: bool = False
     structural_triangle_quad_merge_min_triangle_aspect: float = 20.0
@@ -99,6 +106,8 @@ class ProjectConfig:
         }
     )
     beam_topology: str = "branched_two_segment"
+    beam_component_parent_map: dict[str, str] = field(default_factory=dict)
+    beam_excluded_components: list[str] = field(default_factory=list)
     beam_component_role_map: dict[str, str] = field(
         default_factory=lambda: {
             "body": "fuselage",
@@ -131,6 +140,7 @@ class ProjectConfig:
     wing_rib_span_fractions: list[float] = field(
         default_factory=lambda: [0.0, 0.12, 0.25, 0.4, 0.58, 0.78, 1.0]
     )
+    spline_component_parent_map: dict[str, str] = field(default_factory=dict)
     wing_rib_chord_fractions: list[float] = field(default_factory=lambda: [0.05, 0.2, 0.65, 0.95])
     fuselage_frame_x_fractions: list[float] = field(
         default_factory=lambda: [0.08, 0.18, 0.3, 0.43, 0.56, 0.7, 0.84, 0.94]
@@ -464,8 +474,27 @@ class ProjectConfig:
         self.beam_min_total_nodes = int(self.beam_min_total_nodes)
         if self.beam_min_total_nodes < 1:
             raise ValueError("beam_min_total_nodes must be >= 1.")
-        if self.beam_topology.lower() not in {"component_chain", "branched_two_segment"}:
-            raise ValueError("beam_topology must be either 'component_chain' or 'branched_two_segment'.")
+        if self.beam_topology.lower() not in {
+            "component_chain",
+            "branched_two_segment",
+            "branched_component_chain",
+        }:
+            raise ValueError(
+                "beam_topology must be 'component_chain', 'branched_two_segment' or "
+                "'branched_component_chain'."
+            )
+        required_aircraft_axes = {"longitudinal", "lateral", "vertical"}
+        if set(self.aircraft_axis_map) != required_aircraft_axes:
+            raise ValueError(
+                "aircraft_axis_map must define exactly longitudinal, lateral and vertical axes."
+            )
+        normalized_aircraft_axes = {
+            key: str(value).strip().lower()
+            for key, value in self.aircraft_axis_map.items()
+        }
+        if set(normalized_aircraft_axes.values()) != {"x", "y", "z"}:
+            raise ValueError("aircraft_axis_map must be a one-to-one mapping of x, y and z.")
+        self.aircraft_axis_map = normalized_aircraft_axes
         for component_name, axis in self.beam_component_axis_map.items():
             if str(axis).lower() not in {"x", "y", "z"}:
                 raise ValueError(
@@ -480,6 +509,25 @@ class ProjectConfig:
                 )
         if self.beam_attach_tolerance <= 0.0:
             raise ValueError("beam_attach_tolerance must be positive.")
+        normalized_parent_map: dict[str, str] = {}
+        for child, parent in self.beam_component_parent_map.items():
+            child_name = str(child).strip()
+            parent_name = str(parent).strip()
+            if not child_name or not parent_name or child_name == parent_name:
+                raise ValueError("beam_component_parent_map entries must map two different non-empty names.")
+            normalized_parent_map[child_name] = parent_name
+        self.beam_component_parent_map = normalized_parent_map
+        self.beam_excluded_components = list(
+            dict.fromkeys(str(name).strip() for name in self.beam_excluded_components if str(name).strip())
+        )
+        normalized_spline_parent_map: dict[str, str] = {}
+        for child, parent in self.spline_component_parent_map.items():
+            child_name = str(child).strip()
+            parent_name = str(parent).strip()
+            if not child_name or not parent_name or child_name == parent_name:
+                raise ValueError("spline_component_parent_map entries must map two different non-empty names.")
+            normalized_spline_parent_map[child_name] = parent_name
+        self.spline_component_parent_map = normalized_spline_parent_map
         self.internal_structure_enabled = bool(self.internal_structure_enabled)
         self.internal_structure_skin_connection_count = int(self.internal_structure_skin_connection_count)
         if self.internal_structure_skin_connection_count < 3:

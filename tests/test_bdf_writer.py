@@ -1903,6 +1903,35 @@ class BdfWriterTest(unittest.TestCase):
             self.assertIn("CFD0005", trim_text)
             _assert_aligned_comment(self, trim_text, "AEFORCE", ["MACH", "SYMXZ", "SYMXY", "UXID"], width=16)
 
+    def test_single_state_equivalent_force_writes_three_direction_dmik_and_aeforce(self) -> None:
+        with _workspace_temp_dir("bdf_dmik_single_state_") as temp_dir:
+            config = _config(temp_dir)
+            config.external_aero_load_type = "equivalent_force"
+            config.pressure_sign = -1.0
+            config.q_inf = 10.0
+            config.validate()
+            pressure_mapping = _custom_pressure_mapping([20.0])
+            pressure_mapping.nodal_pressures[0].area_vector = (1.0, 2.0, 3.0)
+
+            force_path = write_pressure_dmij(
+                pressure_mapping,
+                _custom_validation(),
+                config,
+                Path(temp_dir) / "aero_pressure_dmij.bdf",
+            )
+            force_text = force_path.read_text(encoding="utf-8")
+            self.assertIn("Single-state UXVEC INTERCPT", force_text)
+            self.assertRegex(force_text, r"1000\s+1\s+-2")
+            self.assertRegex(force_text, r"1000\s+2\s+-4")
+            self.assertRegex(force_text, r"1000\s+3\s+-6")
+
+            mesh = prepare_surface_mesh(_dataset(), config)
+            trim_path = write_aero_trim(mesh, config, Path(temp_dir) / "aero_trim.bdf")
+            trim_text = trim_path.read_text(encoding="utf-8")
+            self.assertEqual(1, sum(line.startswith("AEFORCE") for line in trim_text.splitlines()))
+            self.assertNotIn("AEPRESS", trim_text)
+            self.assertIn("INTERCPT", trim_text)
+
     def test_equivalent_force_dmik_splits_large_columns(self) -> None:
         with _workspace_temp_dir("bdf_dmik_force_split_") as temp_dir:
             config = _config(temp_dir)
@@ -1951,6 +1980,29 @@ class BdfWriterTest(unittest.TestCase):
             large_text = large_path.read_text(encoding="utf-8")
             self.assertIn("GRID*", large_text)
             _assert_aligned_comment(self, large_text, "GRID*", ["NID", "CP", "X1", "X2", "X3"], width=16)
+
+    def test_aeros_reference_values_follow_configured_aircraft_axes(self) -> None:
+        with _workspace_temp_dir("bdf_aeros_axis_map_") as temp_dir:
+            config = _config(temp_dir)
+            config.aircraft_axis_map = {
+                "longitudinal": "x",
+                "lateral": "z",
+                "vertical": "y",
+            }
+            config.validate()
+            dataset = TecplotDataset(
+                zones=[
+                    _quad_zone(
+                        1,
+                        "zone",
+                        [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 2.0), (1.0, 0.0, 2.0)],
+                    )
+                ],
+                variable_names=["X", "Y", "Z", "Pressure"],
+                source_file="axis_map.dat",
+            )
+            mesh = prepare_surface_mesh(dataset, config)
+            self.assertEqual((1.0, 2.0, 2.0), estimate_aeros_reference_values(mesh, config))
 
 
 @unittest.skipIf(PYNASTRAN_AVAILABLE, "pyNastran is installed; missing-dependency guard is not applicable.")

@@ -18,16 +18,18 @@ def estimate_aeros_reference_values(
     mesh: PreparedSurfaceMesh,
     config: ProjectConfig,
 ) -> tuple[float, float, float]:
-    # Internal coordinates are assumed to be:
-    # x: freestream, y: side/spanwise, z: upward.
-    x_values = [node.xyz[0] for node in mesh.nodes]
-    y_values = [node.xyz[1] for node in mesh.nodes]
-    cref = max(x_values) - min(x_values)
-    bref = max(y_values) - min(y_values)
+    axis_index = {"x": 0, "y": 1, "z": 2}
+    longitudinal_index = axis_index[config.aircraft_axis_map["longitudinal"]]
+    lateral_index = axis_index[config.aircraft_axis_map["lateral"]]
+    vertical_index = axis_index[config.aircraft_axis_map["vertical"]]
+    longitudinal_values = [node.xyz[longitudinal_index] for node in mesh.nodes]
+    lateral_values = [node.xyz[lateral_index] for node in mesh.nodes]
+    cref = max(longitudinal_values) - min(longitudinal_values)
+    bref = max(lateral_values) - min(lateral_values)
     sref = 0.0
     for element in mesh.elements:
         _, area_vector, _ = compute_element_geometry(mesh, element.node_refs)
-        sref += abs(area_vector[2])
+        sref += abs(area_vector[vertical_index])
 
     resolved_cref = config.aeros_cref if config.aeros_cref is not None else cref
     resolved_bref = config.aeros_bref if config.aeros_bref is not None else bref

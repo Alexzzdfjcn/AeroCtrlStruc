@@ -1,25 +1,8 @@
 {
-  "input_dat": "data/HTFJ/Struc/HTFJ_coarse.dat",
-  "structure_input_dat": "data/HTFJ/Struc/HTFJ_coarse.dat",
-  "aero_aoa_cases": [
-    {
-      "angle_deg": 0.0,
-      "path": "data/HTFJ/AOA/0.dat"
-    },
-    {
-      "angle_deg": 5.0,
-      "path": "data/HTFJ/AOA/5.dat"
-    },
-    {
-      "angle_deg": 10.0,
-      "path": "data/HTFJ/AOA/10.dat"
-    },
-    {
-      "angle_deg": 15.0,
-      "path": "data/HTFJ/AOA/15.dat"
-    }
-  ],
-  "output_dir": "output/HTFJ_AOA_free_trim",
+  "input_dat": "data/MA/MA4.1.dat",
+  "structure_input_dat": "",
+  "aero_aoa_cases": [],
+  "output_dir": "output/MA4_1_single_state_final",
   "unit_system": "SI",
   "reference_point": [
     0.0,
@@ -39,12 +22,15 @@
   "component_pid_map": {},
   "component_cmpid_map": {},
   "component_thickness_map": {
-    "body": 0.006,
-    "jiyi_left": 0.008,
-    "jiyi_ight": 0.008,
-    "shuiwei_left": 0.005,
-    "shuiwei_right": 0.005,
-    "chuiwei": 0.005
+    "fuslage": 0.06,
+    "l_wing": 0.03,
+    "r_wing": 0.03,
+    "l_m_wing": 0.03,
+    "r_m_wing": 0.03,
+    "l_ctsurf": 0.03,
+    "r_ctsurf": 0.03,
+    "l_tail": 0.03,
+    "r_tail": 0.03
   },
   "material_properties": {
     "youngs_modulus": 50000000000.0,
@@ -52,7 +38,7 @@
     "density": 2700.0,
     "shear_modulus": null
   },
-  "case_name": "HTFJ_case",
+  "case_name": "MA4_1_single_state",
   "export_csv": true,
   "spline_enabled": true,
   "sol101_enabled": false,
@@ -69,7 +55,12 @@
   "sol144_support_mode": "cg_spc_suport",
   "pressure_sign": -1.0,
   "mapping_method": "area_weighted",
-  "coordinate_scale": 100.0,
+  "coordinate_scale": 1000.0,
+  "aircraft_axis_map": {
+    "longitudinal": "x",
+    "lateral": "z",
+    "vertical": "y"
+  },
   "merge_structural_coincident_nodes": true,
   "structural_triangle_quad_merge_enabled": true,
   "structural_triangle_quad_merge_min_triangle_aspect": 20.0,
@@ -83,30 +74,48 @@
   "beam_default_segments": 6,
   "beam_min_total_nodes": 50,
   "beam_component_axis_map": {
-    "body": "x",
-    "chuiwei": "z",
-    "jiyi_ight": "y",
-    "jiyi_left": "y",
-    "shuiwei_right": "y",
-    "shuiwei_left": "y"
+    "fuselage": "x",
+    "l_wing": "z",
+    "r_wing": "z",
+    "l_m_wing": "z",
+    "r_m_wing": "z",
+    "l_ctsurf": "z",
+    "r_ctsurf": "z",
+    "l_tail": "z",
+    "r_tail": "z"
   },
-  "beam_topology": "branched_two_segment",
+  "beam_topology": "branched_component_chain",
+  "beam_component_parent_map": {
+    "l_m_wing": "l_wing",
+    "r_m_wing": "r_wing"
+  },
+  "beam_excluded_components": [
+    "l_ctsurf",
+    "r_ctsurf"
+  ],
   "beam_component_role_map": {
-    "body": "fuselage",
-    "chuiwei": "vertical_tail",
-    "jiyi_ight": "wing",
-    "jiyi_left": "wing",
-    "shuiwei_right": "horizontal_tail",
-    "shuiwei_left": "horizontal_tail"
+    "fuselage": "fuselage",
+    "l_wing": "wing",
+    "r_wing": "wing",
+    "l_m_wing": "wing",
+    "r_m_wing": "wing",
+    "l_ctsurf": "generic",
+    "r_ctsurf": "generic",
+    "l_tail": "horizontal_tail",
+    "r_tail": "horizontal_tail"
   },
   "beam_symmetric_component_pairs": [
     [
-      "jiyi_left",
-      "jiyi_ight"
+      "l_wing",
+      "r_wing"
     ],
     [
-      "shuiwei_left",
-      "shuiwei_right"
+      "l_m_wing",
+      "r_m_wing"
+    ],
+    [
+      "l_tail",
+      "r_tail"
     ]
   ],
   "beam_attach_tolerance": 1e-6,
@@ -123,6 +132,10 @@
   "internal_structure_skin_connection_count": 4,
   "wing_spar_chord_fractions": [0.2, 0.65],
   "wing_rib_span_fractions": [0.0, 0.12, 0.25, 0.4, 0.58, 0.78, 1.0],
+  "spline_component_parent_map": {
+    "l_ctsurf": "l_wing",
+    "r_ctsurf": "r_wing"
+  },
   "wing_rib_chord_fractions": [0.05, 0.2, 0.65, 0.95],
   "fuselage_frame_x_fractions": [0.08, 0.18, 0.3, 0.43, 0.56, 0.7, 0.84, 0.94],
   "fuselage_longeron_angles_deg": [0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0],
@@ -139,7 +152,9 @@
   "internal_fuselage_longeron_i1": 0.00008,
   "internal_fuselage_longeron_i2": 0.00004,
   "bdf_field_format": "small",
-  "component_name_map": {},
+  "component_name_map": {
+    "fuslage": "fuselage"
+  },
   "min_area": 1e-12,
   "expected_normal_direction": "outward",
   "auto_orient_closed_surfaces": true,
@@ -185,12 +200,7 @@
   "external_aero_load_type": "equivalent_force",
   "uxvec_id": 101,
   "uxvec_intercpt_value": 1.0,
-  "uxvec_extra_fields": [
-    {
-      "label": "ANGLEA",
-      "value": 1.0
-    }
-  ],
+  "uxvec_extra_fields": [],
   "dmij_row_component": 3,
   "dmij_value_mode": "cp_per_q",
   "trim_id": 1,
