@@ -74,6 +74,17 @@ def _component_nodes(
     return result
 
 
+def _layout_for_role(config: ProjectConfig, role: str) -> dict[str, list[float]]:
+    configured = config.internal_structure_layouts.get(role)
+    if configured is not None:
+        return configured
+    return {
+        "spar_chord_fractions": list(config.wing_spar_chord_fractions),
+        "rib_span_fractions": list(config.wing_rib_span_fractions),
+        "rib_chord_fractions": list(config.wing_rib_chord_fractions),
+    }
+
+
 def _section_nodes(
     nodes: list[PreparedNode],
     axis_index: int,
@@ -151,9 +162,10 @@ def augment_with_internal_structure(
     next_rbe3 = config.internal_structure_rbe3_id_offset
     element_counts: dict[str, int] = {}
     node_counts: dict[str, int] = {}
+    structural_surface_roles = ("wing", "control_surface", "horizontal_tail", "vertical_tail")
     all_shell_nodes_by_component = {
         component_name: nodes
-        for role in ("wing", "fuselage")
+        for role in (*structural_surface_roles, "fuselage")
         for component_name, nodes in _component_nodes(mesh, config, role)
     }
     created_nodes: list[BeamNode] = []
@@ -220,35 +232,43 @@ def augment_with_internal_structure(
         config.internal_fuselage_longeron_i2,
     )
 
-    for component_name, wing_nodes in _component_nodes(mesh, config, "wing"):
-        chord_fractions = sorted(set(config.wing_rib_chord_fractions + config.wing_spar_chord_fractions))
-        station_rows: list[dict[float, BeamNode]] = []
-        for station, span_fraction in enumerate(config.wing_rib_span_fractions):
-            x_min, x_max, lateral, vertical = _wing_station_geometry(wing_nodes, span_fraction, config)
-            row = {
-                chord_fraction: add_node(
-                    _axis_xyz(
-                        x_min + chord_fraction * (x_max - x_min),
-                        lateral,
-                        vertical,
-                        config,
-                    ),
-                    f"internal_wing_{component_name}",
-                    station,
-                    component_name,
-                )
-                for chord_fraction in chord_fractions
-            }
-            station_rows.append(row)
-            ordered_nodes = [row[chord_fraction] for chord_fraction in chord_fractions]
-            for node_a, node_b in zip(ordered_nodes, ordered_nodes[1:]):
-                add_element(rib_pid, node_a, node_b, "internal_wing_rib")
+    station_rows_by_component: dict[str, list[dict[float, BeamNode]]] = {}
+    spar_fractions_by_component: dict[str, list[float]] = {}
+    for role in structural_surface_roles:
+        layout = _layout_for_role(config, role)
+        spar_fractions = layout["spar_chord_fractions"]
+        rib_span_fractions = layout["rib_span_fractions"]
+        rib_chord_fractions = layout["rib_chord_fractions"]
+        for component_name, wing_nodes in _component_nodes(mesh, config, role):
+            chord_fractions = sorted(set(rib_chord_fractions + spar_fractions))
+            station_rows: list[dict[float, BeamNode]] = []
+            for station, span_fraction in enumerate(rib_span_fractions):
+                x_min, x_max, lateral, vertical = _wing_station_geometry(wing_nodes, span_fraction, config)
+                row = {
+                    chord_fraction: add_node(
+                        _axis_xyz(
+                            x_min + chord_fraction * (x_max - x_min),
+                            lateral,
+                            vertical,
+                            config,
+                        ),
+                        f"internal_wing_{component_name}",
+                        station,
+                        component_name,
+                    )
+                    for chord_fraction in chord_fractions
+                }
+                station_rows.append(row)
+                ordered_nodes = [row[chord_fraction] for chord_fraction in chord_fractions]
+                for node_a, node_b in zip(ordered_nodes, ordered_nodes[1:]):
+                    add_element(rib_pid, node_a, node_b, "internal_wing_rib")
 
-        for spar_fraction in config.wing_spar_chord_fractions:
-            spar_nodes = [row[spar_fraction] for row in station_rows]
-            for node_a, node_b in zip(spar_nodes, spar_nodes[1:]):
-                add_element(spar_pid, node_a, node_b, "internal_wing_spar")
-        station_rows_by_component[component_name] = station_rows
+            for spar_fraction in spar_fractions:
+                spar_nodes = [row[spar_fraction] for row in station_rows]
+                for node_a, node_b in zip(spar_nodes, spar_nodes[1:]):
+                    add_element(spar_pid, node_a, node_b, "internal_wing_spar")
+            station_rows_by_component[component_name] = station_rows
+            spar_fractions_by_component[component_name] = spar_fractions
 
     # Join fixed-wing and morphing-wing skeletons at the configured component
     # interface.  The terminal/root rows are already fitted to each component,
@@ -260,9 +280,14 @@ def augment_with_internal_structure(
             continue
         parent_terminal = parent_rows[-1]
         child_root = child_rows[0]
-        for spar_fraction in config.wing_spar_chord_fractions:
-            parent_node = parent_terminal.get(spar_fraction)
-            child_node = child_root.get(spar_fraction)
+        parent_fractions = spar_fractions_by_component.get(parent_component, [])
+        child_fractions = spar_fractions_by_component.get(child_component, [])
+        for child_fraction in child_fractions:
+            if not parent_fractions:
+                continue
+            parent_fraction = min(parent_fractions, key=lambda value: abs(value - child_fraction))
+            parent_node = parent_terminal.get(parent_fraction)
+            child_node = child_root.get(child_fraction)
             if parent_node is not None and child_node is not None:
                 add_element(spar_pid, parent_node, child_node, "internal_wing_interface_spar")
 

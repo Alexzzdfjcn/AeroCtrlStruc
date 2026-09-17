@@ -75,7 +75,15 @@ class ProjectConfig:
     sol144_support_mode: str = "cg_spc_suport"
     pressure_sign: float = -1.0
     mapping_method: str = "area_weighted"
+    mapping_balance_tolerance: float = 0.05
     coordinate_scale: float = 100.0
+    coordinate_transform: dict[str, str] = field(
+        default_factory=lambda: {
+            "output_x": "source_x",
+            "output_y": "source_y",
+            "output_z": "source_z",
+        }
+    )
     aircraft_axis_map: dict[str, str] = field(
         default_factory=lambda: {
             "longitudinal": "x",
@@ -95,6 +103,7 @@ class ProjectConfig:
     beam_element_type: str = "CBAR"
     beam_default_segments: int = 6
     beam_min_total_nodes: int = 50
+    beam_component_segments: dict[str, int] = field(default_factory=dict)
     beam_component_axis_map: dict[str, str] = field(
         default_factory=lambda: {
             "body": "x",
@@ -140,6 +149,7 @@ class ProjectConfig:
     wing_rib_span_fractions: list[float] = field(
         default_factory=lambda: [0.0, 0.12, 0.25, 0.4, 0.58, 0.78, 1.0]
     )
+    internal_structure_layouts: dict[str, dict[str, list[float]]] = field(default_factory=dict)
     spline_component_parent_map: dict[str, str] = field(default_factory=dict)
     wing_rib_chord_fractions: list[float] = field(default_factory=lambda: [0.05, 0.2, 0.65, 0.95])
     fuselage_frame_x_fractions: list[float] = field(
@@ -414,6 +424,12 @@ class ProjectConfig:
             raise ValueError("q_inf must be non-zero when dmij_value_mode is 'cp_per_q'.")
         if self.mapping_method.lower() != "area_weighted":
             raise ValueError(f"Unsupported mapping_method: {self.mapping_method}")
+        self.mapping_balance_tolerance = _normalize_float(
+            self.mapping_balance_tolerance,
+            field_name="mapping_balance_tolerance",
+        )
+        if self.mapping_balance_tolerance <= 0.0:
+            raise ValueError("mapping_balance_tolerance must be positive.")
         self.param_post = int(self.param_post)
         if self.coordinate_scale <= 0.0:
             raise ValueError("coordinate_scale must be positive.")
@@ -474,6 +490,14 @@ class ProjectConfig:
         self.beam_min_total_nodes = int(self.beam_min_total_nodes)
         if self.beam_min_total_nodes < 1:
             raise ValueError("beam_min_total_nodes must be >= 1.")
+        normalized_segments: dict[str, int] = {}
+        for component_name, segment_count in self.beam_component_segments.items():
+            normalized_name = str(component_name).strip()
+            normalized_count = int(segment_count)
+            if not normalized_name or normalized_count < 1:
+                raise ValueError("beam_component_segments values must be positive integers.")
+            normalized_segments[normalized_name] = normalized_count
+        self.beam_component_segments = normalized_segments
         if self.beam_topology.lower() not in {
             "component_chain",
             "branched_two_segment",
@@ -495,17 +519,38 @@ class ProjectConfig:
         if set(normalized_aircraft_axes.values()) != {"x", "y", "z"}:
             raise ValueError("aircraft_axis_map must be a one-to-one mapping of x, y and z.")
         self.aircraft_axis_map = normalized_aircraft_axes
+        required_transform_keys = {"output_x", "output_y", "output_z"}
+        if set(self.coordinate_transform) != required_transform_keys:
+            raise ValueError(
+                "coordinate_transform must define exactly output_x, output_y and output_z."
+            )
+        normalized_transform = {
+            key: str(value).strip().lower()
+            for key, value in self.coordinate_transform.items()
+        }
+        if set(normalized_transform.values()) != {"source_x", "source_y", "source_z"}:
+            raise ValueError(
+                "coordinate_transform must be a one-to-one mapping of source_x, source_y and source_z."
+            )
+        self.coordinate_transform = normalized_transform
         for component_name, axis in self.beam_component_axis_map.items():
             if str(axis).lower() not in {"x", "y", "z"}:
                 raise ValueError(
                     f"beam_component_axis_map[{component_name!r}] must be one of x, y or z."
                 )
-        allowed_roles = {"fuselage", "wing", "horizontal_tail", "vertical_tail", "generic"}
+        allowed_roles = {
+            "fuselage",
+            "wing",
+            "control_surface",
+            "horizontal_tail",
+            "vertical_tail",
+            "generic",
+        }
         for component_name, role in self.beam_component_role_map.items():
             if str(role).lower() not in allowed_roles:
                 raise ValueError(
                     f"beam_component_role_map[{component_name!r}] must be one of "
-                    "fuselage, wing, horizontal_tail, vertical_tail or generic."
+                    "fuselage, wing, control_surface, horizontal_tail, vertical_tail or generic."
                 )
         if self.beam_attach_tolerance <= 0.0:
             raise ValueError("beam_attach_tolerance must be positive.")
@@ -542,6 +587,42 @@ class ProjectConfig:
             if len(values) < 2 or any(value < 0.0 or value > 1.0 for value in values):
                 raise ValueError(f"{field_name} must contain at least two unique values between 0 and 1.")
             setattr(self, field_name, values)
+        normalized_layouts: dict[str, dict[str, list[float]]] = {}
+        for role, layout in self.internal_structure_layouts.items():
+            normalized_role = str(role).strip().lower()
+            if not normalized_role:
+                raise ValueError("internal_structure_layouts role names must be non-empty.")
+            if not isinstance(layout, dict):
+                raise ValueError("internal_structure_layouts values must be objects.")
+            required_layout_keys = {
+                "spar_chord_fractions",
+                "rib_span_fractions",
+                "rib_chord_fractions",
+            }
+            if set(layout) != required_layout_keys:
+                raise ValueError(
+                    f"internal_structure_layouts[{normalized_role!r}] must define "
+                    "spar_chord_fractions, rib_span_fractions and rib_chord_fractions."
+                )
+            normalized_layouts[normalized_role] = {}
+            for layout_key, minimum_count in (
+                ("spar_chord_fractions", 1),
+                ("rib_span_fractions", 2),
+                ("rib_chord_fractions", 2),
+            ):
+                values = sorted(
+                    {
+                        _normalize_float(value, field_name=f"{normalized_role}.{layout_key}")
+                        for value in layout[layout_key]
+                    }
+                )
+                if len(values) < minimum_count or any(value < 0.0 or value > 1.0 for value in values):
+                    raise ValueError(
+                        f"{normalized_role}.{layout_key} must contain at least "
+                        f"{minimum_count} unique values between 0 and 1."
+                    )
+                normalized_layouts[normalized_role][layout_key] = values
+        self.internal_structure_layouts = normalized_layouts
         self.fuselage_longeron_angles_deg = sorted(
             {
                 _normalize_float(value, field_name="fuselage_longeron_angles_deg") % 360.0

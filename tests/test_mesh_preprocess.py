@@ -145,6 +145,42 @@ class MeshPreprocessTest(unittest.TestCase):
         self.assertEqual("wing", mesh.components[0].component_name)
         self.assertEqual("CQUAD4", mesh.elements[1].element_type)
 
+    def test_prepare_surface_mesh_applies_source_coordinate_transform(self) -> None:
+        dataset = TecplotDataset(
+            zones=[
+                TecplotZoneData(
+                    zone_index=1,
+                    zone_name="zoneA",
+                    zone_type="FETriangle",
+                    element_type="CTRIA3",
+                    nodes=[
+                        (1.0, 2.0, 3.0),
+                        (2.0, 2.0, 3.0),
+                        (1.0, 4.0, 3.0),
+                    ],
+                    pressures=[1.0],
+                    elements=[(1, 2, 3)],
+                    node_count=3,
+                    element_count=1,
+                    pressure_location="cell-centered",
+                ),
+            ],
+            variable_names=["X", "Y", "Z", "Pressure"],
+            source_file="source_axes.dat",
+        )
+        config = _config()
+        config.coordinate_transform = {
+            "output_x": "source_x",
+            "output_y": "source_z",
+            "output_z": "source_y",
+        }
+
+        mesh = prepare_surface_mesh(dataset, config)
+
+        self.assertEqual((1.0, 3.0, 2.0), mesh.nodes[0].xyz)
+        self.assertEqual((2.0, 3.0, 2.0), mesh.nodes[1].xyz)
+        self.assertEqual((1.0, 3.0, 4.0), mesh.nodes[2].xyz)
+
     def test_prepare_surface_mesh_merges_exact_structural_nodes_across_zones(self) -> None:
         dataset = TecplotDataset(
             zones=[

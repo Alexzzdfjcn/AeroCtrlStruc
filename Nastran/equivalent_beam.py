@@ -24,7 +24,7 @@ from mesh.normals import compute_element_geometry
 
 
 AXIS_INDEX = {"x": 0, "y": 1, "z": 2}
-_BRANCH_ROLES = {"wing", "horizontal_tail", "vertical_tail"}
+_BRANCH_ROLES = {"wing", "control_surface", "horizontal_tail", "vertical_tail"}
 
 
 @dataclass
@@ -106,6 +106,13 @@ def _station_index(axis_value: float, axis_min: float, axis_max: float, station_
         return 0
     fraction = (axis_value - axis_min) / (axis_max - axis_min)
     return min(max(round(fraction * (station_count - 1)), 0), station_count - 1)
+
+
+def _segment_count_for_record(record: _ComponentRecord, config: ProjectConfig) -> int:
+    return max(
+        1,
+        int(config.beam_component_segments.get(record.component.component_name, config.beam_default_segments)),
+    )
 
 
 def _beam_node_xyz(
@@ -230,7 +237,7 @@ def _component_root_tip(
     record: _ComponentRecord,
     config: ProjectConfig,
 ) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
-    if record.role in {"wing", "horizontal_tail"}:
+    if record.role in {"wing", "control_surface", "horizontal_tail"}:
         return (
             _boundary_midpoint_by_abs_axis(record.nodes, _axis_index(config, "lateral"), use_tip=False),
             _boundary_midpoint_by_abs_axis(record.nodes, _axis_index(config, "lateral"), use_tip=True),
@@ -268,7 +275,11 @@ def _axis_scalar(
     config: ProjectConfig,
 ) -> float:
     axis_value = xyz[AXIS_INDEX[record.axis]]
-    if record.axis == config.aircraft_axis_map["lateral"] and record.role in {"wing", "horizontal_tail"}:
+    if record.axis == config.aircraft_axis_map["lateral"] and record.role in {
+        "wing",
+        "control_surface",
+        "horizontal_tail",
+    }:
         return abs(axis_value)
     return axis_value
 
@@ -840,7 +851,7 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
         axis_min = min(axis_values)
         axis_max = max(axis_values)
         length = max(axis_max - axis_min, 1.0e-6)
-        segment_count = config.beam_default_segments
+        segment_count = _segment_count_for_record(record, config)
         station_count = segment_count + 1
 
         station_nodes = [
@@ -976,10 +987,11 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
     body_longitudinal_values = [node.xyz[longitudinal_index] for node in fuselage.nodes]
     body_longitudinal_min = min(body_longitudinal_values)
     body_longitudinal_max = max(body_longitudinal_values)
+    fuselage_segment_count = _segment_count_for_record(fuselage, config)
     body_station_longitudinals = [
         body_longitudinal_min
-        + (body_longitudinal_max - body_longitudinal_min) * station / config.beam_default_segments
-        for station in range(config.beam_default_segments + 1)
+        + (body_longitudinal_max - body_longitudinal_min) * station / fuselage_segment_count
+        for station in range(fuselage_segment_count + 1)
     ]
     branch_definitions.sort(
         key=lambda branch: max(
@@ -1026,12 +1038,6 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
             body_station_nodes,
             key=lambda beam_node: abs(beam_node.xyz[longitudinal_index] - reference_longitudinal),
         )
-
-    branch_component_count = sum(len(branch.sides) for branch in branch_definitions)
-    branch_station_count = 2
-    if branch_component_count > 0:
-        remaining_node_target = max(config.beam_min_total_nodes - len(body_station_nodes), 0)
-        branch_station_count = max(2, ceil(remaining_node_target / branch_component_count))
 
     body_property = add_property(
         fuselage,
@@ -1087,10 +1093,26 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
         )
 
     terminal_nodes_by_component: dict[str, BeamNode] = {}
+    branch_nodes_by_component: dict[str, list[BeamNode]] = {}
+    legacy_branch_station_count: int | None = None
+    if not config.beam_component_segments:
+        branch_component_count = sum(len(branch.sides) for branch in branch_definitions)
+        if branch_component_count > 0:
+            remaining_node_target = max(config.beam_min_total_nodes - len(body_station_nodes), 0)
+            legacy_branch_station_count = max(
+                2,
+                ceil(remaining_node_target / branch_component_count),
+            )
     lateral_index = _axis_index(config, "lateral")
     for branch in branch_definitions:
         if branch.paired and len(branch.sides) == 2:
             side_a, side_b = branch.sides
+            branch_station_count = max(
+                _segment_count_for_record(side.record, config) + 1
+                for side in branch.sides
+            )
+            if legacy_branch_station_count is not None:
+                branch_station_count = max(branch_station_count, legacy_branch_station_count)
             total_pair_mass = side_a.record.mass + side_b.record.mass
             total_pair_area = side_a.record.area + side_b.record.area
             side_mass = 0.5 * total_pair_mass
@@ -1130,9 +1152,12 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
                 ]
                 side_nodes[side.record.component.component_name] = station_nodes
                 attach_node = (
-                    terminal_nodes_by_component[side.parent_component]
+                    min(
+                        branch_nodes_by_component[side.parent_component],
+                        key=lambda node: _distance_squared(node.xyz, side.interface_xyz),
+                    )
                     if side.parent_component is not None
-                    and side.parent_component in terminal_nodes_by_component
+                    and side.parent_component in branch_nodes_by_component
                     else body_attach_node(branch.attach_x)
                 )
                 raw_distributions.append(
@@ -1173,8 +1198,12 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
                 add_surface_to_beam_rbe3(side.record, station_nodes)
                 add_mass_estimate(side.record, area=side_area, mass=side_mass)
                 terminal_nodes_by_component[side.record.component.component_name] = station_nodes[-1]
+                branch_nodes_by_component[side.record.component.component_name] = station_nodes
         else:
             side = branch.sides[0]
+            branch_station_count = _segment_count_for_record(side.record, config) + 1
+            if legacy_branch_station_count is not None:
+                branch_station_count = max(branch_station_count, legacy_branch_station_count)
             side.station_xyzs = _branch_station_xyzs(
                 mesh,
                 side.record,
@@ -1187,9 +1216,12 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
                 for station_index, xyz in enumerate(side.station_xyzs)
             ]
             attach_node = (
-                terminal_nodes_by_component[side.parent_component]
+                min(
+                    branch_nodes_by_component[side.parent_component],
+                    key=lambda node: _distance_squared(node.xyz, side.interface_xyz),
+                )
                 if side.parent_component is not None
-                and side.parent_component in terminal_nodes_by_component
+                and side.parent_component in branch_nodes_by_component
                 else body_attach_node(branch.attach_x)
             )
             length = _polyline_length([attach_node.xyz, *[node.xyz for node in station_nodes]])
@@ -1224,6 +1256,7 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
             add_surface_to_beam_rbe3(side.record, station_nodes)
             add_mass_estimate(side.record)
             terminal_nodes_by_component[side.record.component.component_name] = station_nodes[-1]
+            branch_nodes_by_component[side.record.component.component_name] = station_nodes
 
     for record in records:
         if record is fuselage or record.component.component_name in processed_branch_names:

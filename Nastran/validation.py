@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+from math import sqrt
 from pathlib import Path
 
 from config import ProjectConfig
@@ -28,10 +29,24 @@ def build_validation_report(
         pressure_mapping.mapped_result.moment[index] - pressure_mapping.direct_result.moment[index]
         for index in range(3)
     )
+    force_norm = sqrt(sum(value * value for value in pressure_mapping.direct_result.force))
+    moment_norm = sqrt(sum(value * value for value in pressure_mapping.direct_result.moment))
+    force_delta_norm = sqrt(sum(value * value for value in force_delta))
+    moment_delta_norm = sqrt(sum(value * value for value in moment_delta))
+    force_relative_error = force_delta_norm / max(force_norm, config.min_area)
+    moment_relative_error = moment_delta_norm / max(moment_norm, config.min_area)
     summary.update(
         {
             "force_delta": force_delta,
             "moment_delta": moment_delta,
+            "force_relative_l2_error": force_relative_error,
+            "moment_relative_l2_error": moment_relative_error,
+            "mapping_balance_tolerance": config.mapping_balance_tolerance,
+            "mapping_balance_status": (
+                "PASS"
+                if max(force_relative_error, moment_relative_error) <= config.mapping_balance_tolerance
+                else "CHECK"
+            ),
             "unit_system": config.unit_system,
         }
     )
@@ -110,6 +125,10 @@ def write_validation_csvs(
         writer.writerow(["direct_moment", *report.direct_result.moment])
         writer.writerow(["mapped_moment", *report.mapped_result.moment])
         writer.writerow(["moment_delta", *report.summary["moment_delta"]])
+        writer.writerow(["force_relative_l2_error", report.summary["force_relative_l2_error"], "", ""])
+        writer.writerow(["moment_relative_l2_error", report.summary["moment_relative_l2_error"], "", ""])
+        writer.writerow(["mapping_balance_tolerance", report.summary["mapping_balance_tolerance"], "", ""])
+        writer.writerow(["mapping_balance_status", report.summary["mapping_balance_status"], "", ""])
     files["load_summary_csv"] = summary_csv
 
     if pressure_model is not None and pressure_model.linearization_rows:

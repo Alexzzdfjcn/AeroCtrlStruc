@@ -19,6 +19,18 @@ def _scaled_xyz(xyz: tuple[float, float, float], scale: float) -> tuple[float, f
     return (xyz[0] * scale, xyz[1] * scale, xyz[2] * scale)
 
 
+def _transformed_xyz(
+    xyz: tuple[float, float, float],
+    config: ProjectConfig,
+) -> tuple[float, float, float]:
+    source_indices = {"source_x": 0, "source_y": 1, "source_z": 2}
+    transform = config.coordinate_transform
+    return tuple(
+        xyz[source_indices[transform[output_axis]]]
+        for output_axis in ("output_x", "output_y", "output_z")
+    )
+
+
 def _resolved_pressure(zone, connectivity: tuple[int, ...], element_index: int) -> float | None:
     if not zone.pressures:
         return None
@@ -358,7 +370,10 @@ def prepare_surface_mesh(
         local_to_ref: list[int] = []
 
         for xyz in zone.nodes:
-            scaled_xyz = _scaled_xyz(xyz, config.coordinate_scale)
+            scaled_xyz = _scaled_xyz(
+                _transformed_xyz(xyz, config),
+                config.coordinate_scale,
+            )
             if config.merge_structural_coincident_nodes:
                 structural_nid = structural_nid_by_xyz.get(scaled_xyz)
                 if structural_nid is None:

@@ -2,7 +2,7 @@
   "input_dat": "data/MA/MA4.1.dat",
   "structure_input_dat": "",
   "aero_aoa_cases": [],
-  "output_dir": "output/MA4_1_single_state_final",
+  "output_dir": "output/MA4_1_coordinate_simplified",
   "unit_system": "SI",
   "reference_point": [
     0.0,
@@ -55,11 +55,17 @@
   "sol144_support_mode": "cg_spc_suport",
   "pressure_sign": -1.0,
   "mapping_method": "area_weighted",
+  "mapping_balance_tolerance": 0.05,
   "coordinate_scale": 1000.0,
+  "coordinate_transform": {
+    "output_x": "source_x",
+    "output_y": "source_z",
+    "output_z": "source_y"
+  },
   "aircraft_axis_map": {
     "longitudinal": "x",
-    "lateral": "z",
-    "vertical": "y"
+    "lateral": "y",
+    "vertical": "z"
   },
   "merge_structural_coincident_nodes": true,
   "structural_triangle_quad_merge_enabled": true,
@@ -71,36 +77,46 @@
   "mass_model": "beam_conm2",
   "print_mass_summary": true,
   "beam_element_type": "CBAR",
-  "beam_default_segments": 6,
-  "beam_min_total_nodes": 50,
+  "beam_default_segments": 2,
+  "beam_min_total_nodes": 1,
+  "beam_component_segments": {
+    "fuselage": 4,
+    "l_wing": 2,
+    "r_wing": 2,
+    "l_m_wing": 2,
+    "r_m_wing": 2,
+    "l_ctsurf": 1,
+    "r_ctsurf": 1,
+    "l_tail": 1,
+    "r_tail": 1
+  },
   "beam_component_axis_map": {
     "fuselage": "x",
-    "l_wing": "z",
-    "r_wing": "z",
-    "l_m_wing": "z",
-    "r_m_wing": "z",
-    "l_ctsurf": "z",
-    "r_ctsurf": "z",
-    "l_tail": "z",
-    "r_tail": "z"
+    "l_wing": "y",
+    "r_wing": "y",
+    "l_m_wing": "y",
+    "r_m_wing": "y",
+    "l_ctsurf": "y",
+    "r_ctsurf": "y",
+    "l_tail": "y",
+    "r_tail": "y"
   },
   "beam_topology": "branched_component_chain",
   "beam_component_parent_map": {
     "l_m_wing": "l_wing",
-    "r_m_wing": "r_wing"
+    "r_m_wing": "r_wing",
+    "l_ctsurf": "l_wing",
+    "r_ctsurf": "r_wing"
   },
-  "beam_excluded_components": [
-    "l_ctsurf",
-    "r_ctsurf"
-  ],
+  "beam_excluded_components": [],
   "beam_component_role_map": {
     "fuselage": "fuselage",
     "l_wing": "wing",
     "r_wing": "wing",
     "l_m_wing": "wing",
     "r_m_wing": "wing",
-    "l_ctsurf": "generic",
-    "r_ctsurf": "generic",
+    "l_ctsurf": "control_surface",
+    "r_ctsurf": "control_surface",
     "l_tail": "horizontal_tail",
     "r_tail": "horizontal_tail"
   },
@@ -112,6 +128,10 @@
     [
       "l_m_wing",
       "r_m_wing"
+    ],
+    [
+      "l_ctsurf",
+      "r_ctsurf"
     ],
     [
       "l_tail",
@@ -131,14 +151,28 @@
   "internal_structure_rbe3_id_offset": 14000001,
   "internal_structure_skin_connection_count": 4,
   "wing_spar_chord_fractions": [0.2, 0.65],
-  "wing_rib_span_fractions": [0.0, 0.12, 0.25, 0.4, 0.58, 0.78, 1.0],
-  "spline_component_parent_map": {
-    "l_ctsurf": "l_wing",
-    "r_ctsurf": "r_wing"
+  "wing_rib_span_fractions": [0.0, 0.5, 1.0],
+  "internal_structure_layouts": {
+    "control_surface": {
+      "spar_chord_fractions": [0.25],
+      "rib_span_fractions": [0.0, 1.0],
+      "rib_chord_fractions": [0.25, 0.9]
+    },
+    "horizontal_tail": {
+      "spar_chord_fractions": [0.3],
+      "rib_span_fractions": [0.0, 1.0],
+      "rib_chord_fractions": [0.3, 0.9]
+    },
+    "vertical_tail": {
+      "spar_chord_fractions": [0.3],
+      "rib_span_fractions": [0.0, 1.0],
+      "rib_chord_fractions": [0.3, 0.9]
+    }
   },
-  "wing_rib_chord_fractions": [0.05, 0.2, 0.65, 0.95],
-  "fuselage_frame_x_fractions": [0.08, 0.18, 0.3, 0.43, 0.56, 0.7, 0.84, 0.94],
-  "fuselage_longeron_angles_deg": [0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0],
+  "spline_component_parent_map": {},
+  "wing_rib_chord_fractions": [0.2, 0.65],
+  "fuselage_frame_x_fractions": [0.08, 0.3, 0.5, 0.7, 0.92],
+  "fuselage_longeron_angles_deg": [0.0, 90.0, 180.0, 270.0],
   "internal_wing_spar_area": 0.008,
   "internal_wing_spar_i1": 0.0002,
   "internal_wing_spar_i2": 0.00008,

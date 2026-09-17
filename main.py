@@ -13,6 +13,7 @@ from Nastran.aero_trim import write_aero_trim
 from Nastran.anglea_pressure import build_anglea_pressure_model
 from Nastran.case_control import write_main_gui, write_main_sol101, write_main_sol103, write_main_sol144
 from Nastran.dmij_writer import write_pressure_dmij
+from Nastran.displacement_diagnostics import write_displacement_summary
 from Nastran.equivalent_beam import (
     build_equivalent_beam_model,
     format_mass_summary_lines,
@@ -304,6 +305,17 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
         print(f"{'=' * 60}\n")
         run_result = run_nastran(config.output_dir_path, config)
         result.nastran_run = run_result
+        op2_path = run_result.output_files.get("op2")
+        if op2_path is not None and op2_path.exists():
+            generated_files["displacement_summary_csv"] = write_displacement_summary(
+                op2_path,
+                structural_mesh,
+                equivalent_beam_model,
+                config,
+                config.diagnostics_dir_path / "displacement_summary.csv",
+            )
+        else:
+            print("Warning: SOL 144 did not produce an OP2; displacement diagnostics were skipped.")
         print(f"\n{'=' * 60}")
         print(" Nastran SOL 144 finished")
         print(f" Output directory: {run_result.run_dir}")
