@@ -215,6 +215,54 @@ def _build_aero_section_sets(
     section_nodes_by_component = _beam_section_nodes_by_component(beam_model)
     aero_element_ids_by_section: dict[int, list[int]] = {_section_key(index): [] for index, _ in enumerate(section_connections)}
     aero_nodes_by_section: dict[int, set[int]] = {_section_key(index): set() for index, _ in enumerate(section_connections)}
+
+    # With a structural virtual surface, VSLIST is independent of the aero
+    # element partition.  Assign each AEGRID node to exactly one nearest beam
+    # section so conforming surface edges do not duplicate nodes across
+    # adjacent SPLINE6 AELISTs.
+    if config.spline_vstype.upper() == "STRUC":
+        zone_to_component = _component_lookup(aero_mesh)
+        for aero_node in aero_mesh.nodes:
+            component_name = _coupling_component(zone_to_component[aero_node.zone_name], config)
+            candidates: list[tuple[tuple[float, float, int, int], int]] = []
+            for section_index, connection in enumerate(section_connections):
+                if connection.component_name != component_name:
+                    continue
+                section_node = next(
+                    node
+                    for node in section_nodes_by_component[component_name]
+                    if node.nid == connection.section_beam_nid
+                )
+                axis_index = _axis_index_for_component(component_name, config)
+                candidates.append(
+                    (
+                        (
+                            abs(aero_node.xyz[axis_index] - section_node.xyz[axis_index]),
+                            _distance_squared(aero_node.xyz, section_node.xyz),
+                            section_node.station_index,
+                            section_node.nid,
+                        ),
+                        section_index,
+                    )
+                )
+            if not candidates:
+                raise ValueError(
+                    f"Aerodynamic GRID {aero_node.aerodynamic_nid} has no SPLINE6 section "
+                    f"for coupled component {component_name!r}."
+                )
+            _, section_index = min(candidates, key=lambda item: item[0])
+            aero_nodes_by_section[section_index].add(aero_node.aerodynamic_nid)
+        for section_index, connection in enumerate(section_connections):
+            if not aero_nodes_by_section[section_index]:
+                raise ValueError(
+                    f"SPLINE section refgrid {connection.section_beam_nid} for component "
+                    f"{connection.component_name!r} has no aerodynamic AEGRID nodes."
+                )
+        return (
+            {section_index: sorted(aero_nodes) for section_index, aero_nodes in aero_nodes_by_section.items()},
+            {section_index: [] for section_index in aero_element_ids_by_section},
+        )
+
     elements_by_component: dict[str, list] = {}
     for element in aero_mesh.elements:
         component_name = _coupling_component(zone_to_component[element.zone_name], config)
