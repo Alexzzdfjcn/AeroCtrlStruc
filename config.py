@@ -71,6 +71,8 @@ class ProjectConfig:
     sol103_boundary_mode: str = "free_free"
     sol103_extract_elastic_only: bool = True
     sol103_eigrl_v1: float = 0.1
+    sol103_num_modes: int = 30
+    modal_structural_strategy: str = "equivalent_beam"
     support_mode: str = "cg_spc_suport"
     sol144_support_mode: str = "cg_spc_suport"
     pressure_sign: float = -1.0
@@ -146,6 +148,14 @@ class ProjectConfig:
     internal_structure_rbe3_id_offset: int = 14000001
     internal_structure_skin_connection_count: int = 4
     wing_spar_chord_fractions: list[float] = field(default_factory=lambda: [0.2, 0.65])
+    wing_skeleton_chains: list[list[str]] = field(default_factory=list)
+    wing_chain_station_fractions: dict[str, list[float]] = field(
+        default_factory=lambda: {
+            "fixed": [0.0, 0.5, 1.0],
+            "morph": [0.5, 1.0],
+        }
+    )
+    wing_shell_coupling_components: str = "123"
     wing_rib_span_fractions: list[float] = field(
         default_factory=lambda: [0.0, 0.12, 0.25, 0.4, 0.58, 0.78, 1.0]
     )
@@ -577,6 +587,55 @@ class ProjectConfig:
         self.internal_structure_skin_connection_count = int(self.internal_structure_skin_connection_count)
         if self.internal_structure_skin_connection_count < 3:
             raise ValueError("internal_structure_skin_connection_count must be >= 3.")
+        self.modal_structural_strategy = str(self.modal_structural_strategy).strip().lower()
+        if self.modal_structural_strategy not in {"equivalent_beam", "shell_internal_skeleton"}:
+            raise ValueError(
+                "modal_structural_strategy must be 'equivalent_beam' or 'shell_internal_skeleton'."
+            )
+        normalized_chains: list[list[str]] = []
+        used_chain_components: set[str] = set()
+        for chain_index, chain in enumerate(self.wing_skeleton_chains):
+            if len(chain) != 2:
+                raise ValueError(
+                    f"wing_skeleton_chains[{chain_index}] must contain fixed-wing and morphing-wing names."
+                )
+            fixed_name, morph_name = (str(name).strip() for name in chain)
+            if not fixed_name or not morph_name or fixed_name == morph_name:
+                raise ValueError("wing_skeleton_chains entries must contain two different non-empty names.")
+            if fixed_name in used_chain_components or morph_name in used_chain_components:
+                raise ValueError("A component may appear in only one wing_skeleton_chains entry.")
+            used_chain_components.update((fixed_name, morph_name))
+            normalized_chains.append([fixed_name, morph_name])
+        self.wing_skeleton_chains = normalized_chains
+        if self.wing_skeleton_chains and len(set(self.wing_spar_chord_fractions)) != 2:
+            raise ValueError("Continuous five-station wing skeletons require exactly two spar fractions.")
+        if set(self.wing_chain_station_fractions) != {"fixed", "morph"}:
+            raise ValueError("wing_chain_station_fractions must define exactly 'fixed' and 'morph'.")
+        normalized_chain_fractions: dict[str, list[float]] = {}
+        for segment_name, expected_count in (("fixed", 3), ("morph", 2)):
+            values = sorted(
+                {
+                    _normalize_float(value, field_name=f"wing_chain_station_fractions.{segment_name}")
+                    for value in self.wing_chain_station_fractions[segment_name]
+                }
+            )
+            if len(values) != expected_count or any(value < 0.0 or value > 1.0 for value in values):
+                raise ValueError(
+                    f"wing_chain_station_fractions.{segment_name} must contain exactly "
+                    f"{expected_count} unique values between 0 and 1."
+                )
+            normalized_chain_fractions[segment_name] = values
+        if normalized_chain_fractions["fixed"] != [0.0, 0.5, 1.0]:
+            raise ValueError("The first-stage fixed wing stations must be [0.0, 0.5, 1.0].")
+        if normalized_chain_fractions["morph"] != [0.5, 1.0]:
+            raise ValueError("The first-stage morphing wing stations must be [0.5, 1.0].")
+        self.wing_chain_station_fractions = normalized_chain_fractions
+        self.wing_shell_coupling_components = str(self.wing_shell_coupling_components).strip()
+        if (
+            not self.wing_shell_coupling_components
+            or any(component not in "123456" for component in self.wing_shell_coupling_components)
+        ):
+            raise ValueError("wing_shell_coupling_components must contain only component numbers 1 through 6.")
         for field_name in (
             "wing_spar_chord_fractions",
             "wing_rib_span_fractions",
@@ -742,6 +801,9 @@ class ProjectConfig:
             raise ValueError("sol103_boundary_mode must be either 'free_free' or 'constrained'.")
         self.sol103_extract_elastic_only = bool(self.sol103_extract_elastic_only)
         self.sol103_eigrl_v1 = float(self.sol103_eigrl_v1)
+        self.sol103_num_modes = int(self.sol103_num_modes)
+        if self.sol103_num_modes <= 6:
+            raise ValueError("sol103_num_modes must be greater than 6 for free-free modal analysis.")
         if self.sol103_boundary_mode == "free_free" and self.sol103_extract_elastic_only and self.sol103_eigrl_v1 <= 0.0:
             raise ValueError("sol103_eigrl_v1 must be > 0.0 when sol103_boundary_mode='free_free' and sol103_extract_elastic_only=true.")
         if (

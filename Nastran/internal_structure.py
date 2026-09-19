@@ -154,7 +154,7 @@ def augment_with_internal_structure(
     if not config.internal_structure_enabled:
         return beam_model
     if beam_model is None:
-        raise ValueError("internal_structure_enabled requires mass_model='beam_conm2' in the first-stage implementation.")
+        beam_model = EquivalentBeamModel([], [], [], [], [], [])
 
     next_nid = config.internal_structure_grid_id_offset
     next_eid = config.internal_structure_element_id_offset
@@ -179,28 +179,49 @@ def augment_with_internal_structure(
         next_pid += 1
         return next_pid - 1
 
-    def add_node(xyz: tuple[float, float, float], name: str, station: int, shell_component: str) -> BeamNode:
+    def add_node(
+        xyz: tuple[float, float, float],
+        name: str,
+        station: int,
+        shell_components: str | list[str],
+    ) -> BeamNode:
         nonlocal next_nid, next_rbe3
         node = BeamNode(next_nid, xyz, name, station)
         next_nid += 1
         beam_model.beam_nodes.append(node)
         created_nodes.append(node)
         node_counts[name] = node_counts.get(name, 0) + 1
+        component_names = [shell_components] if isinstance(shell_components, str) else shell_components
         candidates = sorted(
-            all_shell_nodes_by_component[shell_component],
+            {
+                shell_node.structural_nid: shell_node
+                for component_name in component_names
+                for shell_node in all_shell_nodes_by_component[component_name]
+            }.values(),
             key=lambda shell_node: _distance_squared(shell_node.xyz, xyz),
         )
         independent_nids = sorted(
             {node.structural_nid for node in candidates[:config.internal_structure_skin_connection_count]}
         )
-        beam_model.rbe3_connections.append(
-            Rbe3Connection(next_rbe3, node.nid, independent_nids, name, node.nid, use_for_spline=False)
+        connection = Rbe3Connection(
+            next_rbe3,
+            node.nid,
+            independent_nids,
+            name,
+            node.nid,
+            use_for_spline=False,
         )
+        beam_model.rbe3_connections.append(connection)
+        beam_model.modal_rbe3_connections.append(connection)
         next_rbe3 += 1
         return node
 
     def add_element(pid: int, node_a: BeamNode, node_b: BeamNode, name: str) -> None:
         nonlocal next_eid
+        if node_a.nid == node_b.nid:
+            return
+        if _distance_squared(node_a.xyz, node_b.xyz) <= config.beam_attach_tolerance ** 2:
+            raise ValueError(f"Zero-length internal beam detected between GRID {node_a.nid} and {node_b.nid}.")
         beam_model.beam_elements.append(
             BeamElement(next_eid, pid, node_a.nid, node_b.nid, _orientation(node_a.xyz, node_b.xyz), name)
         )
@@ -234,12 +255,108 @@ def augment_with_internal_structure(
 
     station_rows_by_component: dict[str, list[dict[float, BeamNode]]] = {}
     spar_fractions_by_component: dict[str, list[float]] = {}
+    chain_component_names = {
+        component_name
+        for chain in config.wing_skeleton_chains
+        for component_name in chain
+    }
+
+    for chain_index, (fixed_component, morph_component) in enumerate(config.wing_skeleton_chains):
+        fixed_nodes = all_shell_nodes_by_component.get(fixed_component)
+        morph_nodes = all_shell_nodes_by_component.get(morph_component)
+        if not fixed_nodes or not morph_nodes:
+            raise ValueError(
+                f"wing_skeleton_chains[{chain_index}] references missing components: "
+                f"{fixed_component!r}, {morph_component!r}."
+            )
+
+        fixed_fractions = config.wing_chain_station_fractions["fixed"]
+        morph_fractions = config.wing_chain_station_fractions["morph"]
+        fixed_geometries = [
+            _wing_station_geometry(fixed_nodes, span_fraction, config)
+            for span_fraction in fixed_fractions
+        ]
+        morph_root_geometry = _wing_station_geometry(morph_nodes, 0.0, config)
+        interface_geometry = tuple(
+            0.5 * (left + right)
+            for left, right in zip(fixed_geometries[-1], morph_root_geometry)
+        )
+        geometries = [
+            fixed_geometries[0],
+            fixed_geometries[1],
+            interface_geometry,
+            *(
+                _wing_station_geometry(morph_nodes, span_fraction, config)
+                for span_fraction in morph_fractions
+            ),
+        ]
+        station_names = ["fixed_root", "fixed_mid", "interface", "morph_mid", "morph_tip"]
+        shell_components_by_station: list[list[str]] = [
+            [fixed_component],
+            [fixed_component],
+            [fixed_component, morph_component],
+            [morph_component],
+            [morph_component],
+        ]
+        chain_name = f"{fixed_component}_{morph_component}"
+        chain_rows: list[dict[float, BeamNode]] = []
+        for station_index, (station_name, geometry, shell_components) in enumerate(
+            zip(station_names, geometries, shell_components_by_station)
+        ):
+            x_min, x_max, lateral, vertical = geometry
+            row = {
+                chord_fraction: add_node(
+                    _axis_xyz(
+                        x_min + chord_fraction * (x_max - x_min),
+                        lateral,
+                        vertical,
+                        config,
+                    ),
+                    f"internal_wing_chain_{chain_name}",
+                    station_index,
+                    shell_components,
+                )
+                for chord_fraction in config.wing_spar_chord_fractions
+            }
+            chain_rows.append(row)
+            front_fraction, rear_fraction = config.wing_spar_chord_fractions
+            add_element(rib_pid, row[front_fraction], row[rear_fraction], "internal_wing_rib")
+            beam_model.internal_structure_station_rows.append(
+                {
+                    "chain": chain_name,
+                    "station_index": station_index,
+                    "station_name": station_name,
+                    "fixed_component": fixed_component,
+                    "morph_component": morph_component,
+                    "x_le": x_min,
+                    "x_te": x_max,
+                    "lateral": lateral,
+                    "vertical": vertical,
+                    "front_grid": row[front_fraction].nid,
+                    "rear_grid": row[rear_fraction].nid,
+                }
+            )
+
+        for spar_fraction in config.wing_spar_chord_fractions:
+            for node_a, node_b in zip(
+                [row[spar_fraction] for row in chain_rows],
+                [row[spar_fraction] for row in chain_rows][1:],
+            ):
+                add_element(spar_pid, node_a, node_b, "internal_wing_spar")
+
+        station_rows_by_component[fixed_component] = chain_rows[:3]
+        station_rows_by_component[morph_component] = chain_rows[2:]
+        spar_fractions_by_component[fixed_component] = list(config.wing_spar_chord_fractions)
+        spar_fractions_by_component[morph_component] = list(config.wing_spar_chord_fractions)
+
     for role in structural_surface_roles:
         layout = _layout_for_role(config, role)
         spar_fractions = layout["spar_chord_fractions"]
         rib_span_fractions = layout["rib_span_fractions"]
         rib_chord_fractions = layout["rib_chord_fractions"]
         for component_name, wing_nodes in _component_nodes(mesh, config, role):
+            if component_name in chain_component_names:
+                continue
             chord_fractions = sorted(set(rib_chord_fractions + spar_fractions))
             station_rows: list[dict[float, BeamNode]] = []
             for station, span_fraction in enumerate(rib_span_fractions):
@@ -344,4 +461,30 @@ def write_internal_structure_summary_csv(
         writer.writerow(["quantity", "count"])
         for key, value in beam_model.internal_structure_summary.items():
             writer.writerow([key, value])
+    return path
+
+
+def write_wing_skeleton_summary_csv(
+    beam_model: EquivalentBeamModel,
+    output_path: str | Path,
+) -> Path:
+    path = Path(output_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = [
+        "chain",
+        "station_index",
+        "station_name",
+        "fixed_component",
+        "morph_component",
+        "x_le",
+        "x_te",
+        "lateral",
+        "vertical",
+        "front_grid",
+        "rear_grid",
+    ]
+    with path.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(beam_model.internal_structure_station_rows)
     return path

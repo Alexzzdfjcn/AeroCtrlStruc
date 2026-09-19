@@ -582,8 +582,8 @@ def write_surface_beam_modal_coupling(
         "$ RBE3 REFGRID is the center beam GRID.\n",
         "$ Independent G fields are shell GRID nodes on the modal section ring.\n",
     ]
-    if beam_model is None or not beam_model.modal_section_shell_ring_map:
-        prefix_lines.append("$ No equivalent beam modal coupling connections were generated.\n")
+    if beam_model is None or not beam_model.modal_rbe3_connections:
+        prefix_lines.append("$ No modal shell-to-skeleton coupling connections were generated.\n")
     else:
         coupling_card = config.sol103_internal_coupling_card.upper()
         if coupling_card != "RBE3":
@@ -595,6 +595,11 @@ def write_surface_beam_modal_coupling(
         if not beam_model.modal_rbe3_connections:
             raise ValueError("No modal RBE3 connections were generated for SOL103.")
         for connection in beam_model.modal_rbe3_connections:
+            coupling_components = (
+                config.wing_shell_coupling_components
+                if connection.component_name.startswith("internal_wing")
+                else config.sol103_internal_coupling_components
+            )
             add_reject_card_fields(
                 model,
                 [
@@ -602,9 +607,9 @@ def write_surface_beam_modal_coupling(
                     connection.eid,
                     None,
                     connection.refgrid,
-                    config.sol103_internal_coupling_components,
+                    coupling_components,
                     1.0,
-                    config.sol103_internal_coupling_components,
+                    coupling_components,
                     *connection.independent_nids,
                 ],
             )

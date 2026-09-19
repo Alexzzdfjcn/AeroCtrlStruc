@@ -155,6 +155,7 @@ class EquivalentBeamModel:
     modal_reserved_shared_shell_node_count: int = 0
     rbe3_section_map: dict[int, list[int]] = field(default_factory=dict)
     internal_structure_summary: dict[str, int] = field(default_factory=dict)
+    internal_structure_station_rows: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def total_mass(self) -> float:

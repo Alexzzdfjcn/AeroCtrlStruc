@@ -19,7 +19,16 @@ from Nastran.equivalent_beam import (
     format_mass_summary_lines,
     write_mass_summary_csv,
 )
-from Nastran.internal_structure import augment_with_internal_structure, write_internal_structure_summary_csv
+from Nastran.internal_structure import (
+    augment_with_internal_structure,
+    write_internal_structure_summary_csv,
+    write_wing_skeleton_summary_csv,
+)
+from Nastran.modal_diagnostics import (
+    write_modal_mass_properties_csv,
+    write_modal_result_csvs,
+    write_skeleton_connectivity_csv,
+)
 from Nastran.pressure_mapping import map_element_pressure_to_nodal
 from Nastran.pynastran_adapter import require_pynastran
 from Nastran.reference_check import write_bdf_reference_check_csv
@@ -94,7 +103,13 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
         for angle_deg, dataset in aerodynamic_datasets_by_angle.items()
     }
     aerodynamic_mesh = aerodynamic_meshes_by_angle[0.0]
-    equivalent_beam_model = build_equivalent_beam_model(structural_mesh, config)
+    internal_skeleton_only = (
+        config.sol103_enabled
+        and not config.sol101_enabled
+        and not config.sol144_enabled
+        and config.modal_structural_strategy == "shell_internal_skeleton"
+    )
+    equivalent_beam_model = None if internal_skeleton_only else build_equivalent_beam_model(structural_mesh, config)
     equivalent_beam_model = augment_with_internal_structure(structural_mesh, equivalent_beam_model, config)
     if equivalent_beam_model is not None and equivalent_beam_model.reference_point_xyz is not None:
         config.reference_point = equivalent_beam_model.reference_point_xyz
@@ -271,15 +286,32 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
                 diagnostics_dir=config.diagnostics_dir_path,
             )
         if equivalent_beam_model is not None:
-            generated_files["mass_summary_csv"] = write_mass_summary_csv(
-                equivalent_beam_model,
-                config.diagnostics_dir_path / "mass_summary.csv",
-            )
+            if equivalent_beam_model.mass_estimates:
+                generated_files["mass_summary_csv"] = write_mass_summary_csv(
+                    equivalent_beam_model,
+                    config.diagnostics_dir_path / "mass_summary.csv",
+                )
             if equivalent_beam_model.internal_structure_summary:
                 generated_files["internal_structure_summary_csv"] = write_internal_structure_summary_csv(
                     equivalent_beam_model,
                     config.diagnostics_dir_path / "internal_structure_summary.csv",
                 )
+                generated_files["wing_skeleton_summary_csv"] = write_wing_skeleton_summary_csv(
+                    equivalent_beam_model,
+                    config.diagnostics_dir_path / "wing_skeleton_summary.csv",
+                )
+                generated_files["skeleton_connectivity_csv"] = write_skeleton_connectivity_csv(
+                    equivalent_beam_model,
+                    config,
+                    config.diagnostics_dir_path / "skeleton_connectivity.csv",
+                )
+        if needs_sol103:
+            generated_files["modal_mass_properties_csv"] = write_modal_mass_properties_csv(
+                structural_mesh,
+                equivalent_beam_model,
+                config,
+                config.diagnostics_dir_path / "modal_mass_properties.csv",
+            )
 
     result = BuildResult(
         dataset=aerodynamic_dataset,
@@ -296,17 +328,25 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
         external_aero_pressure_model=external_aero_pressure_model,
     )
 
-    if run_sol144 and needs_sol144:
+    if run_sol144 and (needs_sol101 or needs_sol103 or needs_sol144):
         from Nastran.runner import run_nastran
 
+        if needs_sol144:
+            solution = 144
+        elif needs_sol103:
+            solution = 103
+        else:
+            solution = 101
+        bdf_filename = f"main_sol{solution}.bdf"
+
         print(f"\n{'=' * 60}")
-        print(" Running Nastran SOL 144")
+        print(f" Running Nastran SOL {solution}")
         print(f" BDF directory: {config.output_dir_path}")
         print(f"{'=' * 60}\n")
-        run_result = run_nastran(config.output_dir_path, config)
+        run_result = run_nastran(config.output_dir_path, config, bdf_filename=bdf_filename)
         result.nastran_run = run_result
         op2_path = run_result.output_files.get("op2")
-        if op2_path is not None and op2_path.exists():
+        if solution == 144 and op2_path is not None and op2_path.exists():
             generated_files["displacement_summary_csv"] = write_displacement_summary(
                 op2_path,
                 structural_mesh,
@@ -314,16 +354,26 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
                 config,
                 config.diagnostics_dir_path / "displacement_summary.csv",
             )
-        else:
-            print("Warning: SOL 144 did not produce an OP2; displacement diagnostics were skipped.")
+        elif solution == 103 and op2_path is not None and op2_path.exists():
+            modal_summary, modal_components = write_modal_result_csvs(
+                op2_path,
+                structural_mesh,
+                equivalent_beam_model,
+                config,
+                config.diagnostics_dir_path,
+            )
+            generated_files["modal_summary_csv"] = modal_summary
+            generated_files["modal_component_displacement_csv"] = modal_components
+        elif op2_path is None or not op2_path.exists():
+            print(f"Warning: SOL {solution} did not produce an OP2; result diagnostics were skipped.")
         print(f"\n{'=' * 60}")
-        print(" Nastran SOL 144 finished")
+        print(f" Nastran SOL {solution} finished")
         print(f" Output directory: {run_result.run_dir}")
         print(f" Elapsed: {run_result.elapsed_seconds:.1f}s")
         print(f" Return code: {run_result.returncode}")
         print(f"{'=' * 60}")
-    elif run_sol144 and not needs_sol144:
-        print("Warning: --run was requested but sol144_enabled is false, skipping Nastran.")
+    elif run_sol144:
+        print("Warning: --run was requested but no structural solution is enabled, skipping Nastran.")
 
     return result
 
@@ -385,7 +435,7 @@ def _parse_args() -> argparse.Namespace:
         "--run",
         action="store_true",
         default=False,
-        help="Generate BDF files and then run Nastran SOL 144.",
+        help="Generate BDF files and run the enabled Nastran structural solution.",
     )
     return parser.parse_args()
 

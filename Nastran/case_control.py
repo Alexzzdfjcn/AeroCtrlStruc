@@ -15,6 +15,12 @@ def _eigrl_line(config: ProjectConfig) -> str:
 
 
 def _sol103_eigrl_line(config: ProjectConfig) -> str:
+    if (
+        config.modal_structural_strategy == "shell_internal_skeleton"
+        and config.sol103_boundary_mode == "free_free"
+        and not config.sol103_extract_elastic_only
+    ):
+        return f"EIGRL,{config.eigrl_id},,,{config.sol103_num_modes},,,,MASS"
     v1 = (
         config.sol103_eigrl_v1
         if config.sol103_boundary_mode == "free_free" and config.sol103_extract_elastic_only
@@ -53,7 +59,11 @@ def write_main_sol103(
         "ECHO = NONE",
         "SUBCASE 1",
         f"  METHOD = {config.eigrl_id}",
-        "  DISPLACEMENT(PLOT) = ALL",
+        (
+            "  VECTOR(PLOT) = ALL"
+            if config.modal_structural_strategy == "shell_internal_skeleton"
+            else "  DISPLACEMENT(PLOT) = ALL"
+        ),
         *((f"  SPC = {config.spc_id}",) if use_spc else ()),
         *config.extra_case_control_lines_sol103,
     ]

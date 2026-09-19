@@ -1,8 +1,8 @@
 {
-  "input_dat": "data/MA/MA4.1.dat",
+  "input_dat": "data/MA/case_001_Ma0.6_AoA0.dat",
   "structure_input_dat": "",
   "aero_aoa_cases": [],
-  "output_dir": "output/MA4_1_coordinate_simplified",
+  "output_dir": "output/MA4_1_sol103",
   "unit_system": "SI",
   "reference_point": [
     0.0,
@@ -38,20 +38,22 @@
     "density": 2700.0,
     "shear_modulus": null
   },
-  "case_name": "MA4_1_single_state",
+  "case_name": "MA4_1_free_free_modal",
   "export_csv": true,
-  "spline_enabled": true,
+  "spline_enabled": false,
   "sol101_enabled": false,
-  "sol103_enabled": false,
-  "sol144_enabled": true,
+  "sol103_enabled": true,
+  "sol144_enabled": false,
   "param_post": -1,
   "sol103_internal_coupling": "rigid_section_spider",
   "sol103_internal_coupling_card": "RBE3",
   "sol103_internal_coupling_components": "123",
   "sol103_boundary_mode": "free_free",
-  "sol103_extract_elastic_only": true,
+  "sol103_extract_elastic_only": false,
   "sol103_eigrl_v1": 0.1,
-  "support_mode": "cg_spc_suport",
+  "sol103_num_modes": 30,
+  "modal_structural_strategy": "shell_internal_skeleton",
+  "support_mode": "none",
   "sol144_support_mode": "cg_spc_suport",
   "pressure_sign": -1.0,
   "mapping_method": "area_weighted",
@@ -74,9 +76,9 @@
   "structural_triangle_quad_merge_min_improvement": 5.0,
   "structural_triangle_quad_merge_min_quad_angle_deg": 0.1,
   "structural_triangle_quad_merge_max_quad_angle_deg": 179.9,
-  "mass_model": "beam_conm2",
-  "print_mass_summary": true,
-  "beam_element_type": "CBAR",
+  "mass_model": "shell",
+  "print_mass_summary": false,
+  "beam_element_type": "CBEAM",
   "beam_default_segments": 2,
   "beam_min_total_nodes": 1,
   "beam_component_segments": {
@@ -151,6 +153,15 @@
   "internal_structure_rbe3_id_offset": 14000001,
   "internal_structure_skin_connection_count": 4,
   "wing_spar_chord_fractions": [0.2, 0.65],
+  "wing_skeleton_chains": [
+    ["l_wing", "l_m_wing"],
+    ["r_wing", "r_m_wing"]
+  ],
+  "wing_chain_station_fractions": {
+    "fixed": [0.0, 0.5, 1.0],
+    "morph": [0.5, 1.0]
+  },
+  "wing_shell_coupling_components": "123",
   "wing_rib_span_fractions": [0.0, 0.5, 1.0],
   "internal_structure_layouts": {
     "control_surface": {
@@ -250,7 +261,7 @@
   "suport1_id": 1,
   "eigrl_id": 1,
   "eigrl_v1": -1.0,
-  "eigrl_nd": 12,
+  "eigrl_nd": 30,
   "trim_variables": [
     {
       "label": "ANGLEA",

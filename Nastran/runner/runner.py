@@ -1,4 +1,4 @@
-"""Run MSC Nastran and collect solver outputs for a generated SOL 144 deck."""
+"""Run MSC Nastran and collect solver outputs for a generated structural deck."""
 
 from __future__ import annotations
 

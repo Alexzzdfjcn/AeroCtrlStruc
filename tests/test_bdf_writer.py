@@ -499,6 +499,99 @@ class BdfWriterTest(unittest.TestCase):
             self.assertIn(str(config.internal_structure_rbe3_id_offset), coupling_path.read_text(encoding="utf-8"))
             self.assertIn("elements,33", summary_path.read_text(encoding="utf-8"))
 
+    def test_five_station_wing_chain_uses_shell_and_internal_skeleton_only(self) -> None:
+        with _workspace_temp_dir("bdf_five_station_wing_") as temp_dir:
+            config = _config(temp_dir)
+            config.mass_model = "shell"
+            config.beam_element_type = "CBEAM"
+            config.modal_structural_strategy = "shell_internal_skeleton"
+            config.sol103_extract_elastic_only = False
+            config.internal_structure_enabled = True
+            config.beam_component_role_map = {
+                "fixed": "wing",
+                "morph": "wing",
+            }
+            config.wing_skeleton_chains = [["fixed", "morph"]]
+            config.wing_chain_station_fractions = {
+                "fixed": [0.0, 0.5, 1.0],
+                "morph": [0.5, 1.0],
+            }
+            config.wing_spar_chord_fractions = [0.2, 0.65]
+            config.validate()
+            dataset = TecplotDataset(
+                zones=[
+                    _quad_zone(
+                        1,
+                        "fixed",
+                        [(0.0, -1.0, 0.0), (2.0, -1.0, 0.0), (0.5, -4.0, 0.0), (1.8, -4.0, 0.0)],
+                    ),
+                    _quad_zone(
+                        2,
+                        "morph",
+                        [(0.5, -4.0, 0.0), (1.8, -4.0, 0.0), (1.0, -7.0, 0.0), (1.6, -7.0, 0.0)],
+                    ),
+                ],
+                variable_names=["X", "Y", "Z", "Pressure"],
+                source_file="five_station_wing.dat",
+            )
+            mesh = prepare_surface_mesh(dataset, config)
+            beam_model = augment_with_internal_structure(mesh, None, config)
+            self.assertIsNotNone(beam_model)
+            assert beam_model is not None
+
+            chain_nodes = [
+                node
+                for node in beam_model.beam_nodes
+                if node.component_name == "internal_wing_chain_fixed_morph"
+            ]
+            self.assertEqual(10, len(chain_nodes))
+            self.assertEqual(5, len(beam_model.internal_structure_station_rows))
+            self.assertEqual(
+                ["fixed_root", "fixed_mid", "interface", "morph_mid", "morph_tip"],
+                [row["station_name"] for row in beam_model.internal_structure_station_rows],
+            )
+            self.assertEqual(
+                8,
+                sum(element.component_name == "internal_wing_spar" for element in beam_model.beam_elements),
+            )
+            self.assertEqual(
+                5,
+                sum(element.component_name == "internal_wing_rib" for element in beam_model.beam_elements),
+            )
+            self.assertEqual(10, len(beam_model.modal_rbe3_connections))
+            self.assertFalse(beam_model.concentrated_masses)
+            self.assertTrue(all(node.nid >= config.internal_structure_grid_id_offset for node in beam_model.beam_nodes))
+
+            structure_path = write_structural_model_modal(
+                mesh,
+                config,
+                Path(temp_dir) / "structure_model_modal.bdf",
+                beam_model,
+            )
+            coupling_path = write_surface_beam_modal_coupling(
+                config,
+                Path(temp_dir) / "surface_beam_modal_coupling.bdf",
+                beam_model,
+            )
+            structure_text = structure_path.read_text(encoding="utf-8")
+            coupling_text = coupling_path.read_text(encoding="utf-8")
+            self.assertIn("CBEAM", structure_text)
+            self.assertIn("PBEAM", structure_text)
+            self.assertNotIn("CONM2", structure_text)
+            self.assertEqual(10, sum(line.startswith("RBE3") for line in coupling_text.splitlines()))
+
+            sol103_path = write_main_sol103(
+                config,
+                Path(temp_dir) / "main_sol103.bdf",
+                structure_path.name,
+                coupling_path.name,
+                "structure_constraints_modal.bdf",
+            )
+            sol103_text = sol103_path.read_text(encoding="utf-8")
+            self.assertIn("EIGRL,1,,,30,,,,MASS", sol103_text)
+            self.assertNotIn("AERO", sol103_text)
+            self.assertNotIn("SPLINE6", sol103_text)
+
     def test_sol144_filters_aero_outputs_until_enabled(self) -> None:
         with _workspace_temp_dir("bdf_sol144_aero_output_filter_") as temp_dir:
             config = _config(temp_dir)
