@@ -135,6 +135,31 @@ class Rbe3Connection:
 
 
 @dataclass
+class Rbe2Connection:
+    eid: int
+    independent_nid: int
+    dependent_nids: list[int]
+    components: str
+    component_name: str
+
+
+@dataclass
+class InternalShellProperty:
+    pid: int
+    mid: int
+    thickness: float
+    component_name: str
+
+
+@dataclass
+class InternalShellElement:
+    eid: int
+    pid: int
+    node_ids: list[int]
+    component_name: str
+
+
+@dataclass
 class EquivalentBeamModel:
     mass_estimates: list[ComponentMassEstimate]
     beam_properties: list[BeamProperty]
@@ -156,6 +181,12 @@ class EquivalentBeamModel:
     rbe3_section_map: dict[int, list[int]] = field(default_factory=dict)
     internal_structure_summary: dict[str, int] = field(default_factory=dict)
     internal_structure_station_rows: list[dict[str, Any]] = field(default_factory=list)
+    internal_shell_properties: list[InternalShellProperty] = field(default_factory=list)
+    internal_shell_elements: list[InternalShellElement] = field(default_factory=list)
+    modal_rbe2_connections: list[Rbe2Connection] = field(default_factory=list)
+    fuselage_frame_nodes_by_component: dict[str, list[list[int]]] = field(default_factory=dict)
+    fuselage_frame_metadata_by_component: dict[str, list[dict[str, float]]] = field(default_factory=dict)
+    fuselage_support_element_ids_by_component: dict[str, list[int]] = field(default_factory=dict)
 
     @property
     def total_mass(self) -> float:

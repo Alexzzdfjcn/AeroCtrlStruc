@@ -10,8 +10,11 @@ from mesh.mesh_data import (
     BeamNode,
     BeamProperty,
     EquivalentBeamModel,
+    InternalShellElement,
+    InternalShellProperty,
     PreparedNode,
     PreparedSurfaceMesh,
+    Rbe2Connection,
     Rbe3Connection,
 )
 
@@ -120,6 +123,94 @@ def _wing_station_geometry(
     )
 
 
+def _wing_box_surface_patch(
+    nodes: list[PreparedNode],
+    longitudinal: float,
+    lateral: float,
+    chord: float,
+    surface: str,
+    used_nids: set[int],
+    config: ProjectConfig,
+) -> list[PreparedNode]:
+    longitudinal_index, lateral_index, vertical_index = _aircraft_axis_indices(config)
+    radius = max(chord * config.wing_box_skin_patch_radius_fraction, 1.0e-4)
+    ordered = sorted(
+        {node.structural_nid: node for node in nodes}.values(),
+        key=lambda node: (
+            (node.xyz[longitudinal_index] - longitudinal) ** 2
+            + (node.xyz[lateral_index] - lateral) ** 2,
+            node.structural_nid,
+        ),
+    )
+    local = [
+        node
+        for node in ordered
+        if (
+            (node.xyz[longitudinal_index] - longitudinal) ** 2
+            + (node.xyz[lateral_index] - lateral) ** 2
+        ) <= radius**2
+    ]
+    sample = local if len(local) >= 2 * config.wing_box_skin_patch_node_count else ordered[:40]
+    if not sample:
+        raise ValueError("No shell GRID points are available for a wing-box skin connection.")
+    vertical_mid = 0.5 * (
+        min(node.xyz[vertical_index] for node in sample)
+        + max(node.xyz[vertical_index] for node in sample)
+    )
+    if surface == "upper":
+        candidates = [node for node in sample if node.xyz[vertical_index] >= vertical_mid]
+        candidates.sort(
+            key=lambda node: (
+                (node.xyz[longitudinal_index] - longitudinal) ** 2
+                + (node.xyz[lateral_index] - lateral) ** 2,
+                -node.xyz[vertical_index],
+                node.structural_nid,
+            )
+        )
+    else:
+        candidates = [node for node in sample if node.xyz[vertical_index] <= vertical_mid]
+        candidates.sort(
+            key=lambda node: (
+                (node.xyz[longitudinal_index] - longitudinal) ** 2
+                + (node.xyz[lateral_index] - lateral) ** 2,
+                node.xyz[vertical_index],
+                node.structural_nid,
+            )
+        )
+    available = [node for node in candidates if node.structural_nid not in used_nids]
+    if len(available) < config.wing_box_skin_patch_node_count:
+        expanded = ordered[: min(240, len(ordered))]
+        expanded_mid = 0.5 * (
+            min(node.xyz[vertical_index] for node in expanded)
+            + max(node.xyz[vertical_index] for node in expanded)
+        )
+        expanded_candidates = [
+            node
+            for node in expanded
+            if (
+                node.xyz[vertical_index] >= expanded_mid
+                if surface == "upper"
+                else node.xyz[vertical_index] <= expanded_mid
+            )
+            and node.structural_nid not in used_nids
+        ]
+        expanded_candidates.sort(
+            key=lambda node: (
+                (node.xyz[longitudinal_index] - longitudinal) ** 2
+                + (node.xyz[lateral_index] - lateral) ** 2,
+                node.structural_nid,
+            )
+        )
+        available = expanded_candidates
+    selected = available[: config.wing_box_skin_patch_node_count]
+    if len(selected) != config.wing_box_skin_patch_node_count:
+        raise ValueError(
+            f"Wing-box {surface} patch at ({longitudinal:.6g}, {lateral:.6g}) could not find "
+            f"{config.wing_box_skin_patch_node_count} unique shell GRID points."
+        )
+    return selected
+
+
 def _fuselage_station_geometry(
     nodes: list[PreparedNode],
     x_fraction: float,
@@ -160,8 +251,10 @@ def augment_with_internal_structure(
     next_eid = config.internal_structure_element_id_offset
     next_pid = config.internal_structure_property_id_offset
     next_rbe3 = config.internal_structure_rbe3_id_offset
+    next_rbe2 = config.internal_structure_rbe2_id_offset
     element_counts: dict[str, int] = {}
     node_counts: dict[str, int] = {}
+    used_rbe2_dependent_nids: set[int] = set()
     structural_surface_roles = ("wing", "control_surface", "horizontal_tail", "vertical_tail")
     all_shell_nodes_by_component = {
         component_name: nodes
@@ -216,10 +309,45 @@ def augment_with_internal_structure(
         next_rbe3 += 1
         return node
 
-    def add_element(pid: int, node_a: BeamNode, node_b: BeamNode, name: str) -> None:
+    def add_uncoupled_node(
+        xyz: tuple[float, float, float],
+        name: str,
+        station: int,
+    ) -> BeamNode:
+        nonlocal next_nid
+        node = BeamNode(next_nid, xyz, name, station)
+        next_nid += 1
+        beam_model.beam_nodes.append(node)
+        created_nodes.append(node)
+        node_counts[name] = node_counts.get(name, 0) + 1
+        return node
+
+    def add_rbe2_connection(
+        independent_node: BeamNode,
+        dependent_nodes: list[PreparedNode],
+        component_name: str,
+    ) -> None:
+        nonlocal next_rbe2
+        dependent_nids = [node.structural_nid for node in dependent_nodes]
+        duplicate_nids = sorted(set(dependent_nids) & used_rbe2_dependent_nids)
+        if duplicate_nids:
+            raise ValueError(f"Wing-box RBE2 dependent GRID reuse detected: {duplicate_nids}")
+        used_rbe2_dependent_nids.update(dependent_nids)
+        beam_model.modal_rbe2_connections.append(
+            Rbe2Connection(
+                next_rbe2,
+                independent_node.nid,
+                dependent_nids,
+                config.wing_box_skin_connection_components,
+                component_name,
+            )
+        )
+        next_rbe2 += 1
+
+    def add_element(pid: int, node_a: BeamNode, node_b: BeamNode, name: str) -> int | None:
         nonlocal next_eid
         if node_a.nid == node_b.nid:
-            return
+            return None
         if _distance_squared(node_a.xyz, node_b.xyz) <= config.beam_attach_tolerance ** 2:
             raise ValueError(f"Zero-length internal beam detected between GRID {node_a.nid} and {node_b.nid}.")
         beam_model.beam_elements.append(
@@ -227,6 +355,43 @@ def augment_with_internal_structure(
         )
         element_counts[name] = element_counts.get(name, 0) + 1
         next_eid += 1
+        return next_eid - 1
+
+    def add_shell_property(name: str, thickness: float) -> int:
+        nonlocal next_pid
+        beam_model.internal_shell_properties.append(
+            InternalShellProperty(next_pid, config.material_id, thickness, name)
+        )
+        next_pid += 1
+        return next_pid - 1
+
+    def add_shell_element(pid: int, nodes: list[BeamNode], name: str) -> int:
+        nonlocal next_eid
+        if len(nodes) not in {3, 4} or len({node.nid for node in nodes}) != len(nodes):
+            raise ValueError(f"Degenerate internal shell node list for {name}: {[node.nid for node in nodes]}")
+        points = [node.xyz for node in nodes]
+        area_measure = 0.0
+        triangles = ((points[0], points[1], points[2]),) if len(points) == 3 else (
+            (points[0], points[1], points[2]),
+            (points[0], points[2], points[3]),
+        )
+        for left, middle, right in triangles:
+            ab = tuple(middle[index] - left[index] for index in range(3))
+            ac = tuple(right[index] - left[index] for index in range(3))
+            cross = (
+                ab[1] * ac[2] - ab[2] * ac[1],
+                ab[2] * ac[0] - ab[0] * ac[2],
+                ab[0] * ac[1] - ab[1] * ac[0],
+            )
+            area_measure += sum(value * value for value in cross) ** 0.5
+        if area_measure <= config.min_area:
+            raise ValueError(f"Zero-area internal shell detected for {name}.")
+        beam_model.internal_shell_elements.append(
+            InternalShellElement(next_eid, pid, [node.nid for node in nodes], name)
+        )
+        element_counts[name] = element_counts.get(name, 0) + 1
+        next_eid += 1
+        return next_eid - 1
 
     spar_pid = add_property(
         "internal_wing_spar",
@@ -240,6 +405,18 @@ def augment_with_internal_structure(
         config.internal_wing_rib_i1,
         config.internal_wing_rib_i2,
     )
+    tail_spar_pid = add_property(
+        "internal_tail_spar",
+        config.internal_wing_spar_area,
+        config.internal_wing_spar_i1 * config.tail_skeleton_stiffness_factor,
+        config.internal_wing_spar_i2 * config.tail_skeleton_stiffness_factor,
+    )
+    tail_rib_pid = add_property(
+        "internal_tail_rib",
+        config.internal_wing_rib_area,
+        config.internal_wing_rib_i1 * config.tail_skeleton_stiffness_factor,
+        config.internal_wing_rib_i2 * config.tail_skeleton_stiffness_factor,
+    )
     frame_pid = add_property(
         "internal_fuselage_frame",
         config.internal_fuselage_frame_area,
@@ -252,6 +429,45 @@ def augment_with_internal_structure(
         config.internal_fuselage_longeron_i1,
         config.internal_fuselage_longeron_i2,
     )
+    wing_box_spar_web_pid = None
+    wing_box_rib_pid = None
+    wing_box_spar_cap_pid = None
+    wing_box_middeck_pid = None
+    wing_root_carrythrough_web_pid = None
+    wing_root_carrythrough_cap_pid = None
+    fuselage_bulkhead_pid = None
+    if config.wing_box_enabled:
+        wing_box_spar_web_pid = add_shell_property(
+            "internal_wing_spar_web", config.wing_box_spar_web_thickness
+        )
+        wing_box_rib_pid = add_shell_property(
+            "internal_wing_rib_panel", config.wing_box_rib_thickness
+        )
+        wing_box_spar_cap_pid = add_property(
+            "internal_wing_spar_cap",
+            config.internal_wing_spar_area * config.wing_spar_cap_stiffness_factor,
+            config.internal_wing_spar_i1 * config.wing_spar_cap_stiffness_factor,
+            config.internal_wing_spar_i2 * config.wing_spar_cap_stiffness_factor,
+        )
+        if config.wing_box_middeck_enabled:
+            wing_box_middeck_pid = add_shell_property(
+                "internal_wing_middeck", config.wing_box_middeck_thickness
+            )
+        if config.wing_root_carrythrough_enabled:
+            wing_root_carrythrough_web_pid = add_shell_property(
+                "internal_wing_root_carrythrough_web",
+                config.wing_root_carrythrough_web_thickness,
+            )
+            wing_root_carrythrough_cap_pid = add_property(
+                "internal_wing_root_carrythrough_cap",
+                config.wing_root_carrythrough_cap_area * config.wing_spar_cap_stiffness_factor,
+                config.internal_wing_spar_i1 * config.wing_spar_cap_stiffness_factor,
+                config.internal_wing_spar_i2 * config.wing_spar_cap_stiffness_factor,
+            )
+    if config.fuselage_structure_refinement_enabled:
+        fuselage_bulkhead_pid = add_shell_property(
+            "internal_fuselage_bulkhead", config.fuselage_bulkhead_thickness
+        )
 
     station_rows_by_component: dict[str, list[dict[float, BeamNode]]] = {}
     spar_fractions_by_component: dict[str, list[float]] = {}
@@ -260,6 +476,8 @@ def augment_with_internal_structure(
         for chain in config.wing_skeleton_chains
         for component_name in chain
     }
+    wing_box_chains = {tuple(chain) for chain in config.wing_box_components}
+    wing_box_rows_by_chain: dict[str, list[dict[float, list[BeamNode]]]] = {}
 
     for chain_index, (fixed_component, morph_component) in enumerate(config.wing_skeleton_chains):
         fixed_nodes = all_shell_nodes_by_component.get(fixed_component)
@@ -299,6 +517,222 @@ def augment_with_internal_structure(
             [morph_component],
         ]
         chain_name = f"{fixed_component}_{morph_component}"
+        if config.wing_box_enabled and (fixed_component, morph_component) in wing_box_chains:
+            assert wing_box_spar_web_pid is not None
+            assert wing_box_rib_pid is not None
+            assert wing_box_spar_cap_pid is not None
+            geometries = list(geometries)
+            geometries[-1] = _wing_station_geometry(
+                morph_nodes, 1.0 - config.wing_box_tip_inset_fraction, config
+            )
+            box_node_name = f"internal_wing_chain_{chain_name}"
+            height_divisions = config.wing_box_rib_height_divisions
+            chord_divisions = config.wing_box_rib_chord_divisions
+            box_rows: list[dict[float, list[BeamNode]]] = []
+            station_names = ["fixed_root", "fixed_mid", "interface", "morph_mid", "morph_tip"]
+            for station_index, (station_name, geometry, shell_components) in enumerate(
+                zip(station_names, geometries, shell_components_by_station)
+            ):
+                x_min, x_max, lateral, _ = geometry
+                chord = x_max - x_min
+                station_shell_nodes = [
+                    node
+                    for component_name in shell_components
+                    for node in all_shell_nodes_by_component[component_name]
+                ]
+                row: dict[float, list[BeamNode]] = {}
+                for chord_fraction in config.wing_box_spar_chord_fractions:
+                    longitudinal = x_min + chord_fraction * chord
+                    lower_patch = _wing_box_surface_patch(
+                        station_shell_nodes,
+                        longitudinal,
+                        lateral,
+                        chord,
+                        "lower",
+                        used_rbe2_dependent_nids,
+                        config,
+                    )
+                    upper_patch = _wing_box_surface_patch(
+                        station_shell_nodes,
+                        longitudinal,
+                        lateral,
+                        chord,
+                        "upper",
+                        used_rbe2_dependent_nids | {node.structural_nid for node in lower_patch},
+                        config,
+                    )
+                    vertical_index = _aircraft_axis_indices(config)[2]
+                    lower_vertical = sum(node.xyz[vertical_index] for node in lower_patch) / len(lower_patch)
+                    upper_vertical = sum(node.xyz[vertical_index] for node in upper_patch) / len(upper_patch)
+                    if upper_vertical <= lower_vertical:
+                        raise ValueError(
+                            f"Wing-box upper surface is not above lower surface for {chain_name} station {station_index}."
+                        )
+                    height_nodes = [
+                        add_uncoupled_node(
+                            _axis_xyz(
+                                longitudinal,
+                                lateral,
+                                lower_vertical
+                                + height_index / height_divisions * (upper_vertical - lower_vertical),
+                                config,
+                            ),
+                            box_node_name,
+                            station_index,
+                        )
+                        for height_index in range(height_divisions + 1)
+                    ]
+                    add_rbe2_connection(height_nodes[0], lower_patch, box_node_name)
+                    add_rbe2_connection(height_nodes[-1], upper_patch, box_node_name)
+                    row[chord_fraction] = height_nodes
+                box_rows.append(row)
+                front_fraction, rear_fraction = config.wing_box_spar_chord_fractions
+                front = row[front_fraction]
+                rear = row[rear_fraction]
+                rib_grid: list[list[BeamNode]] = []
+                for chord_index in range(chord_divisions + 1):
+                    chord_ratio = chord_index / chord_divisions
+                    if chord_index == 0:
+                        rib_grid.append(front)
+                        continue
+                    if chord_index == chord_divisions:
+                        rib_grid.append(rear)
+                        continue
+                    column: list[BeamNode] = []
+                    for height_index in range(height_divisions + 1):
+                        front_xyz = front[height_index].xyz
+                        rear_xyz = rear[height_index].xyz
+                        column.append(
+                            add_uncoupled_node(
+                                tuple(
+                                    front_xyz[axis] + chord_ratio * (rear_xyz[axis] - front_xyz[axis])
+                                    for axis in range(3)
+                                ),
+                                "internal_wing_rib_panel_grid",
+                                station_index,
+                            )
+                        )
+                    rib_grid.append(column)
+                for chord_index in range(chord_divisions):
+                    for height_index in range(height_divisions):
+                        a = rib_grid[chord_index][height_index]
+                        b = rib_grid[chord_index + 1][height_index]
+                        c = rib_grid[chord_index + 1][height_index + 1]
+                        d = rib_grid[chord_index][height_index + 1]
+                        if (chord_index + height_index) % 2 == 0:
+                            triangles = ([a, b, c], [a, c, d])
+                        else:
+                            triangles = ([a, b, d], [b, c, d])
+                        for triangle in triangles:
+                            add_shell_element(
+                                wing_box_rib_pid,
+                                list(triangle),
+                                "internal_wing_rib_panel",
+                            )
+                for chord_index in range(chord_divisions):
+                    add_element(
+                        rib_pid,
+                        rib_grid[chord_index][0],
+                        rib_grid[chord_index + 1][0],
+                        "internal_wing_rib_cap",
+                    )
+                    add_element(
+                        rib_pid,
+                        rib_grid[chord_index][-1],
+                        rib_grid[chord_index + 1][-1],
+                        "internal_wing_rib_cap",
+                    )
+                for chord_index in range(1, chord_divisions):
+                    for height_index in range(height_divisions):
+                        add_element(
+                            rib_pid,
+                            rib_grid[chord_index][height_index],
+                            rib_grid[chord_index][height_index + 1],
+                            "internal_wing_rib_stiffener",
+                        )
+                middle_index = height_divisions // 2
+                beam_model.internal_structure_station_rows.append(
+                    {
+                        "chain": chain_name,
+                        "station_index": station_index,
+                        "station_name": station_name,
+                        "fixed_component": fixed_component,
+                        "morph_component": morph_component,
+                        "x_le": x_min,
+                        "x_te": x_max,
+                        "lateral": lateral,
+                        "vertical": 0.5 * (lower_vertical + upper_vertical),
+                        "front_grid": front[middle_index].nid,
+                        "rear_grid": rear[middle_index].nid,
+                        "front_lower_grid": front[0].nid,
+                        "front_upper_grid": front[-1].nid,
+                        "rear_lower_grid": rear[0].nid,
+                        "rear_upper_grid": rear[-1].nid,
+                    }
+                )
+
+            for spar_fraction in config.wing_box_spar_chord_fractions:
+                for row_a, row_b in zip(box_rows, box_rows[1:]):
+                    spar_a = row_a[spar_fraction]
+                    spar_b = row_b[spar_fraction]
+                    span_rows = [spar_a]
+                    for span_index in range(1, config.wing_box_web_span_divisions):
+                        span_ratio = span_index / config.wing_box_web_span_divisions
+                        span_rows.append(
+                            [
+                                add_uncoupled_node(
+                                    tuple(
+                                        spar_a[height_index].xyz[axis]
+                                        + span_ratio
+                                        * (spar_b[height_index].xyz[axis] - spar_a[height_index].xyz[axis])
+                                        for axis in range(3)
+                                    ),
+                                    "internal_wing_spar_web_grid",
+                                    0,
+                                )
+                                for height_index in range(height_divisions + 1)
+                            ]
+                        )
+                    span_rows.append(spar_b)
+                    for left_row, right_row in zip(span_rows, span_rows[1:]):
+                        for height_index in range(height_divisions):
+                            a = left_row[height_index]
+                            b = right_row[height_index]
+                            c = right_row[height_index + 1]
+                            d = left_row[height_index + 1]
+                            add_shell_element(
+                                wing_box_spar_web_pid,
+                                [a, b, c],
+                                "internal_wing_spar_web",
+                            )
+                            add_shell_element(
+                                wing_box_spar_web_pid,
+                                [a, c, d],
+                                "internal_wing_spar_web",
+                            )
+                        add_element(wing_box_spar_cap_pid, left_row[0], right_row[0], "internal_wing_spar_cap")
+                        add_element(wing_box_spar_cap_pid, left_row[-1], right_row[-1], "internal_wing_spar_cap")
+            if wing_box_middeck_pid is not None:
+                front_fraction, rear_fraction = config.wing_box_spar_chord_fractions
+                middle_index = height_divisions // 2
+                for row_a, row_b in zip(box_rows, box_rows[1:]):
+                    a = row_a[front_fraction][middle_index]
+                    b = row_b[front_fraction][middle_index]
+                    c = row_b[rear_fraction][middle_index]
+                    d = row_a[rear_fraction][middle_index]
+                    add_shell_element(wing_box_middeck_pid, [a, b, c], "internal_wing_middeck")
+                    add_shell_element(wing_box_middeck_pid, [a, c, d], "internal_wing_middeck")
+            middle_rows = [
+                {fraction: nodes[height_divisions // 2] for fraction, nodes in row.items()}
+                for row in box_rows
+            ]
+            wing_box_rows_by_chain[chain_name] = box_rows
+            station_rows_by_component[fixed_component] = middle_rows[:3]
+            station_rows_by_component[morph_component] = middle_rows[2:]
+            spar_fractions_by_component[fixed_component] = list(config.wing_box_spar_chord_fractions)
+            spar_fractions_by_component[morph_component] = list(config.wing_box_spar_chord_fractions)
+            continue
+
         chain_rows: list[dict[float, BeamNode]] = []
         for station_index, (station_name, geometry, shell_components) in enumerate(
             zip(station_names, geometries, shell_components_by_station)
@@ -349,6 +783,93 @@ def augment_with_internal_structure(
         spar_fractions_by_component[fixed_component] = list(config.wing_spar_chord_fractions)
         spar_fractions_by_component[morph_component] = list(config.wing_spar_chord_fractions)
 
+    if config.wing_root_carrythrough_enabled and len(wing_box_rows_by_chain) == 2:
+        assert wing_root_carrythrough_web_pid is not None
+        assert wing_root_carrythrough_cap_pid is not None
+        longitudinal_index, lateral_index, _ = _aircraft_axis_indices(config)
+        ordered_chains = sorted(
+            wing_box_rows_by_chain.items(),
+            key=lambda item: next(iter(item[1][0].values()))[0].xyz[lateral_index],
+        )
+        left_rows = ordered_chains[0][1]
+        right_rows = ordered_chains[1][1]
+        left_root = left_rows[0]
+        right_root = right_rows[0]
+        spar_fractions = sorted(config.wing_box_spar_chord_fractions)
+        height_indices = (0, config.wing_box_rib_height_divisions)
+        transverse_divisions = max(2, 2 * config.wing_box_web_span_divisions)
+        carry_rows: list[dict[tuple[float, int], BeamNode]] = []
+        fuselage_components = [
+            name
+            for name in all_shell_nodes_by_component
+            if config.beam_component_role_map.get(name, "").lower() == "fuselage"
+        ]
+        for transverse_index in range(transverse_divisions + 1):
+            ratio = transverse_index / transverse_divisions
+            carry_row: dict[tuple[float, int], BeamNode] = {}
+            for spar_fraction in spar_fractions:
+                for height_index in height_indices:
+                    left_node = left_root[spar_fraction][height_index]
+                    right_node = right_root[spar_fraction][height_index]
+                    if transverse_index == 0:
+                        node = left_node
+                    elif transverse_index == transverse_divisions:
+                        node = right_node
+                    else:
+                        xyz = tuple(
+                            left_node.xyz[axis] + ratio * (right_node.xyz[axis] - left_node.xyz[axis])
+                            for axis in range(3)
+                        )
+                        node = (
+                            add_node(
+                                xyz,
+                                "internal_wing_root_carrythrough",
+                                transverse_index,
+                                fuselage_components,
+                            )
+                            if fuselage_components
+                            else add_uncoupled_node(
+                                xyz,
+                                "internal_wing_root_carrythrough",
+                                transverse_index,
+                            )
+                        )
+                    carry_row[(spar_fraction, height_index)] = node
+            carry_rows.append(carry_row)
+
+        front_fraction, rear_fraction = spar_fractions
+        lower_index, upper_index = height_indices
+        for row_a, row_b in zip(carry_rows, carry_rows[1:]):
+            for spar_fraction in spar_fractions:
+                for height_index in height_indices:
+                    add_element(
+                        wing_root_carrythrough_cap_pid,
+                        row_a[(spar_fraction, height_index)],
+                        row_b[(spar_fraction, height_index)],
+                        "internal_wing_root_carrythrough_cap",
+                    )
+            panel_edges = (
+                ((front_fraction, lower_index), (front_fraction, upper_index)),
+                ((rear_fraction, lower_index), (rear_fraction, upper_index)),
+                ((front_fraction, lower_index), (rear_fraction, lower_index)),
+                ((front_fraction, upper_index), (rear_fraction, upper_index)),
+            )
+            for edge_a, edge_b in panel_edges:
+                a = row_a[edge_a]
+                b = row_b[edge_a]
+                c = row_b[edge_b]
+                d = row_a[edge_b]
+                add_shell_element(
+                    wing_root_carrythrough_web_pid,
+                    [a, b, c],
+                    "internal_wing_root_carrythrough_web",
+                )
+                add_shell_element(
+                    wing_root_carrythrough_web_pid,
+                    [a, c, d],
+                    "internal_wing_root_carrythrough_web",
+                )
+
     for role in structural_surface_roles:
         layout = _layout_for_role(config, role)
         spar_fractions = layout["spar_chord_fractions"]
@@ -357,6 +878,9 @@ def augment_with_internal_structure(
         for component_name, wing_nodes in _component_nodes(mesh, config, role):
             if component_name in chain_component_names:
                 continue
+            role = config.beam_component_role_map.get(component_name, "")
+            component_spar_pid = tail_spar_pid if "tail" in role else spar_pid
+            component_rib_pid = tail_rib_pid if "tail" in role else rib_pid
             chord_fractions = sorted(set(rib_chord_fractions + spar_fractions))
             station_rows: list[dict[float, BeamNode]] = []
             for station, span_fraction in enumerate(rib_span_fractions):
@@ -378,12 +902,12 @@ def augment_with_internal_structure(
                 station_rows.append(row)
                 ordered_nodes = [row[chord_fraction] for chord_fraction in chord_fractions]
                 for node_a, node_b in zip(ordered_nodes, ordered_nodes[1:]):
-                    add_element(rib_pid, node_a, node_b, "internal_wing_rib")
+                    add_element(component_rib_pid, node_a, node_b, "internal_wing_rib")
 
             for spar_fraction in spar_fractions:
                 spar_nodes = [row[spar_fraction] for row in station_rows]
                 for node_a, node_b in zip(spar_nodes, spar_nodes[1:]):
-                    add_element(spar_pid, node_a, node_b, "internal_wing_spar")
+                    add_element(component_spar_pid, node_a, node_b, "internal_wing_spar")
             station_rows_by_component[component_name] = station_rows
             spar_fractions_by_component[component_name] = spar_fractions
 
@@ -410,7 +934,26 @@ def augment_with_internal_structure(
 
     for component_name, fuselage_nodes in _component_nodes(mesh, config, "fuselage"):
         frame_rows: list[list[BeamNode]] = []
-        angles = [angle * pi / 180.0 for angle in config.fuselage_longeron_angles_deg]
+        frame_divisions = (
+            config.fuselage_frame_circumferential_divisions
+            if config.fuselage_structure_refinement_enabled
+            else max(4, len(config.fuselage_longeron_angles_deg))
+        )
+        angles = [2.0 * pi * index / frame_divisions for index in range(frame_divisions)]
+        longeron_indices = [
+            min(
+                range(frame_divisions),
+                key=lambda index: abs(
+                    ((angles[index] - angle_deg * pi / 180.0 + pi) % (2.0 * pi)) - pi
+                ),
+            )
+            for angle_deg in config.fuselage_longeron_angles_deg
+        ]
+        frame_metadata: list[dict[str, float]] = []
+        support_element_ids: list[int] = []
+        # Keep frame GRIDs just inside the skin.  The RBE3 connections still
+        # distribute their motion to nearby surface GRIDs.
+        inset_fraction = 0.92 if config.fuselage_structure_refinement_enabled else 1.0
         for station, x_fraction in enumerate(config.fuselage_frame_x_fractions):
             x, center_lateral, center_vertical, radius_lateral, radius_vertical = _fuselage_station_geometry(
                 fuselage_nodes,
@@ -421,29 +964,177 @@ def augment_with_internal_structure(
                 add_node(
                     _axis_xyz(
                         x,
-                        center_lateral + radius_lateral * cos(angle),
-                        center_vertical + radius_vertical * sin(angle),
+                        center_lateral + inset_fraction * radius_lateral * cos(angle),
+                        center_vertical + inset_fraction * radius_vertical * sin(angle),
                         config,
                     ),
-                    "internal_fuselage",
+                    "internal_fuselage_frame",
                     station,
                     component_name,
                 )
                 for angle in angles
             ]
             frame_rows.append(row)
+            frame_metadata.append(
+                {
+                    "station_index": float(station),
+                    "x_fraction": float(x_fraction),
+                    "longitudinal": float(x),
+                    "center_lateral": float(center_lateral),
+                    "center_vertical": float(center_vertical),
+                    "radius_lateral": float(inset_fraction * radius_lateral),
+                    "radius_vertical": float(inset_fraction * radius_vertical),
+                }
+            )
             for index, node_a in enumerate(row):
-                add_element(frame_pid, node_a, row[(index + 1) % len(row)], "internal_fuselage_frame")
-        for angle_index in range(len(angles)):
+                eid = add_element(
+                    frame_pid,
+                    node_a,
+                    row[(index + 1) % len(row)],
+                    "internal_fuselage_frame",
+                )
+                if eid is not None:
+                    support_element_ids.append(eid)
+        for angle_index in longeron_indices:
             longeron_nodes = [row[angle_index] for row in frame_rows]
             for node_a, node_b in zip(longeron_nodes, longeron_nodes[1:]):
-                add_element(longeron_pid, node_a, node_b, "internal_fuselage_longeron")
+                eid = add_element(longeron_pid, node_a, node_b, "internal_fuselage_longeron")
+                if eid is not None:
+                    support_element_ids.append(eid)
+
+        if config.fuselage_structure_refinement_enabled:
+            assert fuselage_bulkhead_pid is not None
+            bulkhead_fractions = set(config.fuselage_bulkhead_x_fractions)
+            for station, x_fraction in enumerate(config.fuselage_frame_x_fractions):
+                if not any(abs(x_fraction - value) <= 1.0e-8 for value in bulkhead_fractions):
+                    continue
+                metadata = frame_metadata[station]
+                center_node = add_uncoupled_node(
+                    _axis_xyz(
+                        metadata["longitudinal"],
+                        metadata["center_lateral"],
+                        metadata["center_vertical"],
+                        config,
+                    ),
+                    "internal_fuselage_bulkhead_center",
+                    station,
+                )
+                outer_row = frame_rows[station]
+                radial_rows: list[list[BeamNode]] = []
+                for radial_index in range(1, config.fuselage_bulkhead_radial_divisions):
+                    radial_fraction = radial_index / config.fuselage_bulkhead_radial_divisions
+                    radial_rows.append(
+                        [
+                            add_uncoupled_node(
+                                _axis_xyz(
+                                    metadata["longitudinal"],
+                                    metadata["center_lateral"]
+                                    + radial_fraction * metadata["radius_lateral"] * cos(angle),
+                                    metadata["center_vertical"]
+                                    + radial_fraction * metadata["radius_vertical"] * sin(angle),
+                                    config,
+                                ),
+                                "internal_fuselage_bulkhead_grid",
+                                station,
+                            )
+                            for angle in angles
+                        ]
+                    )
+                radial_rows.append(outer_row)
+                first_row = radial_rows[0]
+                for sector in range(frame_divisions):
+                    eid = add_shell_element(
+                        fuselage_bulkhead_pid,
+                        [center_node, first_row[sector], first_row[(sector + 1) % frame_divisions]],
+                        "internal_fuselage_bulkhead",
+                    )
+                    support_element_ids.append(eid)
+                for inner_row, outer_ring in zip(radial_rows, radial_rows[1:]):
+                    for sector in range(frame_divisions):
+                        next_sector = (sector + 1) % frame_divisions
+                        a = inner_row[sector]
+                        b = outer_ring[sector]
+                        c = outer_ring[next_sector]
+                        d = inner_row[next_sector]
+                        triangles = (
+                            ([a, b, c], [a, c, d])
+                            if (station + sector) % 2 == 0
+                            else ([a, b, d], [b, c, d])
+                        )
+                        for triangle in triangles:
+                            eid = add_shell_element(
+                                fuselage_bulkhead_pid,
+                                list(triangle),
+                                "internal_fuselage_bulkhead",
+                            )
+                            support_element_ids.append(eid)
+
+                stiffener_count = config.fuselage_bulkhead_radial_stiffener_count
+                if stiffener_count:
+                    stiffener_sectors = [
+                        round(index * frame_divisions / stiffener_count) % frame_divisions
+                        for index in range(stiffener_count)
+                    ]
+                    for sector in stiffener_sectors:
+                        nodes = [center_node, *[ring[sector] for ring in radial_rows]]
+                        for node_a, node_b in zip(nodes, nodes[1:]):
+                            eid = add_element(
+                                frame_pid,
+                                node_a,
+                                node_b,
+                                "internal_fuselage_bulkhead_radial_stiffener",
+                            )
+                            if eid is not None:
+                                support_element_ids.append(eid)
+                for ring_fraction in config.fuselage_bulkhead_stiffener_ring_fractions:
+                    ring_index = min(
+                        range(len(radial_rows)),
+                        key=lambda index: abs(
+                            (index + 1) / config.fuselage_bulkhead_radial_divisions - ring_fraction
+                        ),
+                    )
+                    ring = radial_rows[ring_index]
+                    for sector, node_a in enumerate(ring):
+                        eid = add_element(
+                            frame_pid,
+                            node_a,
+                            ring[(sector + 1) % frame_divisions],
+                            "internal_fuselage_bulkhead_ring_stiffener",
+                        )
+                        if eid is not None:
+                            support_element_ids.append(eid)
+        beam_model.fuselage_frame_nodes_by_component[component_name] = [
+            [node.nid for node in row] for row in frame_rows
+        ]
+        beam_model.fuselage_frame_metadata_by_component[component_name] = frame_metadata
+        beam_model.fuselage_support_element_ids_by_component[component_name] = support_element_ids
 
     beam_model.internal_structure_summary = {
         "nodes": len(created_nodes),
         "elements": next_eid - config.internal_structure_element_id_offset,
-        "connections": next_rbe3 - config.internal_structure_rbe3_id_offset,
-        "properties": 4,
+        "rbe3_connections": next_rbe3 - config.internal_structure_rbe3_id_offset,
+        "rbe2_connections": next_rbe2 - config.internal_structure_rbe2_id_offset,
+        "connections": (
+            next_rbe3 - config.internal_structure_rbe3_id_offset
+            + next_rbe2 - config.internal_structure_rbe2_id_offset
+        ),
+        "properties": len(beam_model.beam_properties) + len(beam_model.internal_shell_properties),
+        "fuselage_frame_stations": len(config.fuselage_frame_x_fractions),
+        "fuselage_longeron_count": len(config.fuselage_longeron_angles_deg),
+        "fuselage_frame_nodes": sum(
+            len(row)
+            for rows in beam_model.fuselage_frame_nodes_by_component.values()
+            for row in rows
+        ),
+        "fuselage_bulkhead_count": sum(
+            1
+            for element in beam_model.internal_shell_elements
+            if element.component_name == "internal_fuselage_bulkhead"
+        ) // max(
+            config.fuselage_bulkhead_circumferential_divisions
+            * (2 * config.fuselage_bulkhead_radial_divisions - 1),
+            1,
+        ),
         **{f"nodes_{name}": count for name, count in sorted(node_counts.items())},
         **{f"elements_{name}": count for name, count in sorted(element_counts.items())},
     }
@@ -482,9 +1173,14 @@ def write_wing_skeleton_summary_csv(
         "vertical",
         "front_grid",
         "rear_grid",
+        "front_lower_grid",
+        "front_upper_grid",
+        "rear_lower_grid",
+        "rear_upper_grid",
     ]
     with path.open("w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=fieldnames)
         writer.writeheader()
-        writer.writerows(beam_model.internal_structure_station_rows)
+        for row in beam_model.internal_structure_station_rows:
+            writer.writerow({field: row.get(field, "") for field in fieldnames})
     return path

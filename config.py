@@ -37,6 +37,29 @@ class MaterialProperties:
 
 
 @dataclass
+class ConcentratedMassItem:
+    name: str
+    mass_kg: float
+    xyz: tuple[float, float, float]
+    offset_xyz: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    inertia_kg_m2: tuple[float, float, float, float, float, float] = (
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+    )
+
+
+@dataclass
+class MassCase:
+    target_total_mass_kg: float
+    component_nsm_fraction: dict[str, float] = field(default_factory=dict)
+    concentrated_mass_items: list[ConcentratedMassItem] = field(default_factory=list)
+
+
+@dataclass
 class ProjectConfig:
     input_dat: str
     structure_input_dat: str = ""
@@ -58,6 +81,13 @@ class ProjectConfig:
     component_cmpid_map: dict[str, int] = field(default_factory=dict)
     component_thickness_map: dict[str, float] = field(default_factory=dict)
     material_properties: MaterialProperties = field(default_factory=MaterialProperties)
+    active_mass_case: str = ""
+    mass_cases: dict[str, MassCase] = field(default_factory=dict)
+    modal_conm2_id_offset: int = 16000001
+    modal_min_first_elastic_hz: float = 2.0
+    modal_comparison_reference_op2: str = ""
+    modal_sensitivity_enabled: bool = False
+    modal_sensitivity_fraction: float = 0.2
     case_name: str = ""
     export_csv: bool = True
     spline_enabled: bool = True
@@ -146,7 +176,11 @@ class ProjectConfig:
     internal_structure_element_id_offset: int = 12000001
     internal_structure_property_id_offset: int = 13000001
     internal_structure_rbe3_id_offset: int = 14000001
+    internal_structure_rbe2_id_offset: int = 15000001
+    fuselage_frame_conm2_id_offset: int = 17000001
     internal_structure_skin_connection_count: int = 4
+    fuselage_structure_refinement_enabled: bool = False
+    modal_nsm_set_id: int = 19001
     wing_spar_chord_fractions: list[float] = field(default_factory=lambda: [0.2, 0.65])
     wing_skeleton_chains: list[list[str]] = field(default_factory=list)
     wing_chain_station_fractions: dict[str, list[float]] = field(
@@ -156,6 +190,31 @@ class ProjectConfig:
         }
     )
     wing_shell_coupling_components: str = "123"
+    wing_box_enabled: bool = False
+    wing_box_components: list[list[str]] = field(default_factory=list)
+    wing_box_station_fractions: list[float] = field(
+        default_factory=lambda: [0.0, 0.5, 1.0, 1.5, 2.0]
+    )
+    wing_box_spar_chord_fractions: list[float] = field(default_factory=lambda: [0.2, 0.65])
+    wing_box_spar_web_thickness: float = 0.004
+    wing_box_rib_thickness: float = 0.004
+    wing_box_middeck_enabled: bool = False
+    wing_box_auto_compare_middeck: bool = False
+    wing_box_middeck_thickness: float = 0.0025
+    wing_box_skin_connection_card: str = "RBE2"
+    wing_box_skin_connection_components: str = "123"
+    wing_box_skin_patch_node_count: int = 3
+    wing_box_skin_patch_radius_fraction: float = 0.04
+    wing_box_tip_inset_fraction: float = 0.02
+    wing_box_bulging_limit: float = 0.10
+    wing_box_bulging_min_participation_ratio: float = 0.25
+    wing_box_rib_chord_divisions: int = 2
+    wing_box_rib_height_divisions: int = 2
+    wing_box_web_span_divisions: int = 1
+    internal_panel_element_type: str = "CTRIA3"
+    wing_root_carrythrough_enabled: bool = False
+    wing_root_carrythrough_web_thickness: float = 0.004
+    wing_root_carrythrough_cap_area: float = 0.008
     wing_rib_span_fractions: list[float] = field(
         default_factory=lambda: [0.0, 0.12, 0.25, 0.4, 0.58, 0.78, 1.0]
     )
@@ -168,6 +227,27 @@ class ProjectConfig:
     fuselage_longeron_angles_deg: list[float] = field(
         default_factory=lambda: [0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0]
     )
+    fuselage_bulkhead_x_fractions: list[float] = field(
+        default_factory=lambda: [0.17, 0.29, 0.47, 0.71, 0.89]
+    )
+    fuselage_bulkhead_thickness: float = 0.004
+    fuselage_frame_circumferential_divisions: int = 12
+    fuselage_bulkhead_circumferential_divisions: int = 12
+    fuselage_bulkhead_radial_divisions: int = 1
+    fuselage_bulkhead_radial_stiffener_count: int = 0
+    fuselage_bulkhead_stiffener_ring_fractions: list[float] = field(default_factory=list)
+    fuselage_skin_nsm_retained_fraction: float = 0.20
+    fuselage_frame_mass_fraction: float = 0.80
+    fuselage_frame_mass_distribution: str = "nearest_frame_sector"
+    fuselage_skin_bulging_limit: float = 0.10
+    fuselage_skin_bulging_min_participation_ratio: float = 0.50
+    sol103_first_elastic_frequency_min_hz: float = 2.0
+    sol103_global_mode_check_end: int = 12
+    wing_spar_cap_calibration_factors: list[float] = field(
+        default_factory=lambda: [1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0]
+    )
+    wing_spar_cap_stiffness_factor: float = 1.0
+    tail_skeleton_stiffness_factor: float = 1.0
     internal_wing_spar_area: float = 0.008
     internal_wing_spar_i1: float = 2.0e-4
     internal_wing_spar_i2: float = 8.0e-5
@@ -308,6 +388,28 @@ class ProjectConfig:
         payload.setdefault("sol144_support_mode", payload.get("support_mode", "cg_spc_suport"))
         material_payload = payload.get("material_properties", {})
         payload["material_properties"] = MaterialProperties(**material_payload)
+        mass_cases: dict[str, MassCase] = {}
+        for case_name, case_payload in payload.get("mass_cases", {}).items():
+            item_payloads = case_payload.get("concentrated_mass_items", [])
+            concentrated_items = [
+                ConcentratedMassItem(
+                    name=str(item["name"]),
+                    mass_kg=float(item["mass_kg"]),
+                    xyz=_to_xyz(item["xyz"]),
+                    offset_xyz=_to_xyz(item.get("offset_xyz", (0.0, 0.0, 0.0))),
+                    inertia_kg_m2=tuple(float(value) for value in item.get("inertia_kg_m2", (0.0,) * 6)),
+                )
+                for item in item_payloads
+            ]
+            mass_cases[str(case_name)] = MassCase(
+                target_total_mass_kg=float(case_payload["target_total_mass_kg"]),
+                component_nsm_fraction={
+                    str(name): float(value)
+                    for name, value in case_payload.get("component_nsm_fraction", {}).items()
+                },
+                concentrated_mass_items=concentrated_items,
+            )
+        payload["mass_cases"] = mass_cases
         payload["config_path"] = _as_path(config_path) if config_path is not None else None
         config = cls(**payload)
         config.uxvec_use_structured_fields = use_structured_uxvec
@@ -493,6 +595,34 @@ class ProjectConfig:
             )
         if self.mass_model.lower() not in {"beam_conm2", "shell"}:
             raise ValueError("mass_model must be either 'beam_conm2' or 'shell'.")
+        self.active_mass_case = str(self.active_mass_case).strip()
+        if self.active_mass_case and self.active_mass_case not in self.mass_cases:
+            raise ValueError(f"active_mass_case {self.active_mass_case!r} is not defined in mass_cases.")
+        for case_name, mass_case in self.mass_cases.items():
+            if mass_case.target_total_mass_kg <= 0.0:
+                raise ValueError(f"mass_cases[{case_name!r}].target_total_mass_kg must be positive.")
+            if any(value < 0.0 for value in mass_case.component_nsm_fraction.values()):
+                raise ValueError(f"mass_cases[{case_name!r}].component_nsm_fraction values must be non-negative.")
+            fraction_sum = sum(mass_case.component_nsm_fraction.values())
+            if abs(fraction_sum - 1.0) > 1.0e-9:
+                raise ValueError(
+                    f"mass_cases[{case_name!r}].component_nsm_fraction must sum to 1.0; got {fraction_sum:.12g}."
+                )
+            names: set[str] = set()
+            for item in mass_case.concentrated_mass_items:
+                if not item.name.strip() or item.name in names:
+                    raise ValueError(f"mass_cases[{case_name!r}] concentrated mass names must be unique and non-empty.")
+                names.add(item.name)
+                if item.mass_kg <= 0.0:
+                    raise ValueError(f"Concentrated mass {item.name!r} must have positive mass_kg.")
+                if len(item.inertia_kg_m2) != 6 or any(value < 0.0 for value in (item.inertia_kg_m2[0], item.inertia_kg_m2[2], item.inertia_kg_m2[5])):
+                    raise ValueError(f"Concentrated mass {item.name!r} must define six inertia values with non-negative diagonal terms.")
+        if self.modal_conm2_id_offset <= 0:
+            raise ValueError("modal_conm2_id_offset must be positive.")
+        if self.modal_min_first_elastic_hz <= 0.0:
+            raise ValueError("modal_min_first_elastic_hz must be positive.")
+        if not 0.0 < self.modal_sensitivity_fraction < 1.0:
+            raise ValueError("modal_sensitivity_fraction must be between 0 and 1.")
         if self.beam_element_type.upper() not in {"CBAR", "CBEAM"}:
             raise ValueError("beam_element_type must be either 'CBAR' or 'CBEAM'.")
         if self.beam_default_segments < 1:
@@ -636,6 +766,87 @@ class ProjectConfig:
             or any(component not in "123456" for component in self.wing_shell_coupling_components)
         ):
             raise ValueError("wing_shell_coupling_components must contain only component numbers 1 through 6.")
+        self.wing_box_enabled = bool(self.wing_box_enabled)
+        self.wing_box_middeck_enabled = bool(self.wing_box_middeck_enabled)
+        self.wing_box_auto_compare_middeck = bool(self.wing_box_auto_compare_middeck)
+        normalized_wing_box_components: list[list[str]] = []
+        for index, chain in enumerate(self.wing_box_components):
+            if len(chain) != 2:
+                raise ValueError(f"wing_box_components[{index}] must contain exactly two component names.")
+            fixed_name, morph_name = (str(name).strip() for name in chain)
+            if not fixed_name or not morph_name or fixed_name == morph_name:
+                raise ValueError("wing_box_components entries must contain two different non-empty names.")
+            normalized_wing_box_components.append([fixed_name, morph_name])
+        self.wing_box_components = normalized_wing_box_components
+        if self.wing_box_enabled and not self.wing_box_components:
+            raise ValueError("wing_box_components must be defined when wing_box_enabled=true.")
+        self.wing_box_station_fractions = [
+            _normalize_float(value, field_name="wing_box_station_fractions")
+            for value in self.wing_box_station_fractions
+        ]
+        if self.wing_box_enabled and self.wing_box_station_fractions != [0.0, 0.5, 1.0, 1.5, 2.0]:
+            raise ValueError("wing_box_station_fractions must be [0.0, 0.5, 1.0, 1.5, 2.0].")
+        self.wing_box_spar_chord_fractions = sorted(
+            {_normalize_float(value, field_name="wing_box_spar_chord_fractions") for value in self.wing_box_spar_chord_fractions}
+        )
+        if len(self.wing_box_spar_chord_fractions) != 2 or any(
+            value <= 0.0 or value >= 1.0 for value in self.wing_box_spar_chord_fractions
+        ):
+            raise ValueError("wing_box_spar_chord_fractions must contain two unique values between 0 and 1.")
+        for field_name in (
+            "wing_box_spar_web_thickness",
+            "wing_box_rib_thickness",
+            "wing_box_middeck_thickness",
+            "wing_box_skin_patch_radius_fraction",
+            "wing_box_tip_inset_fraction",
+            "wing_box_bulging_limit",
+        ):
+            value = _normalize_float(getattr(self, field_name), field_name=field_name)
+            if value <= 0.0:
+                raise ValueError(f"{field_name} must be positive.")
+            setattr(self, field_name, value)
+        self.wing_box_bulging_min_participation_ratio = _normalize_float(
+            self.wing_box_bulging_min_participation_ratio,
+            field_name="wing_box_bulging_min_participation_ratio",
+        )
+        if not 0.0 <= self.wing_box_bulging_min_participation_ratio <= 1.0:
+            raise ValueError(
+                "wing_box_bulging_min_participation_ratio must be between 0 and 1."
+            )
+        for field_name, minimum in (
+            ("wing_box_rib_chord_divisions", 1),
+            ("wing_box_rib_height_divisions", 1),
+            ("wing_box_web_span_divisions", 1),
+        ):
+            value = int(getattr(self, field_name))
+            if value < minimum:
+                raise ValueError(f"{field_name} must be at least {minimum}.")
+            setattr(self, field_name, value)
+        self.internal_panel_element_type = str(self.internal_panel_element_type).strip().upper()
+        if self.internal_panel_element_type != "CTRIA3":
+            raise ValueError("internal_panel_element_type is currently limited to 'CTRIA3'.")
+        self.wing_root_carrythrough_enabled = bool(self.wing_root_carrythrough_enabled)
+        for field_name in (
+            "wing_root_carrythrough_web_thickness",
+            "wing_root_carrythrough_cap_area",
+        ):
+            value = _normalize_float(getattr(self, field_name), field_name=field_name)
+            if value <= 0.0:
+                raise ValueError(f"{field_name} must be positive.")
+            setattr(self, field_name, value)
+        if self.wing_box_tip_inset_fraction >= 0.2:
+            raise ValueError("wing_box_tip_inset_fraction must be less than 0.2.")
+        self.wing_box_skin_patch_node_count = int(self.wing_box_skin_patch_node_count)
+        if self.wing_box_skin_patch_node_count < 1:
+            raise ValueError("wing_box_skin_patch_node_count must be positive.")
+        self.wing_box_skin_connection_card = str(self.wing_box_skin_connection_card).strip().upper()
+        if self.wing_box_skin_connection_card != "RBE2":
+            raise ValueError("wing_box_skin_connection_card is currently limited to 'RBE2'.")
+        self.wing_box_skin_connection_components = str(self.wing_box_skin_connection_components).strip()
+        if not self.wing_box_skin_connection_components or any(
+            component not in "123456" for component in self.wing_box_skin_connection_components
+        ):
+            raise ValueError("wing_box_skin_connection_components must contain only components 1 through 6.")
         for field_name in (
             "wing_spar_chord_fractions",
             "wing_rib_span_fractions",
@@ -646,6 +857,14 @@ class ProjectConfig:
             if len(values) < 2 or any(value < 0.0 or value > 1.0 for value in values):
                 raise ValueError(f"{field_name} must contain at least two unique values between 0 and 1.")
             setattr(self, field_name, values)
+        self.fuselage_bulkhead_x_fractions = sorted(
+            {
+                _normalize_float(value, field_name="fuselage_bulkhead_x_fractions")
+                for value in self.fuselage_bulkhead_x_fractions
+            }
+        )
+        if any(value <= 0.0 or value >= 1.0 for value in self.fuselage_bulkhead_x_fractions):
+            raise ValueError("fuselage_bulkhead_x_fractions must be between 0 and 1.")
         normalized_layouts: dict[str, dict[str, list[float]]] = {}
         for role, layout in self.internal_structure_layouts.items():
             normalized_role = str(role).strip().lower()
@@ -690,6 +909,110 @@ class ProjectConfig:
         )
         if len(self.fuselage_longeron_angles_deg) < 3:
             raise ValueError("fuselage_longeron_angles_deg must contain at least three unique angles.")
+        if self.fuselage_structure_refinement_enabled:
+            if len(self.fuselage_frame_x_fractions) != 16:
+                raise ValueError(
+                    "fuselage_structure_refinement_enabled requires exactly 16 fuselage frame stations."
+                )
+            if len(self.fuselage_longeron_angles_deg) != 12:
+                raise ValueError(
+                    "fuselage_structure_refinement_enabled requires exactly 12 longeron angles."
+                )
+            if len(self.fuselage_bulkhead_x_fractions) != 5:
+                raise ValueError(
+                    "fuselage_structure_refinement_enabled requires exactly 5 bulkhead stations."
+                )
+            frame_fraction_set = set(self.fuselage_frame_x_fractions)
+            if any(
+                min(abs(frame_fraction - bulkhead_fraction) for frame_fraction in frame_fraction_set) > 1.0e-8
+                for bulkhead_fraction in self.fuselage_bulkhead_x_fractions
+            ):
+                raise ValueError("Every fuselage bulkhead must coincide with a fuselage frame station.")
+        for field_name, minimum in (
+            ("fuselage_frame_circumferential_divisions", 12),
+            ("fuselage_bulkhead_circumferential_divisions", 12),
+            ("fuselage_bulkhead_radial_divisions", 1),
+            ("fuselage_bulkhead_radial_stiffener_count", 0),
+        ):
+            value = int(getattr(self, field_name))
+            if value < minimum:
+                raise ValueError(f"{field_name} must be at least {minimum}.")
+            setattr(self, field_name, value)
+        if self.fuselage_structure_refinement_enabled:
+            if self.fuselage_frame_circumferential_divisions % len(self.fuselage_longeron_angles_deg) != 0:
+                raise ValueError(
+                    "fuselage_frame_circumferential_divisions must be divisible by the longeron count."
+                )
+            if self.fuselage_bulkhead_circumferential_divisions != self.fuselage_frame_circumferential_divisions:
+                raise ValueError(
+                    "Fuselage bulkhead and frame circumferential divisions must match for shared GRID boundaries."
+                )
+            if self.fuselage_bulkhead_radial_stiffener_count > self.fuselage_frame_circumferential_divisions:
+                raise ValueError("fuselage_bulkhead_radial_stiffener_count exceeds the circumferential divisions.")
+        self.fuselage_bulkhead_stiffener_ring_fractions = sorted(
+            {
+                _normalize_float(value, field_name="fuselage_bulkhead_stiffener_ring_fractions")
+                for value in self.fuselage_bulkhead_stiffener_ring_fractions
+            }
+        )
+        if any(value <= 0.0 or value >= 1.0 for value in self.fuselage_bulkhead_stiffener_ring_fractions):
+            raise ValueError("Fuselage bulkhead stiffener ring fractions must be between 0 and 1.")
+        self.fuselage_bulkhead_thickness = _normalize_float(
+            self.fuselage_bulkhead_thickness,
+            field_name="fuselage_bulkhead_thickness",
+        )
+        if self.fuselage_bulkhead_thickness <= 0.0:
+            raise ValueError("fuselage_bulkhead_thickness must be positive.")
+        for field_name in (
+            "fuselage_skin_nsm_retained_fraction",
+            "fuselage_frame_mass_fraction",
+            "fuselage_skin_bulging_limit",
+            "fuselage_skin_bulging_min_participation_ratio",
+        ):
+            value = _normalize_float(getattr(self, field_name), field_name=field_name)
+            if field_name in {"fuselage_skin_nsm_retained_fraction", "fuselage_frame_mass_fraction", "fuselage_skin_bulging_min_participation_ratio"} and not 0.0 <= value <= 1.0:
+                raise ValueError(f"{field_name} must be between 0 and 1.")
+            if field_name == "fuselage_skin_bulging_limit" and value <= 0.0:
+                raise ValueError("fuselage_skin_bulging_limit must be positive.")
+            setattr(self, field_name, value)
+        if abs(self.fuselage_skin_nsm_retained_fraction + self.fuselage_frame_mass_fraction - 1.0) > 1.0e-8:
+            raise ValueError(
+                "fuselage_skin_nsm_retained_fraction and fuselage_frame_mass_fraction must sum to 1.0."
+            )
+        self.fuselage_frame_mass_distribution = str(self.fuselage_frame_mass_distribution).strip().lower()
+        if self.fuselage_frame_mass_distribution not in {"nearest_frame_sector", "distributed_element_nsm"}:
+            raise ValueError(
+                "fuselage_frame_mass_distribution must be 'nearest_frame_sector' or "
+                "'distributed_element_nsm'."
+            )
+        self.modal_nsm_set_id = int(self.modal_nsm_set_id)
+        if self.modal_nsm_set_id <= 0:
+            raise ValueError("modal_nsm_set_id must be positive.")
+        self.sol103_first_elastic_frequency_min_hz = _normalize_float(
+            self.sol103_first_elastic_frequency_min_hz,
+            field_name="sol103_first_elastic_frequency_min_hz",
+        )
+        self.sol103_global_mode_check_end = int(self.sol103_global_mode_check_end)
+        if self.sol103_first_elastic_frequency_min_hz <= 0.0 or self.sol103_global_mode_check_end < 7:
+            raise ValueError("SOL103 frequency target must be positive and global mode check must end at mode 7 or later.")
+        self.wing_spar_cap_calibration_factors = sorted(
+            {
+                _normalize_float(value, field_name="wing_spar_cap_calibration_factors")
+                for value in self.wing_spar_cap_calibration_factors
+            }
+        )
+        if not self.wing_spar_cap_calibration_factors or self.wing_spar_cap_calibration_factors[0] <= 0.0:
+            raise ValueError("wing_spar_cap_calibration_factors must contain positive values.")
+        self.wing_spar_cap_stiffness_factor = _normalize_float(
+            self.wing_spar_cap_stiffness_factor,
+            field_name="wing_spar_cap_stiffness_factor",
+        )
+        self.tail_skeleton_stiffness_factor = _normalize_float(
+            self.tail_skeleton_stiffness_factor,
+            field_name="tail_skeleton_stiffness_factor",
+        )
+        if self.wing_spar_cap_stiffness_factor <= 0.0 or self.tail_skeleton_stiffness_factor <= 0.0:
+            raise ValueError("Wing spar-cap and tail skeleton stiffness factors must be positive.")
         for field_name in (
             "internal_wing_spar_area",
             "internal_wing_spar_i1",
@@ -736,6 +1059,8 @@ class ProjectConfig:
             "internal_structure_element_id_offset": self.internal_structure_element_id_offset,
             "internal_structure_property_id_offset": self.internal_structure_property_id_offset,
             "internal_structure_rbe3_id_offset": self.internal_structure_rbe3_id_offset,
+            "internal_structure_rbe2_id_offset": self.internal_structure_rbe2_id_offset,
+            "fuselage_frame_conm2_id_offset": self.fuselage_frame_conm2_id_offset,
             "section_spline_aelist_id_offset": self.section_spline_aelist_id_offset,
             "section_spline_vsurface_aelist_id_offset": self.section_spline_vsurface_aelist_id_offset,
             "section_spline_struct_set_id_offset": self.section_spline_struct_set_id_offset,
@@ -763,6 +1088,8 @@ class ProjectConfig:
             self.rbe3_id_offset,
             self.internal_structure_element_id_offset,
             self.internal_structure_rbe3_id_offset,
+            self.internal_structure_rbe2_id_offset,
+            self.fuselage_frame_conm2_id_offset,
         ]
         if len(set(element_offsets)) != len(element_offsets):
             raise ValueError("Structural/aero/beam/mass/RBE3 element ID offsets must be unique.")

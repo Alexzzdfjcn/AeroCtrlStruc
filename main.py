@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import csv
+from copy import deepcopy
 from pathlib import Path
 
 from interpreter import ensure_project_interpreter
@@ -25,9 +27,18 @@ from Nastran.internal_structure import (
     write_wing_skeleton_summary_csv,
 )
 from Nastran.modal_diagnostics import (
+    write_distributed_nsm_summary_csv,
+    write_fuselage_frame_mass_distribution_csv,
+    write_fuselage_skin_bulging_summary_csv,
+    write_fuselage_structure_summary_csv,
+    write_modal_effective_mass_csv,
+    write_modal_acceptance_csv,
+    write_modal_comparison_csv,
     write_modal_mass_properties_csv,
     write_modal_result_csvs,
     write_skeleton_connectivity_csv,
+    write_wing_box_strain_energy_summary_csv,
+    write_wing_skin_bulging_summary_csv,
 )
 from Nastran.pressure_mapping import map_element_pressure_to_nodal
 from Nastran.pynastran_adapter import require_pynastran
@@ -304,7 +315,14 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
                     equivalent_beam_model,
                     config,
                     config.diagnostics_dir_path / "skeleton_connectivity.csv",
+                    structural_mesh,
                 )
+                if equivalent_beam_model.fuselage_frame_nodes_by_component:
+                    generated_files["fuselage_structure_summary_csv"] = write_fuselage_structure_summary_csv(
+                        equivalent_beam_model,
+                        config,
+                        config.diagnostics_dir_path / "fuselage_structure_summary.csv",
+                    )
         if needs_sol103:
             generated_files["modal_mass_properties_csv"] = write_modal_mass_properties_csv(
                 structural_mesh,
@@ -312,6 +330,21 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
                 config,
                 config.diagnostics_dir_path / "modal_mass_properties.csv",
             )
+            if equivalent_beam_model is not None and equivalent_beam_model.fuselage_frame_nodes_by_component:
+                if config.fuselage_frame_mass_distribution == "distributed_element_nsm":
+                    generated_files["distributed_nsm_summary_csv"] = write_distributed_nsm_summary_csv(
+                        structural_mesh,
+                        equivalent_beam_model,
+                        config,
+                        config.diagnostics_dir_path / "distributed_nsm_summary.csv",
+                    )
+                else:
+                    generated_files["fuselage_frame_mass_distribution_csv"] = write_fuselage_frame_mass_distribution_csv(
+                        structural_mesh,
+                        equivalent_beam_model,
+                        config,
+                        config.diagnostics_dir_path / "fuselage_frame_mass_distribution.csv",
+                    )
 
     result = BuildResult(
         dataset=aerodynamic_dataset,
@@ -364,6 +397,64 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
             )
             generated_files["modal_summary_csv"] = modal_summary
             generated_files["modal_component_displacement_csv"] = modal_components
+            if config.wing_box_enabled:
+                generated_files["wing_skin_bulging_summary_csv"] = write_wing_skin_bulging_summary_csv(
+                    op2_path,
+                    structural_mesh,
+                    equivalent_beam_model,
+                    config,
+                    config.diagnostics_dir_path / "wing_skin_bulging_summary.csv",
+                )
+                generated_files["wing_box_strain_energy_summary_csv"] = (
+                    write_wing_box_strain_energy_summary_csv(
+                        op2_path,
+                        structural_mesh,
+                        equivalent_beam_model,
+                        config.diagnostics_dir_path / "wing_box_strain_energy_summary.csv",
+                    )
+                )
+            if equivalent_beam_model is not None and equivalent_beam_model.fuselage_frame_nodes_by_component:
+                generated_files["fuselage_skin_bulging_summary_csv"] = write_fuselage_skin_bulging_summary_csv(
+                    op2_path,
+                    structural_mesh,
+                    equivalent_beam_model,
+                    config,
+                    config.diagnostics_dir_path / "fuselage_skin_bulging_summary.csv",
+                )
+            generated_files["modal_effective_mass_csv"] = write_modal_effective_mass_csv(
+                op2_path,
+                structural_mesh,
+                equivalent_beam_model,
+                config,
+                config.diagnostics_dir_path / "modal_effective_mass.csv",
+            )
+            generated_files["modal_acceptance_csv"] = write_modal_acceptance_csv(
+                modal_summary,
+                config,
+                config.diagnostics_dir_path / "modal_acceptance.csv",
+            )
+            if config.modal_comparison_reference_op2:
+                reference_op2 = Path(config.modal_comparison_reference_op2)
+                if not reference_op2.is_absolute():
+                    reference_op2 = config.base_dir / reference_op2
+                generated_files["modal_comparison_csv"] = write_modal_comparison_csv(
+                    reference_op2,
+                    op2_path,
+                    config.diagnostics_dir_path / "modal_comparison.csv",
+                )
+            if config.wing_box_enabled and config.wing_box_auto_compare_middeck and not config.wing_box_middeck_enabled:
+                generated_files["wing_box_middeck_comparison_csv"] = _run_wing_box_middeck_comparison(
+                    config,
+                    op2_path,
+                    modal_summary,
+                    generated_files["wing_skin_bulging_summary_csv"],
+                )
+            if config.modal_sensitivity_enabled:
+                generated_files["modal_sensitivity_summary_csv"] = _run_modal_sensitivity_cases(
+                    config,
+                    op2_path,
+                    modal_summary,
+                )
         elif op2_path is None or not op2_path.exists():
             print(f"Warning: SOL {solution} did not produce an OP2; result diagnostics were skipped.")
         print(f"\n{'=' * 60}")
@@ -376,6 +467,144 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
         print("Warning: --run was requested but no structural solution is enabled, skipping Nastran.")
 
     return result
+
+
+def _first_elastic_frequency(modal_summary_path: str | Path) -> float:
+    with Path(modal_summary_path).open("r", encoding="utf-8", newline="") as file:
+        for row in csv.DictReader(file):
+            if row["classification"] == "elastic":
+                return float(row["frequency_hz"])
+    raise ValueError(f"No elastic mode was found in {modal_summary_path}.")
+
+
+def _maximum_low_mode_bulging(path: str | Path) -> float:
+    with Path(path).open("r", encoding="utf-8", newline="") as file:
+        return max(
+            (
+                float(row["bulging_index"])
+                for row in csv.DictReader(file)
+                if 7 <= int(row["mode"]) <= 12
+                and row.get("evaluated_for_acceptance", "YES") == "YES"
+            ),
+            default=0.0,
+        )
+
+
+def _run_wing_box_middeck_comparison(
+    config: ProjectConfig,
+    base_op2_path: str | Path,
+    base_modal_summary_path: str | Path,
+    base_bulging_path: str | Path,
+) -> Path:
+    variant = deepcopy(config)
+    variant.output_dir = str((config.diagnostics_dir_path / "wing_box_middeck").resolve())
+    variant.wing_box_middeck_enabled = True
+    variant.wing_box_auto_compare_middeck = False
+    variant.modal_sensitivity_enabled = False
+    variant.modal_comparison_reference_op2 = str(Path(base_op2_path).resolve())
+    variant_result = run_case_from_config(variant, run_sol144=True)
+    if variant_result.nastran_run is None:
+        raise RuntimeError("Wing-box middeck comparison did not run Nastran.")
+    candidate_summary = variant_result.generated_files.get("modal_summary_csv")
+    candidate_bulging = variant_result.generated_files.get("wing_skin_bulging_summary_csv")
+    comparison_path = variant_result.generated_files.get("modal_comparison_csv")
+    if candidate_summary is None or candidate_bulging is None or comparison_path is None:
+        raise RuntimeError("Wing-box middeck comparison did not produce the required modal diagnostics.")
+
+    base_frequency = _first_elastic_frequency(base_modal_summary_path)
+    candidate_frequency = _first_elastic_frequency(candidate_summary)
+    frequency_change = (
+        100.0 * (candidate_frequency - base_frequency) / base_frequency
+        if base_frequency > 0.0
+        else 0.0
+    )
+    base_bulging = _maximum_low_mode_bulging(base_bulging_path)
+    candidate_bulging_value = _maximum_low_mode_bulging(candidate_bulging)
+    with Path(comparison_path).open("r", encoding="utf-8", newline="") as file:
+        comparison_rows = list(csv.DictReader(file))[:4]
+    minimum_mac = min((float(row["mac"]) for row in comparison_rows), default=0.0)
+    use_middeck = (
+        base_bulging > config.wing_box_bulging_limit
+        and candidate_bulging_value <= config.wing_box_bulging_limit
+        and abs(frequency_change) <= 20.0
+        and minimum_mac >= 0.80
+    )
+    row = {
+        "base_first_elastic_hz": base_frequency,
+        "middeck_first_elastic_hz": candidate_frequency,
+        "frequency_change_percent": frequency_change,
+        "base_max_bulging_index_modes_7_12": base_bulging,
+        "middeck_max_bulging_index_modes_7_12": candidate_bulging_value,
+        "minimum_first_four_mode_mac": minimum_mac,
+        "recommended_model": "wing_box_middeck" if use_middeck else "wing_box",
+        "middeck_output_dir": variant.output_dir,
+    }
+    output_path = config.diagnostics_dir_path / "wing_box_middeck_comparison.csv"
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with output_path.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=list(row))
+        writer.writeheader()
+        writer.writerow(row)
+    return output_path
+
+
+def _run_modal_sensitivity_cases(
+    config: ProjectConfig,
+    base_op2_path: str | Path,
+    base_modal_summary_path: str | Path,
+) -> Path:
+    groups = {
+        "pshell_bending": ("pshell_bending_inertia_ratio",),
+        "wing_spar": ("internal_wing_spar_i1", "internal_wing_spar_i2"),
+        "wing_rib": ("internal_wing_rib_i1", "internal_wing_rib_i2"),
+        "wing_box_spar_web": ("wing_box_spar_web_thickness",),
+        "wing_box_rib_panel": ("wing_box_rib_thickness",),
+        "fuselage_frame": ("internal_fuselage_frame_i1", "internal_fuselage_frame_i2"),
+        "fuselage_longeron": ("internal_fuselage_longeron_i1", "internal_fuselage_longeron_i2"),
+        "fuselage_bulkhead": ("fuselage_bulkhead_thickness",),
+    }
+    base_frequency = _first_elastic_frequency(base_modal_summary_path)
+    sensitivity_root = config.diagnostics_dir_path / "modal_sensitivity"
+    rows: list[dict[str, object]] = []
+    for group_name, field_names in groups.items():
+        for sign_name, factor in (
+            ("minus", 1.0 - config.modal_sensitivity_fraction),
+            ("plus", 1.0 + config.modal_sensitivity_fraction),
+        ):
+            variant_name = f"{group_name}_{sign_name}"
+            variant = deepcopy(config)
+            variant.output_dir = str((sensitivity_root / variant_name).resolve())
+            variant.modal_sensitivity_enabled = False
+            variant.wing_box_auto_compare_middeck = False
+            variant.modal_comparison_reference_op2 = str(Path(base_op2_path).resolve())
+            for field_name in field_names:
+                setattr(variant, field_name, getattr(variant, field_name) * factor)
+            variant_result = run_case_from_config(variant, run_sol144=True)
+            if variant_result.nastran_run is None:
+                raise RuntimeError(f"Sensitivity case {variant_name} did not run Nastran.")
+            variant_op2 = variant_result.nastran_run.output_files.get("op2")
+            variant_summary = variant_result.generated_files.get("modal_summary_csv")
+            if variant_op2 is None or variant_summary is None:
+                raise RuntimeError(f"Sensitivity case {variant_name} did not produce modal results.")
+            candidate_frequency = _first_elastic_frequency(variant_summary)
+            rows.append(
+                {
+                    "parameter_group": group_name,
+                    "direction": sign_name,
+                    "scale_factor": factor,
+                    "base_first_elastic_hz": base_frequency,
+                    "candidate_first_elastic_hz": candidate_frequency,
+                    "frequency_change_percent": 100.0 * (candidate_frequency - base_frequency) / base_frequency,
+                    "comparison_csv": variant_result.generated_files.get("modal_comparison_csv", ""),
+                }
+            )
+    output_path = config.diagnostics_dir_path / "modal_sensitivity_summary.csv"
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with output_path.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    return output_path
 
 
 def run_case(config_path: str | Path, *, run_sol144: bool = False) -> BuildResult:

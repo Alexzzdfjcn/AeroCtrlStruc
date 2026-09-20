@@ -3,11 +3,11 @@ from __future__ import annotations
 import shutil
 import unittest
 from contextlib import contextmanager
-from math import ceil, pi
+from math import ceil, cos, pi, sin
 from pathlib import Path
 from uuid import uuid4
 
-from config import MaterialProperties, ProjectConfig
+from config import ConcentratedMassItem, MassCase, MaterialProperties, ProjectConfig
 from main import run_case_from_config
 from mesh.mesh_data import (
     BeamNode,
@@ -29,6 +29,8 @@ from Nastran.case_control import write_main_gui, write_main_sol101, write_main_s
 from Nastran.dmij_writer import write_pressure_dmij
 from Nastran.equivalent_beam import build_equivalent_beam_model, format_mass_summary_lines
 from Nastran.internal_structure import augment_with_internal_structure, write_internal_structure_summary_csv
+from Nastran.mass_model import resolve_modal_mass_distribution
+from Nastran.modal_diagnostics import modal_assurance_criterion, write_modal_mass_properties_csv
 from Nastran.pressure_mapping import map_element_pressure_to_nodal
 from Nastran.pynastran_adapter import is_pynastran_available, read_bdf_no_xref
 from Nastran.reference_check import write_bdf_reference_check_csv
@@ -242,6 +244,53 @@ def _branched_beam_dataset() -> TecplotDataset:
     )
 
 
+def _wing_surface_zone(
+    zone_index: int,
+    zone_name: str,
+    span_root: float,
+    span_tip: float,
+    root_le: float,
+    root_te: float,
+    tip_le: float,
+    tip_te: float,
+) -> TecplotZoneData:
+    chord_count = 9
+    span_count = 5
+    nodes: list[tuple[float, float, float]] = []
+    for surface_z in (-0.12, 0.12):
+        for span_index in range(span_count):
+            span_fraction = span_index / (span_count - 1)
+            lateral = span_root + span_fraction * (span_tip - span_root)
+            leading = root_le + span_fraction * (tip_le - root_le)
+            trailing = root_te + span_fraction * (tip_te - root_te)
+            for chord_index in range(chord_count):
+                chord_fraction = chord_index / (chord_count - 1)
+                nodes.append((leading + chord_fraction * (trailing - leading), lateral, surface_z))
+    elements: list[tuple[int, int, int]] = []
+    surface_size = chord_count * span_count
+    for surface_index in range(2):
+        offset = surface_index * surface_size
+        for span_index in range(span_count - 1):
+            for chord_index in range(chord_count - 1):
+                a = offset + span_index * chord_count + chord_index + 1
+                b = a + 1
+                c = a + chord_count
+                d = c + 1
+                elements.extend([(a, b, d), (a, d, c)])
+    return TecplotZoneData(
+        zone_index=zone_index,
+        zone_name=zone_name,
+        zone_type="FETriangle",
+        element_type="CTRIA3",
+        nodes=nodes,
+        pressures=[1.0] * len(elements),
+        elements=elements,
+        node_count=len(nodes),
+        element_count=len(elements),
+        pressure_location="cell-centered",
+    )
+
+
 def _structural_branched_dataset() -> TecplotDataset:
     base = _branched_beam_dataset()
     return TecplotDataset(
@@ -409,6 +458,45 @@ def _shared_fuselage_wing_dataset() -> TecplotDataset:
     )
 
 
+def _fuselage_surface_dataset() -> TecplotDataset:
+    """Build a small closed cylindrical skin for frame-layout tests."""
+    longitudinal_stations = 16
+    circumferential_stations = 12
+    nodes: list[tuple[float, float, float]] = []
+    for station in range(longitudinal_stations):
+        x = float(station)
+        for sector in range(circumferential_stations):
+            angle = 2.0 * pi * sector / circumferential_stations
+            nodes.append((x, 2.0 * cos(angle), 1.5 * sin(angle)))
+    elements: list[tuple[int, int, int]] = []
+    for station in range(longitudinal_stations - 1):
+        for sector in range(circumferential_stations):
+            next_sector = (sector + 1) % circumferential_stations
+            a = station * circumferential_stations + sector + 1
+            b = station * circumferential_stations + next_sector + 1
+            c = (station + 1) * circumferential_stations + next_sector + 1
+            d = (station + 1) * circumferential_stations + sector + 1
+            elements.extend([(a, b, c), (a, c, d)])
+    return TecplotDataset(
+        zones=[
+            TecplotZoneData(
+                zone_index=1,
+                zone_name="body",
+                zone_type="FETriangle",
+                element_type="CTRIA3",
+                nodes=nodes,
+                pressures=[1.0] * len(elements),
+                elements=elements,
+                node_count=len(nodes),
+                element_count=len(elements),
+                pressure_location="cell-centered",
+            )
+        ],
+        variable_names=["X", "Y", "Z", "Pressure"],
+        source_file="fuselage_surface.dat",
+    )
+
+
 def _custom_pressure_mapping(values: list[float]) -> PressureMappingResult:
     nodal_pressures = [
         NodalPressureRecord(
@@ -451,6 +539,107 @@ def _custom_validation() -> ValidationReport:
 
 @unittest.skipUnless(PYNASTRAN_AVAILABLE, "pyNastran is not installed in the active interpreter.")
 class BdfWriterTest(unittest.TestCase):
+    def test_modal_assurance_criterion_identifies_equal_and_orthogonal_modes(self) -> None:
+        import numpy as np
+
+        mode_a = np.asarray([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+        mode_b = 3.0 * mode_a
+        mode_c = np.asarray([[0.0, 0.0, 1.0], [0.0, 0.0, 1.0]])
+        self.assertAlmostEqual(1.0, modal_assurance_criterion(mode_a, mode_b))
+        self.assertAlmostEqual(0.0, modal_assurance_criterion(mode_a, mode_c))
+
+    def test_modal_mass_case_closes_target_with_pshell_nsm(self) -> None:
+        with _workspace_temp_dir("bdf_modal_mass_case_") as temp_dir:
+            config = _config(temp_dir)
+            config.mass_model = "shell"
+            config.internal_structure_enabled = False
+            config.active_mass_case = "reference"
+            config.mass_cases = {
+                "reference": MassCase(
+                    target_total_mass_kg=100.0,
+                    component_nsm_fraction={"body": 1.0},
+                )
+            }
+            config.validate()
+            mesh = prepare_surface_mesh(_dataset(), config)
+            distribution = resolve_modal_mass_distribution(mesh, None, config)
+            self.assertAlmostEqual(100.0, distribution.total_mass_kg)
+            self.assertGreater(distribution.component_nsm_kg_m2["body"], 0.0)
+
+            structure_path = write_structural_model_modal(
+                mesh,
+                config,
+                Path(temp_dir) / "structure_model_modal.bdf",
+                None,
+            )
+            model = read_bdf_no_xref(structure_path, punch=True)
+            pshell = next(prop for prop in model.properties.values() if prop.type == "PSHELL")
+            self.assertAlmostEqual(distribution.component_nsm_kg_m2["body"], pshell.nsm)
+            self.assertAlmostEqual(config.default_thickness, pshell.t)
+
+            summary_path = write_modal_mass_properties_csv(
+                mesh,
+                None,
+                config,
+                Path(temp_dir) / "modal_mass_properties.csv",
+            )
+            summary_text = summary_path.read_text(encoding="utf-8")
+            self.assertIn("nsm_mass_kg", summary_text)
+            self.assertIn("conm2_mass_kg", summary_text)
+            self.assertIn(",100.0,", summary_text)
+
+    def test_modal_concentrated_mass_uses_connected_shell_grid_and_offset(self) -> None:
+        with _workspace_temp_dir("bdf_modal_conm2_") as temp_dir:
+            config = _config(temp_dir)
+            config.mass_model = "shell"
+            config.internal_structure_enabled = False
+            config.active_mass_case = "reference"
+            config.mass_cases = {
+                "reference": MassCase(
+                    target_total_mass_kg=100.0,
+                    component_nsm_fraction={"body": 1.0},
+                    concentrated_mass_items=[
+                        ConcentratedMassItem(
+                            name="engine",
+                            mass_kg=10.0,
+                            xyz=(0.9, 0.0, 0.0),
+                            offset_xyz=(0.0, 0.0, 0.1),
+                            inertia_kg_m2=(1.0, 0.0, 2.0, 0.0, 0.0, 3.0),
+                        )
+                    ],
+                )
+            }
+            config.validate()
+            mesh = prepare_surface_mesh(_dataset(), config)
+            distribution = resolve_modal_mass_distribution(mesh, None, config)
+            self.assertAlmostEqual(100.0, distribution.total_mass_kg)
+            self.assertEqual(1, len(distribution.concentrated_masses))
+            self.assertIn(
+                distribution.concentrated_masses[0].attachment_nid,
+                {node.structural_nid for node in mesh.nodes},
+            )
+
+            structure_path = write_structural_model_modal(
+                mesh,
+                config,
+                Path(temp_dir) / "structure_model_modal.bdf",
+                None,
+            )
+            model = read_bdf_no_xref(structure_path, punch=True)
+            self.assertEqual(1, len(model.masses))
+            conm2 = next(iter(model.masses.values()))
+            self.assertEqual(distribution.concentrated_masses[0].attachment_nid, conm2.nid)
+            self.assertAlmostEqual(10.0, conm2.mass)
+
+    def test_mass_case_validation_rejects_non_unit_nsm_fraction_sum(self) -> None:
+        config = _config("output/test_case")
+        config.active_mass_case = "bad"
+        config.mass_cases = {
+            "bad": MassCase(target_total_mass_kg=100.0, component_nsm_fraction={"body": 0.9})
+        }
+        with self.assertRaisesRegex(ValueError, "must sum to 1.0"):
+            config.validate()
+
     def test_internal_structure_adds_wing_and_fuselage_skeleton(self) -> None:
         with _workspace_temp_dir("bdf_internal_structure_") as temp_dir:
             config = _config(temp_dir)
@@ -498,6 +687,76 @@ class BdfWriterTest(unittest.TestCase):
             self.assertIn(str(config.internal_structure_grid_id_offset), structure_path.read_text(encoding="utf-8"))
             self.assertIn(str(config.internal_structure_rbe3_id_offset), coupling_path.read_text(encoding="utf-8"))
             self.assertIn("elements,33", summary_path.read_text(encoding="utf-8"))
+
+    def test_refined_fuselage_has_sixteen_frames_twelve_longerons_and_five_bulkheads(self) -> None:
+        with _workspace_temp_dir("bdf_refined_fuselage_structure_") as temp_dir:
+            config = _config(temp_dir)
+            config.component_name_map = {"body": "fuselage"}
+            config.beam_component_role_map = {"fuselage": "fuselage"}
+            config.internal_structure_enabled = True
+            config.wing_box_enabled = False
+            config.fuselage_structure_refinement_enabled = True
+            config.fuselage_frame_x_fractions = [
+                0.05, 0.11, 0.17, 0.23, 0.29, 0.35, 0.41, 0.47,
+                0.53, 0.59, 0.65, 0.71, 0.77, 0.83, 0.89, 0.95,
+            ]
+            config.fuselage_longeron_angles_deg = [
+                0.0, 30.0, 60.0, 90.0, 120.0, 150.0,
+                180.0, 210.0, 240.0, 270.0, 300.0, 330.0,
+            ]
+            config.fuselage_bulkhead_x_fractions = [0.17, 0.29, 0.47, 0.71, 0.89]
+            config.validate()
+
+            mesh = prepare_surface_mesh(_fuselage_surface_dataset(), config)
+            beam_model = augment_with_internal_structure(mesh, None, config)
+            self.assertIsNotNone(beam_model)
+            assert beam_model is not None
+
+            frame_rows = beam_model.fuselage_frame_nodes_by_component["fuselage"]
+            self.assertEqual(16, len(frame_rows))
+            self.assertTrue(all(len(row) == 12 for row in frame_rows))
+            self.assertEqual(192, len({node_id for row in frame_rows for node_id in row}))
+            self.assertEqual(192, sum(
+                element.component_name == "internal_fuselage_frame"
+                for element in beam_model.beam_elements
+            ))
+            self.assertEqual(180, sum(
+                element.component_name == "internal_fuselage_longeron"
+                for element in beam_model.beam_elements
+            ))
+            self.assertEqual(60, sum(
+                element.component_name == "internal_fuselage_bulkhead"
+                for element in beam_model.internal_shell_elements
+            ))
+            self.assertEqual(5, beam_model.internal_structure_summary["fuselage_bulkhead_count"])
+            self.assertTrue(all(
+                sum((right - left) ** 2 for left, right in zip(
+                    next(node for node in beam_model.beam_nodes if node.nid == element.ga).xyz,
+                    next(node for node in beam_model.beam_nodes if node.nid == element.gb).xyz,
+                )) > config.beam_attach_tolerance ** 2
+                for element in beam_model.beam_elements
+            ))
+            self.assertEqual(192, len(beam_model.modal_rbe3_connections))
+
+            config.active_mass_case = "reference"
+            config.mass_cases = {
+                "reference": MassCase(
+                    target_total_mass_kg=100000.0,
+                    component_nsm_fraction={"fuselage": 1.0},
+                )
+            }
+            config.validate()
+            distribution = resolve_modal_mass_distribution(mesh, beam_model, config)
+            expected_frame_mass = (
+                100000.0 - distribution.structural_mass_kg
+            ) * config.fuselage_frame_mass_fraction
+            self.assertAlmostEqual(100000.0, distribution.total_mass_kg)
+            self.assertGreater(len(distribution.concentrated_masses), 0)
+            self.assertLessEqual(len(distribution.concentrated_masses), 192)
+            self.assertAlmostEqual(
+                expected_frame_mass,
+                sum(item.mass_kg for item in distribution.concentrated_masses),
+            )
 
     def test_five_station_wing_chain_uses_shell_and_internal_skeleton_only(self) -> None:
         with _workspace_temp_dir("bdf_five_station_wing_") as temp_dir:
@@ -591,6 +850,97 @@ class BdfWriterTest(unittest.TestCase):
             self.assertIn("EIGRL,1,,,30,,,,MASS", sol103_text)
             self.assertNotIn("AERO", sol103_text)
             self.assertNotIn("SPLINE6", sol103_text)
+
+    def test_wing_box_generates_shell_webs_caps_and_unique_rbe2_connections(self) -> None:
+        with _workspace_temp_dir("bdf_wing_box_") as temp_dir:
+            config = _config(temp_dir)
+            config.mass_model = "shell"
+            config.beam_element_type = "CBEAM"
+            config.modal_structural_strategy = "shell_internal_skeleton"
+            config.sol103_extract_elastic_only = False
+            config.internal_structure_enabled = True
+            config.beam_component_role_map = {"fixed": "wing", "morph": "wing"}
+            config.wing_skeleton_chains = [["fixed", "morph"]]
+            config.wing_box_enabled = True
+            config.wing_box_components = [["fixed", "morph"]]
+            config.wing_box_skin_patch_node_count = 3
+            config.wing_box_rib_chord_divisions = 6
+            config.wing_box_rib_height_divisions = 4
+            config.wing_box_web_span_divisions = 3
+            config.internal_panel_element_type = "CTRIA3"
+            config.validate()
+            dataset = TecplotDataset(
+                zones=[
+                    _wing_surface_zone(1, "fixed", -1.0, -4.0, 0.0, 2.0, 0.5, 1.8),
+                    _wing_surface_zone(2, "morph", -4.0, -7.0, 0.5, 1.8, 1.0, 1.6),
+                ],
+                variable_names=["X", "Y", "Z", "Pressure"],
+                source_file="wing_box.dat",
+            )
+            mesh = prepare_surface_mesh(dataset, config)
+            beam_model = augment_with_internal_structure(mesh, None, config)
+            self.assertIsNotNone(beam_model)
+            assert beam_model is not None
+
+            chain_nodes = [
+                node
+                for node in beam_model.beam_nodes
+                if node.component_name == "internal_wing_chain_fixed_morph"
+            ]
+            self.assertEqual(50, len(chain_nodes))
+            self.assertEqual(48, sum(
+                element.component_name == "internal_wing_spar_cap"
+                for element in beam_model.beam_elements
+            ))
+            self.assertEqual(192, sum(
+                element.component_name == "internal_wing_spar_web"
+                for element in beam_model.internal_shell_elements
+            ))
+            self.assertEqual(240, sum(
+                element.component_name == "internal_wing_rib_panel"
+                for element in beam_model.internal_shell_elements
+            ))
+            self.assertEqual(60, sum(
+                element.component_name == "internal_wing_rib_cap"
+                for element in beam_model.beam_elements
+            ))
+            self.assertEqual(100, sum(
+                element.component_name == "internal_wing_rib_stiffener"
+                for element in beam_model.beam_elements
+            ))
+            self.assertEqual(20, len(beam_model.modal_rbe2_connections))
+            self.assertFalse(any(
+                connection.component_name == "internal_wing_chain_fixed_morph"
+                for connection in beam_model.modal_rbe3_connections
+            ))
+            dependent_nids = [
+                nid
+                for connection in beam_model.modal_rbe2_connections
+                for nid in connection.dependent_nids
+            ]
+            self.assertEqual(len(dependent_nids), len(set(dependent_nids)))
+
+            structure_path = write_structural_model_modal(
+                mesh,
+                config,
+                Path(temp_dir) / "structure_model_modal.bdf",
+                beam_model,
+            )
+            coupling_path = write_surface_beam_modal_coupling(
+                config,
+                Path(temp_dir) / "surface_beam_modal_coupling.bdf",
+                beam_model,
+            )
+            structure_model = read_bdf_no_xref(structure_path, punch=True)
+            internal_pshells = [
+                prop
+                for prop in structure_model.properties.values()
+                if prop.pid >= config.internal_structure_property_id_offset and prop.type == "PSHELL"
+            ]
+            self.assertEqual(2, len(internal_pshells))
+            self.assertTrue(all(abs(prop.t - 0.004) < 1.0e-12 for prop in internal_pshells))
+            coupling_model = read_bdf_no_xref(coupling_path, punch=True)
+            self.assertEqual(20, sum(card.type == "RBE2" for card in coupling_model.rigid_elements.values()))
 
     def test_sol144_filters_aero_outputs_until_enabled(self) -> None:
         with _workspace_temp_dir("bdf_sol144_aero_output_filter_") as temp_dir:

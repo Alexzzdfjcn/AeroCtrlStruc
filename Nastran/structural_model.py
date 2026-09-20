@@ -6,6 +6,7 @@ from pathlib import Path
 from config import ProjectConfig
 from Nastran.card_comments import select_card_comments
 from mesh.mesh_data import BeamNode, EquivalentBeamModel, PreparedNode, PreparedSurfaceMesh
+from Nastran.mass_model import ModalMassDistribution, resolve_modal_mass_distribution
 from Nastran.pynastran_adapter import new_bulk_model, resolve_bulk_field_size, write_bulk_include
 
 
@@ -244,6 +245,7 @@ def _write_structural_model_variant(
     material_density: float,
     include_conm2: bool,
     density_comment_label: str,
+    modal_mass_distribution: ModalMassDistribution | None = None,
 ) -> Path:
     model = new_bulk_model()
     model.add_mat1(
@@ -255,6 +257,11 @@ def _write_structural_model_variant(
     )
 
     for component in mesh.components:
+        nsm = (
+            modal_mass_distribution.component_nsm_kg_m2.get(component.component_name, 0.0)
+            if modal_mass_distribution is not None
+            else 0.0
+        )
         model.add_pshell(
             component.structural_pid,
             mid1=config.material_id,
@@ -263,6 +270,7 @@ def _write_structural_model_variant(
             twelveIt3=config.pshell_bending_inertia_ratio,
             mid3=config.material_id,
             tst=config.pshell_transverse_shear_ratio,
+            nsm=nsm,
         )
 
     unique_structural_nodes: dict[int, PreparedNode] = {}
@@ -296,6 +304,16 @@ def _write_structural_model_variant(
             raise ValueError(f"Unsupported structural element type: {element.element_type}")
 
     if beam_model is not None:
+        for shell_property in beam_model.internal_shell_properties:
+            model.add_pshell(
+                shell_property.pid,
+                mid1=shell_property.mid,
+                t=shell_property.thickness,
+                mid2=shell_property.mid,
+                twelveIt3=1.0,
+                mid3=shell_property.mid,
+                tst=config.pshell_transverse_shear_ratio,
+            )
         for beam_node in beam_model.beam_nodes:
             model.add_grid(
                 beam_node.nid,
@@ -305,6 +323,15 @@ def _write_structural_model_variant(
                 ps=config.structural_ps,
                 seid=config.structural_seid,
             )
+        for shell_element in beam_model.internal_shell_elements:
+            if len(shell_element.node_ids) == 3:
+                model.add_ctria3(shell_element.eid, shell_element.pid, shell_element.node_ids)
+            elif len(shell_element.node_ids) == 4:
+                model.add_cquad4(shell_element.eid, shell_element.pid, shell_element.node_ids)
+            else:
+                raise ValueError(
+                    f"Unsupported internal shell node count: {len(shell_element.node_ids)}"
+                )
         for beam_property in beam_model.beam_properties:
             if config.beam_element_type.upper() == "CBEAM":
                 model.add_pbeam(
@@ -354,11 +381,40 @@ def _write_structural_model_variant(
                     I=list(concentrated_mass.inertia),
                 )
 
+    if modal_mass_distribution is not None:
+        if modal_mass_distribution.element_nsm_kg_per_unit:
+            element_ids = sorted(modal_mass_distribution.element_nsm_kg_per_unit)
+            model.add_nsm(
+                config.modal_nsm_set_id,
+                "ELEMENT",
+                element_ids,
+                [modal_mass_distribution.element_nsm_kg_per_unit[eid] for eid in element_ids],
+                comment="distributed fuselage non-structural mass",
+            )
+        for concentrated_mass in modal_mass_distribution.concentrated_masses:
+            model.add_conm2(
+                concentrated_mass.eid,
+                concentrated_mass.attachment_nid,
+                concentrated_mass.mass_kg,
+                cid=0,
+                X=list(concentrated_mass.offset_xyz),
+                I=list(concentrated_mass.inertia_kg_m2),
+                comment=f"mass_case_item={concentrated_mass.name}",
+            )
+
     prefix_lines = [
         "$ Structural boundary mesh generated from Tecplot surface data\n",
         f"$ Unit system: {config.unit_system}\n",
         f"$ Surface material density written as {material_density:g} kg/m^3 for {density_comment_label}\n",
     ]
+    if modal_mass_distribution is not None and modal_mass_distribution.target_total_mass_kg is not None:
+        prefix_lines.extend(
+            [
+                f"$ Active mass case: {config.active_mass_case}\n",
+                f"$ Structural mass: {modal_mass_distribution.structural_mass_kg:.9g} kg\n",
+                f"$ Target total mass: {modal_mass_distribution.target_total_mass_kg:.9g} kg\n",
+            ]
+        )
     beam_card_name = "CBEAM" if config.beam_element_type.upper() == "CBEAM" else "CBAR"
     beam_property_card_name = "PBEAM" if config.beam_element_type.upper() == "CBEAM" else "PBAR"
     card_names = [
@@ -370,8 +426,10 @@ def _write_structural_model_variant(
         beam_property_card_name,
         beam_card_name,
     ]
-    if include_conm2:
+    if include_conm2 or (modal_mass_distribution is not None and modal_mass_distribution.concentrated_masses):
         card_names.append("CONM2")
+    if modal_mass_distribution is not None and modal_mass_distribution.element_nsm_kg_per_unit:
+        card_names.append("NSM")
     return write_bulk_include(
         model,
         output_path,
@@ -405,6 +463,7 @@ def write_structural_model_modal(
     output_path: str | Path,
     beam_model: EquivalentBeamModel | None = None,
 ) -> Path:
+    modal_mass_distribution = resolve_modal_mass_distribution(mesh, beam_model, config)
     return _write_structural_model_variant(
         mesh,
         config,
@@ -413,6 +472,7 @@ def write_structural_model_modal(
         material_density=config.material_properties.density,
         include_conm2=False,
         density_comment_label="SOL103 modal shell-mass model",
+        modal_mass_distribution=modal_mass_distribution,
     )
 
 

@@ -65,6 +65,13 @@ def write_main_sol103(
             else "  DISPLACEMENT(PLOT) = ALL"
         ),
         *((f"  SPC = {config.spc_id}",) if use_spc else ()),
+        *((
+            f"  NSM = {config.modal_nsm_set_id}",
+        ) if (
+            config.active_mass_case
+            and config.fuselage_structure_refinement_enabled
+            and config.fuselage_frame_mass_distribution == "distributed_element_nsm"
+        ) else ()),
         *config.extra_case_control_lines_sol103,
     ]
     bulk_lines = [

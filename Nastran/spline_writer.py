@@ -577,14 +577,20 @@ def write_surface_beam_modal_coupling(
 ) -> Path:
     model = new_bulk_model()
     prefix_lines = [
-        "$ Surface shell to equivalent beam modal coupling definitions\n",
+        "$ Surface shell to internal structure modal coupling definitions\n",
         "$ SOL103_MODAL_INTERNAL_COUPLING\n",
         "$ RBE3 REFGRID is the center beam GRID.\n",
         "$ Independent G fields are shell GRID nodes on the modal section ring.\n",
     ]
-    if beam_model is None or not beam_model.modal_rbe3_connections:
+    if beam_model is None or (
+        not beam_model.modal_rbe3_connections and not beam_model.modal_rbe2_connections
+    ):
         prefix_lines.append("$ No modal shell-to-skeleton coupling connections were generated.\n")
     else:
+        if beam_model.modal_rbe2_connections:
+            prefix_lines.append(
+                "$ Wing-box RBE2 cards use internal corner GRID points as independent nodes.\n"
+            )
         coupling_card = config.sol103_internal_coupling_card.upper()
         if coupling_card != "RBE3":
             raise ValueError(f"Unsupported sol103_internal_coupling_card: {config.sol103_internal_coupling_card}")
@@ -592,8 +598,17 @@ def write_surface_beam_modal_coupling(
             "$ shared shell nodes reserved by fuselage sections = "
             f"{beam_model.modal_reserved_shared_shell_node_count}\n"
         )
-        if not beam_model.modal_rbe3_connections:
-            raise ValueError("No modal RBE3 connections were generated for SOL103.")
+        for connection in beam_model.modal_rbe2_connections:
+            add_reject_card_fields(
+                model,
+                [
+                    "RBE2",
+                    connection.eid,
+                    connection.independent_nid,
+                    connection.components,
+                    *connection.dependent_nids,
+                ],
+            )
         for connection in beam_model.modal_rbe3_connections:
             coupling_components = (
                 config.wing_shell_coupling_components
@@ -619,5 +634,5 @@ def write_surface_beam_modal_coupling(
         output_path,
         prefix_lines=prefix_lines,
         size=resolve_bulk_field_size(config),
-        card_comments=select_card_comments("RBE3"),
+        card_comments=select_card_comments("RBE2", "RBE3"),
     )
