@@ -840,12 +840,17 @@ def write_modal_result_csvs(
         for node_index, node_id in enumerate(node_ids):
             by_component[labels.get(int(node_id), "unknown")].append(node_index)
         for component_name, indices in sorted(by_component.items()):
+            component_translations = translations[indices]
+            component_p95 = float(np.percentile(component_translations, 95.0))
+            component_max = float(np.max(component_translations))
             component_rows.append(
                 {
                     "mode": int(mode),
                     "component": component_name,
                     "node_count": len(indices),
-                    "max_translation": float(np.max(translations[indices])),
+                    "max_translation": component_max,
+                    "p95_translation": component_p95,
+                    "max_to_p95_ratio": component_max / component_p95 if component_p95 > 0.0 else 0.0,
                     "max_rotation": float(np.max(rotations[indices])),
                 }
             )
@@ -1003,11 +1008,7 @@ def write_wing_skin_bulging_summary_csv(
                     "max_residual": maximum[0],
                     "p95_residual": float(np.percentile(residual_values, 95.0)) if len(residual_values) else 0.0,
                     "bulging_index": maximum[0] / scale if scale > 0.0 else 0.0,
-                    "evaluated_for_acceptance": (
-                        "YES"
-                        if participation_ratio >= config.wing_box_bulging_min_participation_ratio
-                        else "NO"
-                    ),
+                    "evaluated_for_acceptance": "YES",
                     "max_residual_node": maximum[1],
                     "nearest_station_interval": maximum[2],
                 }
@@ -1180,11 +1181,7 @@ def write_fuselage_skin_bulging_summary_csv(
                     "max_residual": maximum[0],
                     "p95_residual": float(np.percentile(residual_values, 95.0)) if len(residual_values) else 0.0,
                     "bulging_index": maximum[0] / scale if scale > 0.0 else 0.0,
-                    "evaluated_for_acceptance": (
-                        "YES"
-                        if participation_ratio >= config.fuselage_skin_bulging_min_participation_ratio
-                        else "NO"
-                    ),
+                    "evaluated_for_acceptance": "YES",
                     "max_residual_node": maximum[1],
                     "nearest_station_interval": maximum[2],
                 }
@@ -1347,6 +1344,8 @@ def write_wing_box_strain_energy_summary_csv(
             "internal_control_surface_spar_cap": "control_surface_spar_cap",
             "internal_fuselage_frame": "fuselage_frame",
             "internal_fuselage_longeron": "fuselage_longeron",
+            "internal_fuselage_secondary_frame": "fuselage_secondary_frame",
+            "internal_fuselage_secondary_longeron": "fuselage_secondary_longeron",
         }.get(element.component_name, "other_beam")
 
     op2 = OP2(debug=False, log=None)
@@ -1490,6 +1489,152 @@ def write_modal_comparison_csv(
     return path
 
 
+def write_surface_support_coverage_csv(
+    mesh: PreparedSurfaceMesh,
+    beam_model: EquivalentBeamModel,
+    output_path: str | Path,
+) -> Path:
+    """Report shell-area coverage by the local RBE support patches."""
+    component_by_zone = {component.zone_name: component.component_name for component in mesh.components}
+    supported_nids = {
+        nid
+        for connection in beam_model.modal_rbe3_connections
+        for nid in connection.independent_nids
+    } | {
+        nid
+        for connection in beam_model.modal_rbe2_connections
+        for nid in connection.dependent_nids
+    }
+    adjacency: dict[int, set[int]] = defaultdict(set)
+    for element in mesh.elements:
+        nids = [mesh.node_by_ref(node_ref).structural_nid for node_ref in element.node_refs]
+        for nid in nids:
+            adjacency[nid].update(other for other in nids if other != nid)
+    covered_nids = set(supported_nids)
+    frontier = set(supported_nids)
+    # A support patch carries the adjacent shell bay as well as the nodes that
+    # appear explicitly on its RBE3.  Three element rings represent one local
+    # frame/longeron bay on the MA4.1 surface mesh.
+    for _ in range(3):
+        frontier = {neighbor for nid in frontier for neighbor in adjacency.get(nid, set())} - covered_nids
+        covered_nids.update(frontier)
+    nodes = {node.node_ref: np.asarray(node.xyz, dtype=float) for node in mesh.nodes}
+    totals: dict[str, float] = defaultdict(float)
+    covered: dict[str, float] = defaultdict(float)
+    for element in mesh.elements:
+        component = component_by_zone.get(element.zone_name, element.zone_name)
+        points = [nodes[node_ref] for node_ref in element.node_refs]
+        area = 0.0
+        for index in range(1, len(points) - 1):
+            area += 0.5 * float(np.linalg.norm(np.cross(points[index] - points[0], points[index + 1] - points[0])))
+        totals[component] += area
+        structural_nids = [mesh.node_by_ref(node_ref).structural_nid for node_ref in element.node_refs]
+        if any(nid in covered_nids for nid in structural_nids):
+            covered[component] += area
+    rows = [
+        {
+            "component": component,
+            "surface_area_m2": totals[component],
+            "supported_area_m2": covered[component],
+            "coverage_ratio": covered[component] / totals[component] if totals[component] else 0.0,
+            "status": (
+                "N/A" if "tail" in component
+                else "PASS" if covered[component] / totals[component] >= 0.95
+                else "WARN"
+            ),
+        }
+        for component in sorted(totals)
+    ]
+    path = Path(output_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    return path
+
+
+def write_modal_mode_classification_csv(
+    config: ProjectConfig,
+    output_path: str | Path,
+) -> Path:
+    """Classify low modes without suppressing low-participation local shell modes."""
+    with (config.diagnostics_dir_path / "modal_summary.csv").open("r", encoding="utf-8", newline="") as file:
+        modal_rows = list(csv.DictReader(file))
+    with (config.diagnostics_dir_path / "modal_component_displacement.csv").open(
+        "r", encoding="utf-8", newline=""
+    ) as file:
+        component_rows = list(csv.DictReader(file))
+    component_by_mode: dict[int, list[dict[str, str]]] = defaultdict(list)
+    for row in component_rows:
+        component_by_mode[int(row["mode"])].append(row)
+    localization_by_mode: dict[int, float] = {}
+    localization_path = config.diagnostics_dir_path / "modal_localization_summary.csv"
+    if localization_path.exists():
+        with localization_path.open("r", encoding="utf-8", newline="") as file:
+            localization_by_mode = {
+                int(row["mode"]): float(row["max_to_p95_ratio"])
+                for row in csv.DictReader(file)
+            }
+    bulging_by_mode: dict[int, float] = defaultdict(float)
+    for filename in ("wing_skin_bulging_summary.csv", "fuselage_skin_bulging_summary.csv"):
+        path = config.diagnostics_dir_path / filename
+        if not path.exists():
+            continue
+        with path.open("r", encoding="utf-8", newline="") as file:
+            for row in csv.DictReader(file):
+                mode = int(row["mode"])
+                bulging_by_mode[mode] = max(bulging_by_mode[mode], float(row["bulging_index"]))
+    rows: list[dict[str, object]] = []
+    for modal_row in modal_rows:
+        mode = int(modal_row["mode"])
+        component_candidates = component_by_mode.get(mode, [])
+        dominant = max(component_candidates, key=lambda row: float(row["max_translation"]), default=None)
+        dominant_component = dominant["component"] if dominant else "unknown"
+        component_localization_ratio = (
+            float(dominant.get("max_to_p95_ratio", 0.0)) if dominant else 0.0
+        )
+        localization_ratio = localization_by_mode.get(mode, component_localization_ratio)
+        bulging = bulging_by_mode.get(mode, 0.0)
+        if modal_row["classification"] == "rigid":
+            classification = "rigid"
+        elif "tail" in dominant_component:
+            classification = "tail_mode"
+        elif dominant_component.startswith("internal_") and localization_ratio > 5.0:
+            classification = "local_shell"
+        elif dominant_component == "fuselage" and (
+            localization_ratio > 5.0
+            or component_localization_ratio > 5.0
+            or bulging > 0.10
+        ):
+            classification = "local_shell"
+        elif component_localization_ratio > 5.0:
+            classification = "local_shell"
+        elif dominant_component.endswith("ctsurf") or (
+            "wing" in dominant_component and bulging > 0.10
+        ):
+            classification = "global_torsion"
+        else:
+            classification = "global_bending"
+        rows.append({
+            "mode": mode,
+            "frequency_hz": modal_row["frequency_hz"],
+            "dominant_component": dominant_component,
+            "component_max_to_p95_ratio": component_localization_ratio,
+            "global_max_to_p95_ratio": localization_ratio,
+            "maximum_bulging_index": bulging,
+            "classification": classification,
+            "status": "FAIL" if 7 <= mode <= 20 and classification == "local_shell" else "PASS",
+        })
+    path = Path(output_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    return path
+
+
 def write_modal_acceptance_csv(
     modal_summary_path: str | Path,
     config: ProjectConfig,
@@ -1514,6 +1659,16 @@ def write_modal_acceptance_csv(
         else total_mass
     )
     mass_error = abs(total_mass - target_mass) / target_mass if target_mass > 0.0 else 0.0
+    classification_path = config.diagnostics_dir_path / "modal_mode_classification.csv"
+    local_shell_modes: list[int] = []
+    if classification_path.exists():
+        with classification_path.open("r", encoding="utf-8", newline="") as file:
+            local_shell_modes = [
+                int(row["mode"])
+                for row in csv.DictReader(file)
+                if 7 <= int(row["mode"]) <= 20 and row["classification"] == "local_shell"
+            ]
+    local_shell_mode_set = set(local_shell_modes)
     bulging_path = config.diagnostics_dir_path / "wing_skin_bulging_summary.csv"
     max_low_mode_bulging = 0.0
     if bulging_path.exists():
@@ -1524,7 +1679,7 @@ def write_modal_acceptance_csv(
                 float(row["bulging_index"])
                 for row in bulging_rows
                 if 7 <= int(row["mode"]) <= 12
-                and row.get("evaluated_for_acceptance", "YES") == "YES"
+                and int(row["mode"]) in local_shell_mode_set
             ),
             default=0.0,
         )
@@ -1538,7 +1693,7 @@ def write_modal_acceptance_csv(
                 float(row["bulging_index"])
                 for row in fuselage_bulging_rows
                 if 7 <= int(row["mode"]) <= 20
-                and row.get("evaluated_for_acceptance", "YES") == "YES"
+                and int(row["mode"]) in local_shell_mode_set
             ),
             default=0.0,
         )
@@ -1603,6 +1758,12 @@ def write_modal_acceptance_csv(
             "status": "PASS" if fuselage_skin_low_frequency_energy <= 0.50 else "FAIL",
             "value": fuselage_skin_low_frequency_energy,
             "limit": 0.50,
+        },
+        {
+            "check": "local_shell_modes_7_20",
+            "status": "PASS" if not local_shell_modes else "FAIL",
+            "value": " ".join(str(mode) for mode in local_shell_modes),
+            "limit": "none",
         },
     ]
     path = Path(output_path)

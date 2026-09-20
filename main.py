@@ -38,8 +38,10 @@ from Nastran.modal_diagnostics import (
     write_modal_acceptance_csv,
     write_modal_comparison_csv,
     write_modal_mass_properties_csv,
+    write_modal_mode_classification_csv,
     write_modal_result_csvs,
     write_skeleton_connectivity_csv,
+    write_surface_support_coverage_csv,
     write_wing_box_strain_energy_summary_csv,
     write_wing_skin_bulging_summary_csv,
 )
@@ -332,6 +334,11 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
                     equivalent_beam_model,
                     config.diagnostics_dir_path / "internal_panel_quality.csv",
                 )
+                generated_files["surface_support_coverage_csv"] = write_surface_support_coverage_csv(
+                    structural_mesh,
+                    equivalent_beam_model,
+                    config.diagnostics_dir_path / "surface_support_coverage.csv",
+                )
                 if any(
                     row.get("structure_kind") == "control_surface_box"
                     for row in equivalent_beam_model.internal_structure_station_rows
@@ -455,6 +462,10 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
                 equivalent_beam_model,
                 config,
                 config.diagnostics_dir_path / "modal_effective_mass.csv",
+            )
+            generated_files["modal_mode_classification_csv"] = write_modal_mode_classification_csv(
+                config,
+                config.diagnostics_dir_path / "modal_mode_classification.csv",
             )
             generated_files["modal_acceptance_csv"] = write_modal_acceptance_csv(
                 modal_summary,

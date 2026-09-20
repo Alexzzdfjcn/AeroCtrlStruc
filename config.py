@@ -196,6 +196,13 @@ class ProjectConfig:
         default_factory=lambda: [0.0, 0.5, 1.0, 1.5, 2.0]
     )
     wing_box_spar_chord_fractions: list[float] = field(default_factory=lambda: [0.2, 0.65])
+    wing_box_chordwise_definition: str = "fraction"
+    wing_box_front_edge_inset_ratio: float = 0.10
+    wing_box_middle_spar_fraction: float = 0.55
+    wing_box_rear_edge_inset_ratio: float = 0.03
+    wing_box_min_internal_height: float = 0.05
+    wing_box_primary_station_fractions: dict[str, list[float]] = field(default_factory=dict)
+    wing_box_secondary_station_fractions: dict[str, list[float]] = field(default_factory=dict)
     wing_box_spar_web_thickness: float = 0.004
     wing_box_rib_thickness: float = 0.004
     wing_box_middeck_enabled: bool = False
@@ -203,6 +210,9 @@ class ProjectConfig:
     wing_box_middeck_thickness: float = 0.0025
     wing_box_skin_connection_card: str = "RBE2"
     wing_box_skin_connection_components: str = "123"
+    wing_box_skin_support_card: str = "RBE3"
+    wing_box_skin_support_components: str = "123"
+    wing_box_skin_support_patch_node_count: int = 8
     wing_box_skin_patch_node_count: int = 3
     wing_box_skin_patch_radius_fraction: float = 0.04
     wing_box_tip_inset_fraction: float = 0.02
@@ -246,6 +256,11 @@ class ProjectConfig:
     fuselage_frame_mass_distribution: str = "nearest_frame_sector"
     fuselage_skin_bulging_limit: float = 0.10
     fuselage_skin_bulging_min_participation_ratio: float = 0.50
+    fuselage_secondary_frame_midbay_enabled: bool = False
+    fuselage_secondary_longeron_count: int = 0
+    fuselage_secondary_member_area_ratio: float = 0.40
+    fuselage_secondary_member_inertia_ratio: float = 0.25
+    fuselage_longeron_skin_support_subdivisions: int = 1
     sol103_first_elastic_frequency_min_hz: float = 2.0
     sol103_global_mode_check_end: int = 12
     wing_spar_cap_calibration_factors: list[float] = field(
@@ -798,6 +813,36 @@ class ProjectConfig:
             value <= 0.0 or value >= 1.0 for value in self.wing_box_spar_chord_fractions
         ):
             raise ValueError("wing_box_spar_chord_fractions must contain at least two unique values between 0 and 1.")
+        self.wing_box_chordwise_definition = str(self.wing_box_chordwise_definition).strip().lower()
+        if self.wing_box_chordwise_definition not in {"fraction", "surface_edge_offset"}:
+            raise ValueError("wing_box_chordwise_definition must be 'fraction' or 'surface_edge_offset'.")
+        for field_name in (
+            "wing_box_front_edge_inset_ratio",
+            "wing_box_middle_spar_fraction",
+            "wing_box_rear_edge_inset_ratio",
+        ):
+            value = _normalize_float(getattr(self, field_name), field_name=field_name)
+            if not 0.0 < value < 1.0:
+                raise ValueError(f"{field_name} must be between 0 and 1.")
+            setattr(self, field_name, value)
+        if self.wing_box_front_edge_inset_ratio + self.wing_box_rear_edge_inset_ratio >= 1.0:
+            raise ValueError("Wing-box leading/trailing edge inset ratios leave no usable chord.")
+        self.wing_box_min_internal_height = _normalize_float(
+            self.wing_box_min_internal_height, field_name="wing_box_min_internal_height"
+        )
+        if self.wing_box_min_internal_height <= 0.0:
+            raise ValueError("wing_box_min_internal_height must be positive.")
+        for field_name in ("wing_box_primary_station_fractions", "wing_box_secondary_station_fractions"):
+            normalized_station_map: dict[str, list[float]] = {}
+            for segment in ("fixed", "morph"):
+                values = sorted({
+                    _normalize_float(value, field_name=f"{field_name}.{segment}")
+                    for value in getattr(self, field_name).get(segment, [])
+                })
+                if any(value < 0.0 or value > 1.0 for value in values):
+                    raise ValueError(f"{field_name}.{segment} values must be between 0 and 1.")
+                normalized_station_map[segment] = values
+            setattr(self, field_name, normalized_station_map)
         for field_name in (
             "wing_box_spar_web_thickness",
             "wing_box_rib_thickness",
@@ -852,6 +897,17 @@ class ProjectConfig:
             component not in "123456" for component in self.wing_box_skin_connection_components
         ):
             raise ValueError("wing_box_skin_connection_components must contain only components 1 through 6.")
+        self.wing_box_skin_support_card = str(self.wing_box_skin_support_card).strip().upper()
+        if self.wing_box_skin_support_card != "RBE3":
+            raise ValueError("wing_box_skin_support_card is currently limited to 'RBE3'.")
+        self.wing_box_skin_support_components = str(self.wing_box_skin_support_components).strip()
+        if not self.wing_box_skin_support_components or any(
+            component not in "123456" for component in self.wing_box_skin_support_components
+        ):
+            raise ValueError("wing_box_skin_support_components must contain only components 1 through 6.")
+        self.wing_box_skin_support_patch_node_count = int(self.wing_box_skin_support_patch_node_count)
+        if self.wing_box_skin_support_patch_node_count < 3:
+            raise ValueError("wing_box_skin_support_patch_node_count must be at least 3.")
         for field_name in (
             "wing_spar_chord_fractions",
             "wing_rib_span_fractions",
@@ -868,8 +924,8 @@ class ProjectConfig:
                 for value in self.fuselage_bulkhead_x_fractions
             }
         )
-        if any(value <= 0.0 or value >= 1.0 for value in self.fuselage_bulkhead_x_fractions):
-            raise ValueError("fuselage_bulkhead_x_fractions must be between 0 and 1.")
+        if any(value < 0.0 or value > 1.0 for value in self.fuselage_bulkhead_x_fractions):
+            raise ValueError("fuselage_bulkhead_x_fractions must be between 0 and 1 inclusive.")
         normalized_layouts: dict[str, dict[str, list[float]]] = {}
         for role, layout in self.internal_structure_layouts.items():
             normalized_role = str(role).strip().lower()
@@ -911,26 +967,25 @@ class ProjectConfig:
             normalized_role = str(role).strip().lower()
             if not normalized_role or not isinstance(layout, dict):
                 raise ValueError("internal_box_layouts must map non-empty role names to objects.")
-            required = {
-                "enabled",
-                "spar_chord_fractions",
-                "rib_span_fractions",
-                "rib_chord_divisions",
-                "rib_height_divisions",
-                "web_span_divisions",
-                "web_thickness",
-                "rib_thickness",
-            }
-            if set(layout) != required:
-                raise ValueError(
-                    f"internal_box_layouts[{normalized_role!r}] must define {', '.join(sorted(required))}."
+            chordwise_definition = str(layout.get("chordwise_definition", "fraction")).strip().lower()
+            if chordwise_definition not in {"fraction", "surface_edge_offset"}:
+                raise ValueError(f"{normalized_role}.chordwise_definition is invalid.")
+            spars = sorted({
+                _normalize_float(value, field_name=f"{normalized_role}.spar_chord_fractions")
+                for value in layout.get("spar_chord_fractions", [])
+            })
+            if chordwise_definition == "surface_edge_offset":
+                front_inset = _normalize_float(
+                    layout.get("front_edge_inset_ratio", 0.05),
+                    field_name=f"{normalized_role}.front_edge_inset_ratio",
                 )
-            spars = sorted(
-                {
-                    _normalize_float(value, field_name=f"{normalized_role}.spar_chord_fractions")
-                    for value in layout["spar_chord_fractions"]
-                }
-            )
+                rear_inset = _normalize_float(
+                    layout.get("rear_edge_inset_ratio", 0.05),
+                    field_name=f"{normalized_role}.rear_edge_inset_ratio",
+                )
+                if not 0.0 < front_inset < 1.0 or not 0.0 < rear_inset < 1.0 or front_inset + rear_inset >= 1.0:
+                    raise ValueError(f"{normalized_role} edge inset ratios are invalid.")
+                spars = [front_inset, 1.0 - rear_inset]
             ribs = sorted(
                 {
                     _normalize_float(value, field_name=f"{normalized_role}.rib_span_fractions")
@@ -943,11 +998,19 @@ class ProjectConfig:
                 raise ValueError(f"{normalized_role}.rib_span_fractions must contain at least two values in [0, 1].")
             normalized = {
                 "enabled": bool(layout["enabled"]),
+                "chordwise_definition": chordwise_definition,
                 "spar_chord_fractions": spars,
                 "rib_span_fractions": ribs,
+                "front_edge_inset_ratio": float(layout.get("front_edge_inset_ratio", spars[0])),
+                "rear_edge_inset_ratio": float(layout.get("rear_edge_inset_ratio", 1.0 - spars[-1])),
             }
-            for key in ("rib_chord_divisions", "rib_height_divisions", "web_span_divisions"):
-                value = int(layout[key])
+            division_aliases = {
+                "rib_chord_divisions": "rib_chord_divisions_min",
+                "rib_height_divisions": "rib_height_divisions",
+                "web_span_divisions": "web_span_divisions_min",
+            }
+            for key, alias in division_aliases.items():
+                value = int(layout.get(alias, layout.get(key, 1)))
                 if value < 1:
                     raise ValueError(f"{normalized_role}.{key} must be positive.")
                 normalized[key] = value
@@ -1020,6 +1083,23 @@ class ProjectConfig:
                 )
             if self.fuselage_bulkhead_radial_stiffener_count > self.fuselage_frame_circumferential_divisions:
                 raise ValueError("fuselage_bulkhead_radial_stiffener_count exceeds the circumferential divisions.")
+        self.fuselage_secondary_frame_midbay_enabled = bool(self.fuselage_secondary_frame_midbay_enabled)
+        self.fuselage_secondary_longeron_count = int(self.fuselage_secondary_longeron_count)
+        self.fuselage_longeron_skin_support_subdivisions = int(
+            self.fuselage_longeron_skin_support_subdivisions
+        )
+        if self.fuselage_secondary_longeron_count < 0:
+            raise ValueError("fuselage_secondary_longeron_count must be non-negative.")
+        if self.fuselage_longeron_skin_support_subdivisions < 1:
+            raise ValueError("fuselage_longeron_skin_support_subdivisions must be positive.")
+        for field_name in (
+            "fuselage_secondary_member_area_ratio",
+            "fuselage_secondary_member_inertia_ratio",
+        ):
+            value = _normalize_float(getattr(self, field_name), field_name=field_name)
+            if not 0.0 < value <= 1.0:
+                raise ValueError(f"{field_name} must be in (0, 1].")
+            setattr(self, field_name, value)
         self.fuselage_bulkhead_stiffener_ring_fractions = sorted(
             {
                 _normalize_float(value, field_name="fuselage_bulkhead_stiffener_ring_fractions")

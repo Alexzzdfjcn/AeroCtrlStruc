@@ -909,8 +909,8 @@ class BdfWriterTest(unittest.TestCase):
                 element.component_name == "internal_wing_rib_stiffener"
                 for element in beam_model.beam_elements
             ))
-            self.assertEqual(30, len(beam_model.modal_rbe2_connections))
-            self.assertFalse(any(
+            self.assertEqual(0, len(beam_model.modal_rbe2_connections))
+            self.assertTrue(any(
                 connection.component_name == "internal_wing_chain_fixed_morph"
                 for connection in beam_model.modal_rbe3_connections
             ))
@@ -941,7 +941,11 @@ class BdfWriterTest(unittest.TestCase):
             self.assertEqual(2, len(internal_pshells))
             self.assertTrue(all(abs(prop.t - 0.004) < 1.0e-12 for prop in internal_pshells))
             coupling_model = read_bdf_no_xref(coupling_path, punch=True)
-            self.assertEqual(30, sum(card.type == "RBE2" for card in coupling_model.rigid_elements.values()))
+            self.assertEqual(0, sum(card.type == "RBE2" for card in coupling_model.rigid_elements.values()))
+            self.assertGreater(
+                sum(card.type == "RBE3" for card in coupling_model.rigid_elements.values()),
+                30,
+            )
 
     def test_control_surface_box_generates_independent_webs_ribs_and_caps(self) -> None:
         with _workspace_temp_dir("bdf_control_box_") as temp_dir:
@@ -998,7 +1002,8 @@ class BdfWriterTest(unittest.TestCase):
                     for element in beam_model.beam_elements
                 ),
             )
-            self.assertEqual(38, len(beam_model.modal_rbe2_connections))
+            self.assertEqual(0, len(beam_model.modal_rbe2_connections))
+            self.assertGreater(len(beam_model.modal_rbe3_connections), 38)
             self.assertEqual(
                 3,
                 sum(
