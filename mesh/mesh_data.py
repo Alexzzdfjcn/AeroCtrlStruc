@@ -187,6 +187,8 @@ class EquivalentBeamModel:
     fuselage_frame_nodes_by_component: dict[str, list[list[int]]] = field(default_factory=dict)
     fuselage_frame_metadata_by_component: dict[str, list[dict[str, float]]] = field(default_factory=dict)
     fuselage_support_element_ids_by_component: dict[str, list[int]] = field(default_factory=dict)
+    internal_node_owner_components: dict[int, list[str]] = field(default_factory=dict)
+    internal_element_owner_components: dict[int, list[str]] = field(default_factory=dict)
 
     @property
     def total_mass(self) -> float:

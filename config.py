@@ -212,6 +212,11 @@ class ProjectConfig:
     wing_box_rib_height_divisions: int = 2
     wing_box_web_span_divisions: int = 1
     internal_panel_element_type: str = "CTRIA3"
+    internal_box_layouts: dict[str, dict[str, Any]] = field(default_factory=dict)
+    internal_structure_clearance_ratio: float = 0.0
+    internal_structure_min_clearance: float = 0.0
+    internal_structure_containment_samples_per_beam: int = 5
+    internal_structure_containment_tolerance: float = 0.001
     wing_root_carrythrough_enabled: bool = False
     wing_root_carrythrough_web_thickness: float = 0.004
     wing_root_carrythrough_cap_area: float = 0.008
@@ -789,10 +794,10 @@ class ProjectConfig:
         self.wing_box_spar_chord_fractions = sorted(
             {_normalize_float(value, field_name="wing_box_spar_chord_fractions") for value in self.wing_box_spar_chord_fractions}
         )
-        if len(self.wing_box_spar_chord_fractions) != 2 or any(
+        if len(self.wing_box_spar_chord_fractions) < 2 or any(
             value <= 0.0 or value >= 1.0 for value in self.wing_box_spar_chord_fractions
         ):
-            raise ValueError("wing_box_spar_chord_fractions must contain two unique values between 0 and 1.")
+            raise ValueError("wing_box_spar_chord_fractions must contain at least two unique values between 0 and 1.")
         for field_name in (
             "wing_box_spar_web_thickness",
             "wing_box_rib_thickness",
@@ -901,6 +906,72 @@ class ProjectConfig:
                     )
                 normalized_layouts[normalized_role][layout_key] = values
         self.internal_structure_layouts = normalized_layouts
+        normalized_box_layouts: dict[str, dict[str, Any]] = {}
+        for role, layout in self.internal_box_layouts.items():
+            normalized_role = str(role).strip().lower()
+            if not normalized_role or not isinstance(layout, dict):
+                raise ValueError("internal_box_layouts must map non-empty role names to objects.")
+            required = {
+                "enabled",
+                "spar_chord_fractions",
+                "rib_span_fractions",
+                "rib_chord_divisions",
+                "rib_height_divisions",
+                "web_span_divisions",
+                "web_thickness",
+                "rib_thickness",
+            }
+            if set(layout) != required:
+                raise ValueError(
+                    f"internal_box_layouts[{normalized_role!r}] must define {', '.join(sorted(required))}."
+                )
+            spars = sorted(
+                {
+                    _normalize_float(value, field_name=f"{normalized_role}.spar_chord_fractions")
+                    for value in layout["spar_chord_fractions"]
+                }
+            )
+            ribs = sorted(
+                {
+                    _normalize_float(value, field_name=f"{normalized_role}.rib_span_fractions")
+                    for value in layout["rib_span_fractions"]
+                }
+            )
+            if len(spars) < 2 or any(value <= 0.0 or value >= 1.0 for value in spars):
+                raise ValueError(f"{normalized_role}.spar_chord_fractions must contain at least two values in (0, 1).")
+            if len(ribs) < 2 or any(value < 0.0 or value > 1.0 for value in ribs):
+                raise ValueError(f"{normalized_role}.rib_span_fractions must contain at least two values in [0, 1].")
+            normalized = {
+                "enabled": bool(layout["enabled"]),
+                "spar_chord_fractions": spars,
+                "rib_span_fractions": ribs,
+            }
+            for key in ("rib_chord_divisions", "rib_height_divisions", "web_span_divisions"):
+                value = int(layout[key])
+                if value < 1:
+                    raise ValueError(f"{normalized_role}.{key} must be positive.")
+                normalized[key] = value
+            for key in ("web_thickness", "rib_thickness"):
+                value = _normalize_float(layout[key], field_name=f"{normalized_role}.{key}")
+                if value <= 0.0:
+                    raise ValueError(f"{normalized_role}.{key} must be positive.")
+                normalized[key] = value
+            normalized_box_layouts[normalized_role] = normalized
+        self.internal_box_layouts = normalized_box_layouts
+        for field_name in (
+            "internal_structure_clearance_ratio",
+            "internal_structure_min_clearance",
+            "internal_structure_containment_tolerance",
+        ):
+            value = _normalize_float(getattr(self, field_name), field_name=field_name)
+            if value < 0.0:
+                raise ValueError(f"{field_name} must be non-negative.")
+            setattr(self, field_name, value)
+        self.internal_structure_containment_samples_per_beam = int(
+            self.internal_structure_containment_samples_per_beam
+        )
+        if self.internal_structure_containment_samples_per_beam < 2:
+            raise ValueError("internal_structure_containment_samples_per_beam must be at least 2.")
         self.fuselage_longeron_angles_deg = sorted(
             {
                 _normalize_float(value, field_name="fuselage_longeron_angles_deg") % 360.0

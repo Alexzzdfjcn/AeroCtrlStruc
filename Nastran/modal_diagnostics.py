@@ -8,10 +8,167 @@ from math import atan2, pi, sqrt
 from pathlib import Path
 
 import numpy as np
+from scipy.spatial import ConvexHull
 
 from config import ProjectConfig
 from mesh.mesh_data import EquivalentBeamModel, PreparedSurfaceMesh
 from Nastran.mass_model import resolve_modal_mass_distribution
+
+
+AXIS_INDEX = {"x": 0, "y": 1, "z": 2}
+
+
+def _internal_point_margin(
+    point: tuple[float, float, float],
+    component_name: str,
+    component_envelopes: dict[str, np.ndarray],
+    config: ProjectConfig,
+) -> float:
+    equations = component_envelopes.get(component_name)
+    if equations is None:
+        return float("-inf")
+    xyz = np.asarray(point, dtype=float)
+    signed_distances = equations[:, :3] @ xyz + equations[:, 3]
+    return -float(np.max(signed_distances))
+
+
+def write_internal_structure_containment_csv(
+    mesh: PreparedSurfaceMesh,
+    beam_model: EquivalentBeamModel,
+    config: ProjectConfig,
+    output_path: str | Path,
+) -> Path:
+    node_by_id = {node.nid: node for node in beam_model.beam_nodes}
+    component_envelopes: dict[str, np.ndarray] = {}
+    mesh_node_by_id = {node.structural_nid: node for node in mesh.nodes}
+    for component in mesh.components:
+        points = np.asarray([
+            mesh_node_by_id[nid].xyz
+            for nid in component.structural_node_ids
+            if nid in mesh_node_by_id
+        ], dtype=float)
+        if len(points) >= 4:
+            component_envelopes[component.component_name] = ConvexHull(points, qhull_options="QJ").equations
+
+    rows: list[dict[str, object]] = []
+
+    def add_samples(
+        element_type: str,
+        eid: int,
+        component: str,
+        owners: list[str],
+        samples: list[tuple[float, float, float]],
+    ) -> None:
+        for sample_index, point in enumerate(samples):
+            margins = [
+                _internal_point_margin(point, owner, component_envelopes, config)
+                for owner in owners
+            ]
+            margin = max(margins, default=float("-inf"))
+            rows.append(
+                {
+                    "element_type": element_type,
+                    "element_id": eid,
+                    "component": component,
+                    "owner_components": " ".join(owners),
+                    "sample_index": sample_index,
+                    "x": point[0],
+                    "y": point[1],
+                    "z": point[2],
+                    "containment_margin_m": margin,
+                    "status": (
+                        "PASS"
+                        if margin >= -config.internal_structure_containment_tolerance
+                        else "FAIL"
+                    ),
+                }
+            )
+
+    sample_count = config.internal_structure_containment_samples_per_beam
+    for element in beam_model.beam_elements:
+        if element.eid not in beam_model.internal_element_owner_components:
+            continue
+        a = node_by_id[element.ga].xyz
+        b = node_by_id[element.gb].xyz
+        samples = [
+            tuple(a[axis] + index / (sample_count - 1) * (b[axis] - a[axis]) for axis in range(3))
+            for index in range(sample_count)
+        ]
+        add_samples(
+            "CBEAM",
+            element.eid,
+            element.component_name,
+            beam_model.internal_element_owner_components[element.eid],
+            samples,
+        )
+    for element in beam_model.internal_shell_elements:
+        points = [node_by_id[nid].xyz for nid in element.node_ids]
+        samples = list(points)
+        samples.extend(
+            tuple(0.5 * (a[axis] + b[axis]) for axis in range(3))
+            for a, b in zip(points, points[1:] + points[:1])
+        )
+        samples.append(tuple(sum(point[axis] for point in points) / len(points) for axis in range(3)))
+        add_samples(
+            "CTRIA3" if len(points) == 3 else "CQUAD4",
+            element.eid,
+            element.component_name,
+            beam_model.internal_element_owner_components.get(element.eid, []),
+            samples,
+        )
+
+    path = Path(output_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = list(rows[0]) if rows else ["element_type", "element_id", "status"]
+    with path.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+    failed = [row for row in rows if row["status"] == "FAIL"]
+    if failed:
+        first = failed[0]
+        raise ValueError(
+            "Internal structure containment failed for "
+            f"{first['element_type']} {first['element_id']} ({first['component']}) at "
+            f"({first['x']:.6g}, {first['y']:.6g}, {first['z']:.6g}); "
+            f"margin={first['containment_margin_m']:.6g} m. See {path}."
+        )
+    return path
+
+
+def write_internal_panel_quality_csv(
+    beam_model: EquivalentBeamModel,
+    output_path: str | Path,
+) -> Path:
+    node_by_id = {node.nid: node for node in beam_model.beam_nodes}
+    rows: list[dict[str, object]] = []
+    for element in beam_model.internal_shell_elements:
+        points = [node_by_id[nid].xyz for nid in element.node_ids]
+        area, _ = _element_area_centroid(points)
+        edge_lengths = [
+            sqrt(sum((a[axis] - b[axis]) ** 2 for axis in range(3)))
+            for a, b in zip(points, points[1:] + points[:1])
+        ]
+        aspect_ratio = max(edge_lengths) ** 2 / max(2.0 * area, 1.0e-16)
+        rows.append(
+            {
+                "element_id": element.eid,
+                "component": element.component_name,
+                "node_count": len(points),
+                "area_m2": area,
+                "aspect_ratio": aspect_ratio,
+                "area_status": "PASS" if area > 0.0 else "FAIL",
+                "aspect_status": "PASS" if aspect_ratio <= 5.0 else "WARN",
+            }
+        )
+    path = Path(output_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = list(rows[0]) if rows else ["element_id", "component"]
+    with path.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+    return path
 
 
 def _triangle_area_centroid(points: list[tuple[float, float, float]]) -> tuple[float, tuple[float, float, float]]:
@@ -645,6 +802,7 @@ def write_modal_result_csvs(
 
     summary_rows: list[dict[str, object]] = []
     component_rows: list[dict[str, object]] = []
+    localization_rows: list[dict[str, object]] = []
     for index, mode in enumerate(modes):
         eigenvalue = float(eigenvalues[index]) if index < len(eigenvalues) else 0.0
         frequency = float(cycles[index]) if index < len(cycles) and cycles[index] > 0.0 else sqrt(abs(eigenvalue)) / (2.0 * pi)
@@ -661,6 +819,23 @@ def write_modal_result_csvs(
         values = np.asarray(eigenvectors.data[index, :, :6])
         translations = np.linalg.norm(values[:, :3], axis=1)
         rotations = np.linalg.norm(values[:, 3:6], axis=1)
+        maximum_index = int(np.argmax(translations))
+        p95_translation = float(np.percentile(translations, 95.0))
+        localization_rows.append(
+            {
+                "mode": int(mode),
+                "frequency_hz": frequency,
+                "max_node": int(node_ids[maximum_index]),
+                "max_node_component": labels.get(int(node_ids[maximum_index]), "unknown"),
+                "max_translation": float(translations[maximum_index]),
+                "p95_translation": p95_translation,
+                "max_to_p95_ratio": (
+                    float(translations[maximum_index]) / p95_translation
+                    if p95_translation > 0.0
+                    else 0.0
+                ),
+            }
+        )
         by_component: dict[str, list[int]] = defaultdict(list)
         for node_index, node_id in enumerate(node_ids):
             by_component[labels.get(int(node_id), "unknown")].append(node_index)
@@ -679,6 +854,7 @@ def write_modal_result_csvs(
     output_dir.mkdir(parents=True, exist_ok=True)
     summary_path = output_dir / "modal_summary.csv"
     component_path = output_dir / "modal_component_displacement.csv"
+    localization_path = output_dir / "modal_localization_summary.csv"
     with summary_path.open("w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=list(summary_rows[0]))
         writer.writeheader()
@@ -687,6 +863,10 @@ def write_modal_result_csvs(
         writer = csv.DictWriter(file, fieldnames=list(component_rows[0]))
         writer.writeheader()
         writer.writerows(component_rows)
+    with localization_path.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=list(localization_rows[0]))
+        writer.writeheader()
+        writer.writerows(localization_rows)
     return summary_path, component_path
 
 
@@ -749,6 +929,8 @@ def write_wing_skin_bulging_summary_csv(
             residual_records: list[tuple[float, int, int]] = []
             for node in shell_nodes:
                 lateral = node.xyz[lateral_index]
+                if lateral < min(station_lateral) or lateral > max(station_lateral):
+                    continue
                 interval = min(
                     range(len(stations) - 1),
                     key=lambda index: abs(
@@ -774,7 +956,12 @@ def write_wing_skin_bulging_summary_csv(
                     else 0.5
                 )
                 chord_fraction = min(1.0, max(0.0, chord_fraction))
-                front_spar_fraction, rear_spar_fraction = config.wing_box_spar_chord_fractions
+                front_spar_fraction = float(
+                    station_a.get("front_spar_fraction", min(config.wing_box_spar_chord_fractions))
+                )
+                rear_spar_fraction = float(
+                    station_a.get("rear_spar_fraction", max(config.wing_box_spar_chord_fractions))
+                )
                 if not front_spar_fraction <= chord_fraction <= rear_spar_fraction:
                     continue
                 box_chord_fraction = (
@@ -1149,12 +1336,15 @@ def write_wing_box_strain_energy_summary_csv(
             "internal_wing_spar_web": "spar_web",
             "internal_wing_rib_panel": "rib_panel",
             "internal_wing_middeck": "middeck",
+            "internal_control_surface_spar_web": "control_surface_spar_web",
+            "internal_control_surface_rib_panel": "control_surface_rib_panel",
             "internal_fuselage_bulkhead": "fuselage_bulkhead",
         }.get(element.component_name, "other_internal_shell")
         element_group[element.eid] = group
     for element in beam_model.beam_elements:
         element_group[element.eid] = {
             "internal_wing_spar_cap": "spar_cap",
+            "internal_control_surface_spar_cap": "control_surface_spar_cap",
             "internal_fuselage_frame": "fuselage_frame",
             "internal_fuselage_longeron": "fuselage_longeron",
         }.get(element.component_name, "other_beam")

@@ -864,7 +864,8 @@ class BdfWriterTest(unittest.TestCase):
             config.wing_box_enabled = True
             config.wing_box_components = [["fixed", "morph"]]
             config.wing_box_skin_patch_node_count = 3
-            config.wing_box_rib_chord_divisions = 6
+            config.wing_box_spar_chord_fractions = [0.20, 0.65, 0.85]
+            config.wing_box_rib_chord_divisions = 8
             config.wing_box_rib_height_divisions = 4
             config.wing_box_web_span_divisions = 3
             config.internal_panel_element_type = "CTRIA3"
@@ -887,28 +888,28 @@ class BdfWriterTest(unittest.TestCase):
                 for node in beam_model.beam_nodes
                 if node.component_name == "internal_wing_chain_fixed_morph"
             ]
-            self.assertEqual(50, len(chain_nodes))
-            self.assertEqual(48, sum(
+            self.assertEqual(75, len(chain_nodes))
+            self.assertEqual(72, sum(
                 element.component_name == "internal_wing_spar_cap"
                 for element in beam_model.beam_elements
             ))
-            self.assertEqual(192, sum(
+            self.assertEqual(288, sum(
                 element.component_name == "internal_wing_spar_web"
                 for element in beam_model.internal_shell_elements
             ))
-            self.assertEqual(240, sum(
+            self.assertEqual(320, sum(
                 element.component_name == "internal_wing_rib_panel"
                 for element in beam_model.internal_shell_elements
             ))
-            self.assertEqual(60, sum(
+            self.assertEqual(80, sum(
                 element.component_name == "internal_wing_rib_cap"
                 for element in beam_model.beam_elements
             ))
-            self.assertEqual(100, sum(
+            self.assertEqual(140, sum(
                 element.component_name == "internal_wing_rib_stiffener"
                 for element in beam_model.beam_elements
             ))
-            self.assertEqual(20, len(beam_model.modal_rbe2_connections))
+            self.assertEqual(30, len(beam_model.modal_rbe2_connections))
             self.assertFalse(any(
                 connection.component_name == "internal_wing_chain_fixed_morph"
                 for connection in beam_model.modal_rbe3_connections
@@ -940,7 +941,78 @@ class BdfWriterTest(unittest.TestCase):
             self.assertEqual(2, len(internal_pshells))
             self.assertTrue(all(abs(prop.t - 0.004) < 1.0e-12 for prop in internal_pshells))
             coupling_model = read_bdf_no_xref(coupling_path, punch=True)
-            self.assertEqual(20, sum(card.type == "RBE2" for card in coupling_model.rigid_elements.values()))
+            self.assertEqual(30, sum(card.type == "RBE2" for card in coupling_model.rigid_elements.values()))
+
+    def test_control_surface_box_generates_independent_webs_ribs_and_caps(self) -> None:
+        with _workspace_temp_dir("bdf_control_box_") as temp_dir:
+            config = _config(temp_dir)
+            config.mass_model = "shell"
+            config.modal_structural_strategy = "shell_internal_skeleton"
+            config.internal_structure_enabled = True
+            config.beam_component_role_map = {"fixed": "wing", "control": "control_surface"}
+            config.beam_component_parent_map = {"control": "fixed"}
+            config.wing_box_skin_patch_node_count = 1
+            config.internal_box_layouts = {
+                "control_surface": {
+                    "enabled": True,
+                    "spar_chord_fractions": [0.25, 0.70],
+                    "rib_span_fractions": [0.03, 0.50, 0.97],
+                    "rib_chord_divisions": 4,
+                    "rib_height_divisions": 3,
+                    "web_span_divisions": 2,
+                    "web_thickness": 0.004,
+                    "rib_thickness": 0.004,
+                }
+            }
+            config.validate()
+            dataset = TecplotDataset(
+                zones=[
+                    _wing_surface_zone(1, "fixed", -1.0, -4.0, 0.0, 2.0, 0.5, 1.8),
+                    _wing_surface_zone(2, "control", -1.2, -3.8, 1.7, 2.5, 1.9, 2.4),
+                ],
+                variable_names=["X", "Y", "Z", "Pressure"],
+                source_file="control_box.dat",
+            )
+            mesh = prepare_surface_mesh(dataset, config)
+            beam_model = augment_with_internal_structure(mesh, None, config)
+            self.assertIsNotNone(beam_model)
+            assert beam_model is not None
+            self.assertEqual(
+                72,
+                sum(
+                    element.component_name == "internal_control_surface_rib_panel"
+                    for element in beam_model.internal_shell_elements
+                ),
+            )
+            self.assertEqual(
+                48,
+                sum(
+                    element.component_name == "internal_control_surface_spar_web"
+                    for element in beam_model.internal_shell_elements
+                ),
+            )
+            self.assertEqual(
+                16,
+                sum(
+                    element.component_name == "internal_control_surface_spar_cap"
+                    for element in beam_model.beam_elements
+                ),
+            )
+            self.assertEqual(38, len(beam_model.modal_rbe2_connections))
+            self.assertEqual(
+                3,
+                sum(
+                    row.get("structure_kind") == "control_surface_box"
+                    for row in beam_model.internal_structure_station_rows
+                ),
+            )
+            self.assertTrue(
+                all(
+                    beam_model.internal_element_owner_components[element.eid] == ["control"]
+                    for element in beam_model.internal_shell_elements
+                    if element.component_name.startswith("internal_control_surface")
+                )
+            )
 
     def test_sol144_filters_aero_outputs_until_enabled(self) -> None:
         with _workspace_temp_dir("bdf_sol144_aero_output_filter_") as temp_dir:

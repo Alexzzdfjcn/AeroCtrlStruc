@@ -195,7 +195,7 @@
     ["r_wing", "r_m_wing"]
   ],
   "wing_box_station_fractions": [0.0, 0.5, 1.0, 1.5, 2.0],
-  "wing_box_spar_chord_fractions": [0.20, 0.65],
+  "wing_box_spar_chord_fractions": [0.20, 0.65, 0.85],
   "wing_box_spar_web_thickness": 0.004,
   "wing_box_rib_thickness": 0.004,
   "wing_box_middeck_enabled": false,
@@ -208,10 +208,26 @@
   "wing_box_tip_inset_fraction": 0.02,
   "wing_box_bulging_limit": 0.10,
   "wing_box_bulging_min_participation_ratio": 0.50,
-  "wing_box_rib_chord_divisions": 6,
+  "wing_box_rib_chord_divisions": 8,
   "wing_box_rib_height_divisions": 4,
   "wing_box_web_span_divisions": 3,
   "internal_panel_element_type": "CTRIA3",
+  "internal_box_layouts": {
+    "control_surface": {
+      "enabled": true,
+      "spar_chord_fractions": [0.25, 0.70],
+      "rib_span_fractions": [0.03, 0.50, 0.97],
+      "rib_chord_divisions": 4,
+      "rib_height_divisions": 3,
+      "web_span_divisions": 2,
+      "web_thickness": 0.004,
+      "rib_thickness": 0.004
+    }
+  },
+  "internal_structure_clearance_ratio": 0.02,
+  "internal_structure_min_clearance": 0.005,
+  "internal_structure_containment_samples_per_beam": 5,
+  "internal_structure_containment_tolerance": 0.001,
   "wing_root_carrythrough_enabled": true,
   "wing_root_carrythrough_web_thickness": 0.004,
   "wing_root_carrythrough_cap_area": 0.008,
