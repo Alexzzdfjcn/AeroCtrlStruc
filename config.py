@@ -235,6 +235,15 @@ class ProjectConfig:
     wing_root_carrythrough_enabled: bool = False
     wing_root_carrythrough_web_thickness: float = 0.004
     wing_root_carrythrough_cap_area: float = 0.008
+    tail_root_carrythrough_enabled: bool = False
+    tail_root_carrythrough_web_thickness: float = 0.004
+    tail_root_carrythrough_cap_scale: float = 1.0
+    tail_root_carrythrough_cap_scale_candidates: list[float] = field(
+        default_factory=lambda: [1.0, 1.5, 2.0]
+    )
+    tail_root_carrythrough_transverse_divisions: int = 5
+    tail_root_carrythrough_frame_connection_count: int = 4
+    tail_internal_relative_motion_limit: float = 0.50
     wing_rib_span_fractions: list[float] = field(
         default_factory=lambda: [0.0, 0.12, 0.25, 0.4, 0.58, 0.78, 1.0]
     )
@@ -908,14 +917,47 @@ class ProjectConfig:
         if self.internal_panel_element_type != "CTRIA3":
             raise ValueError("internal_panel_element_type is currently limited to 'CTRIA3'.")
         self.wing_root_carrythrough_enabled = bool(self.wing_root_carrythrough_enabled)
+        self.tail_root_carrythrough_enabled = bool(self.tail_root_carrythrough_enabled)
         for field_name in (
             "wing_root_carrythrough_web_thickness",
             "wing_root_carrythrough_cap_area",
+            "tail_root_carrythrough_web_thickness",
+            "tail_root_carrythrough_cap_scale",
+            "tail_internal_relative_motion_limit",
         ):
             value = _normalize_float(getattr(self, field_name), field_name=field_name)
             if value <= 0.0:
                 raise ValueError(f"{field_name} must be positive.")
             setattr(self, field_name, value)
+        self.tail_root_carrythrough_cap_scale_candidates = sorted(
+            {
+                _normalize_float(value, field_name="tail_root_carrythrough_cap_scale_candidates")
+                for value in self.tail_root_carrythrough_cap_scale_candidates
+            }
+        )
+        if (
+            not self.tail_root_carrythrough_cap_scale_candidates
+            or self.tail_root_carrythrough_cap_scale_candidates[0] <= 0.0
+        ):
+            raise ValueError("tail_root_carrythrough_cap_scale_candidates must contain positive values.")
+        if not any(
+            abs(self.tail_root_carrythrough_cap_scale - value) <= 1.0e-12
+            for value in self.tail_root_carrythrough_cap_scale_candidates
+        ):
+            raise ValueError(
+                "tail_root_carrythrough_cap_scale must be one of "
+                "tail_root_carrythrough_cap_scale_candidates."
+            )
+        self.tail_root_carrythrough_transverse_divisions = int(
+            self.tail_root_carrythrough_transverse_divisions
+        )
+        if self.tail_root_carrythrough_transverse_divisions < 1:
+            raise ValueError("tail_root_carrythrough_transverse_divisions must be positive.")
+        self.tail_root_carrythrough_frame_connection_count = int(
+            self.tail_root_carrythrough_frame_connection_count
+        )
+        if self.tail_root_carrythrough_frame_connection_count < 3:
+            raise ValueError("tail_root_carrythrough_frame_connection_count must be at least 3.")
         if self.wing_box_tip_inset_fraction >= 0.2:
             raise ValueError("wing_box_tip_inset_fraction must be less than 0.2.")
         self.wing_box_skin_patch_node_count = int(self.wing_box_skin_patch_node_count)

@@ -27,6 +27,8 @@ from Nastran.internal_structure import (
     write_internal_structure_summary_csv,
     write_surface_box_geometry_csv,
     write_tail_box_summary_csv,
+    write_tail_root_carrythrough_summary_csv,
+    write_tail_root_load_path_csv,
     write_wing_skeleton_summary_csv,
 )
 from Nastran.modal_diagnostics import (
@@ -360,6 +362,20 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
                     generated_files["tail_box_summary_csv"] = write_tail_box_summary_csv(
                         equivalent_beam_model,
                         config.diagnostics_dir_path / "tail_box_summary.csv",
+                    )
+                if any(
+                    row.get("structure_kind") == "horizontal_tail_root_carrythrough"
+                    for row in equivalent_beam_model.internal_structure_station_rows
+                ):
+                    generated_files["tail_root_carrythrough_summary_csv"] = (
+                        write_tail_root_carrythrough_summary_csv(
+                            equivalent_beam_model,
+                            config.diagnostics_dir_path / "tail_root_carrythrough_summary.csv",
+                        )
+                    )
+                    generated_files["tail_root_load_path_csv"] = write_tail_root_load_path_csv(
+                        equivalent_beam_model,
+                        config.diagnostics_dir_path / "tail_root_load_path.csv",
                     )
                 if any(row.get("structure_kind") for row in equivalent_beam_model.internal_structure_station_rows):
                     generated_files["surface_box_geometry_csv"] = write_surface_box_geometry_csv(

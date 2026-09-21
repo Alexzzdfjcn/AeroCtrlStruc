@@ -983,7 +983,16 @@ def write_tail_internal_mode_summary_csv(
                 "dominant_tail_internal_energy_group": dominant_group,
                 "dominant_tail_internal_energy_fraction": dominant_fraction,
                 "status": (
-                    "FAIL" if 7 <= int(mode) <= 20 and localization_ratio > 5.0 else "PASS"
+                    "FAIL"
+                    if 7 <= int(mode) <= 20
+                    and (
+                        localization_ratio > 5.0
+                        or (
+                            max(relative_magnitudes, default=0.0) / shell_p95
+                            if shell_p95 > 0.0 else 0.0
+                        ) > config.tail_internal_relative_motion_limit
+                    )
+                    else "PASS"
                 ),
             })
 
@@ -1073,7 +1082,12 @@ def write_wing_skin_bulging_summary_csv(
     unique_shell_nodes = {node.structural_nid: node for node in mesh.nodes}
     station_rows_by_chain: dict[str, list[dict[str, object]]] = defaultdict(list)
     for row in beam_model.internal_structure_station_rows:
-        if row.get("front_lower_grid", "") != "":
+        if (
+            row.get("front_lower_grid", "") != ""
+            and "fixed_component" in row
+            and "morph_component" in row
+            and "lateral" in row
+        ):
             station_rows_by_chain[str(row["chain"])].append(row)
 
     rows: list[dict[str, object]] = []
@@ -1509,6 +1523,7 @@ def write_wing_box_strain_energy_summary_csv(
             "internal_control_surface_rib_panel": "control_surface_rib_panel",
             "internal_horizontal_tail_spar_web": "tail_spar_web",
             "internal_horizontal_tail_rib_panel": "tail_rib_panel",
+            "internal_horizontal_tail_root_carrythrough_web": "tail_root_carrythrough_web",
             "internal_fuselage_bulkhead": "fuselage_bulkhead",
         }.get(element.component_name, "other_internal_shell")
         element_group[element.eid] = group
@@ -1518,6 +1533,8 @@ def write_wing_box_strain_energy_summary_csv(
             "internal_control_surface_spar_cap": "control_surface_spar_cap",
             "internal_horizontal_tail_spar_cap": "tail_spar_cap",
             "internal_horizontal_tail_web_stringer": "tail_web_stringer",
+            "internal_horizontal_tail_root_carrythrough_cap": "tail_root_carrythrough_cap",
+            "internal_horizontal_tail_root_carrythrough_frame_tie": "tail_root_carrythrough_cap",
             "internal_fuselage_frame": "fuselage_frame",
             "internal_fuselage_longeron": "fuselage_longeron",
             "internal_fuselage_secondary_frame": "fuselage_secondary_frame",
@@ -1910,17 +1927,21 @@ def write_modal_acceptance_csv(
             default=0.0,
         )
     tail_internal_localization = 0.0
+    tail_internal_relative_motion = 0.0
     tail_internal_path = config.diagnostics_dir_path / "tail_internal_mode_summary.csv"
     if tail_internal_path.exists():
         with tail_internal_path.open("r", encoding="utf-8", newline="") as file:
-            tail_internal_localization = max(
-                (
-                    float(row["internal_max_to_p95_ratio"])
-                    for row in csv.DictReader(file)
-                    if 7 <= int(row["mode"]) <= 20
-                ),
-                default=0.0,
-            )
+            tail_rows = [
+                row for row in csv.DictReader(file) if 7 <= int(row["mode"]) <= 20
+            ]
+        tail_internal_localization = max(
+            (float(row["internal_max_to_p95_ratio"]) for row in tail_rows),
+            default=0.0,
+        )
+        tail_internal_relative_motion = max(
+            (float(row["max_relative_to_skin_over_skin_p95"]) for row in tail_rows),
+            default=0.0,
+        )
     rows = [
         {
             "check": "rigid_mode_count",
@@ -1975,6 +1996,16 @@ def write_modal_acceptance_csv(
             "status": "PASS" if tail_internal_localization <= 5.0 else "FAIL",
             "value": tail_internal_localization,
             "limit": 5.0,
+        },
+        {
+            "check": "tail_internal_relative_to_skin_modes_7_20",
+            "status": (
+                "PASS"
+                if tail_internal_relative_motion <= config.tail_internal_relative_motion_limit
+                else "FAIL"
+            ),
+            "value": tail_internal_relative_motion,
+            "limit": config.tail_internal_relative_motion_limit,
         },
     ]
     path = Path(output_path)

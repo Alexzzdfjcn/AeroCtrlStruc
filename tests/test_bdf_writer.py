@@ -29,7 +29,12 @@ from Nastran.aero_trim import write_aero_trim
 from Nastran.case_control import write_main_gui, write_main_sol101, write_main_sol103, write_main_sol144
 from Nastran.dmij_writer import write_pressure_dmij
 from Nastran.equivalent_beam import build_equivalent_beam_model, format_mass_summary_lines
-from Nastran.internal_structure import augment_with_internal_structure, write_internal_structure_summary_csv
+from Nastran.internal_structure import (
+    augment_with_internal_structure,
+    write_internal_structure_summary_csv,
+    write_tail_root_carrythrough_summary_csv,
+    write_tail_root_load_path_csv,
+)
 from Nastran.mass_model import resolve_modal_mass_distribution
 from Nastran.modal_diagnostics import (
     modal_assurance_criterion,
@@ -1113,6 +1118,98 @@ class BdfWriterTest(unittest.TestCase):
             self.assertEqual(7, len(tail_rows))
             self.assertTrue(all(row["geometry_method"] == "projected_triangle_intersection" for row in tail_rows))
             self.assertTrue(all(row["interval_count"] == 1 for row in tail_rows))
+
+    def test_horizontal_tail_root_carrythrough_connects_both_tails_to_frames(self) -> None:
+        with _workspace_temp_dir("bdf_tail_carrythrough_") as temp_dir:
+            config = _config(temp_dir)
+            config.mass_model = "shell"
+            config.modal_structural_strategy = "shell_internal_skeleton"
+            config.internal_structure_enabled = True
+            config.beam_component_role_map = {
+                "body": "fuselage",
+                "l_tail": "horizontal_tail",
+                "r_tail": "horizontal_tail",
+            }
+            config.internal_box_layouts = {
+                "horizontal_tail": {
+                    "enabled": True,
+                    "chordwise_definition": "surface_edge_offset",
+                    "geometry_method": "projected_triangle_intersection",
+                    "front_edge_inset_ratio": 0.08,
+                    "rear_edge_inset_ratio": 0.08,
+                    "middle_spar_enabled": False,
+                    "rib_span_fractions": [0.05, 0.35, 0.65, 0.95],
+                    "preserve_boundary_corners": True,
+                    "rib_chord_divisions_min": 4,
+                    "rib_height_divisions": 2,
+                    "web_span_divisions_min": 2,
+                    "web_thickness": 0.004,
+                    "rib_thickness": 0.004,
+                    "web_midheight_stringer_enabled": True,
+                    "web_midheight_stringer_height_fractions": [0.50],
+                    "web_midheight_stringer_scale": 0.10,
+                    "web_midheight_stringer_scale_candidates": [0.10],
+                    "web_thickness_candidates": [0.004],
+                }
+            }
+            config.tail_root_carrythrough_enabled = True
+            config.tail_root_carrythrough_transverse_divisions = 5
+            config.tail_root_carrythrough_frame_connection_count = 4
+            config.fuselage_frame_x_fractions = [0.0, 0.5, 0.7, 0.9, 1.0]
+            config.fuselage_longeron_angles_deg = [0.0, 90.0, 180.0, 270.0]
+            config.validate()
+
+            body = _fuselage_surface_dataset().zones[0]
+            dataset = TecplotDataset(
+                zones=[
+                    body,
+                    _wing_surface_zone(2, "l_tail", -1.8, -4.0, 10.0, 14.0, 11.0, 13.0),
+                    _wing_surface_zone(3, "r_tail", 1.8, 4.0, 10.0, 14.0, 11.0, 13.0),
+                ],
+                variable_names=["X", "Y", "Z", "Pressure"],
+                source_file="tail_carrythrough.dat",
+            )
+            mesh = prepare_surface_mesh(dataset, config)
+            beam_model = augment_with_internal_structure(mesh, None, config)
+            self.assertIsNotNone(beam_model)
+            assert beam_model is not None
+
+            caps = [
+                element for element in beam_model.beam_elements
+                if element.component_name == "internal_horizontal_tail_root_carrythrough_cap"
+            ]
+            webs = [
+                element for element in beam_model.internal_shell_elements
+                if element.component_name == "internal_horizontal_tail_root_carrythrough_web"
+            ]
+            frame_ties = [
+                element for element in beam_model.beam_elements
+                if element.component_name == "internal_horizontal_tail_root_carrythrough_frame_tie"
+            ]
+            supports = [
+                connection for connection in beam_model.modal_rbe3_connections
+                if connection.component_name.startswith("internal_horizontal_tail_root_carrythrough_")
+            ]
+            self.assertEqual(24, len(caps))
+            self.assertEqual(48, len(webs))
+            self.assertEqual(4, len(frame_ties))
+            self.assertEqual(6, len(supports))
+            self.assertTrue(all(len(connection.independent_nids) == 4 for connection in supports))
+
+            summary_path = write_tail_root_carrythrough_summary_csv(
+                beam_model, Path(temp_dir) / "tail_root_carrythrough_summary.csv"
+            )
+            load_path = write_tail_root_load_path_csv(
+                beam_model, Path(temp_dir) / "tail_root_load_path.csv"
+            )
+            with summary_path.open("r", encoding="utf-8", newline="") as file:
+                summary_rows = list(csv.DictReader(file))
+            with load_path.open("r", encoding="utf-8", newline="") as file:
+                load_rows = list(csv.DictReader(file))
+            self.assertEqual(7, len(summary_rows))
+            self.assertTrue(all(row["status"] == "PASS" for row in summary_rows))
+            self.assertEqual(6, len(load_rows))
+            self.assertTrue(all(row["status"] == "PASS" for row in load_rows))
 
     def test_tail_internal_localization_is_classified_before_tail_mode(self) -> None:
         with _workspace_temp_dir("tail_mode_classification_") as temp_dir:

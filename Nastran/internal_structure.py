@@ -632,6 +632,32 @@ def augment_with_internal_structure(
         supported_refgrid_ids.add(node.nid)
         next_rbe3 += 1
 
+    def add_internal_support(
+        node: BeamNode,
+        independent_nodes: list[BeamNode],
+        name: str,
+    ) -> None:
+        nonlocal next_rbe3
+        if node.nid in supported_refgrid_ids:
+            return
+        independent_nids = sorted({item.nid for item in independent_nodes})
+        if len(independent_nids) < 3:
+            raise ValueError(
+                f"Internal support for GRID {node.nid} found fewer than three independent GRID points."
+            )
+        connection = Rbe3Connection(
+            next_rbe3,
+            node.nid,
+            independent_nids,
+            name,
+            node.nid,
+            use_for_spline=False,
+        )
+        beam_model.rbe3_connections.append(connection)
+        beam_model.modal_rbe3_connections.append(connection)
+        supported_refgrid_ids.add(node.nid)
+        next_rbe3 += 1
+
     def add_node(
         xyz: tuple[float, float, float],
         name: str,
@@ -814,6 +840,8 @@ def augment_with_internal_structure(
     tail_box_rib_pid = None
     tail_box_spar_cap_pid = None
     tail_box_web_stringer_pid = None
+    tail_root_carrythrough_web_pid = None
+    tail_root_carrythrough_cap_pid = None
     fuselage_bulkhead_pid = None
     if config.wing_box_enabled:
         wing_box_spar_web_pid = add_shell_property(
@@ -885,6 +913,23 @@ def augment_with_internal_structure(
                 * config.tail_skeleton_stiffness_factor
                 * stringer_scale,
             )
+        if config.tail_root_carrythrough_enabled:
+            tail_root_carrythrough_web_pid = add_shell_property(
+                "internal_horizontal_tail_root_carrythrough_web",
+                config.tail_root_carrythrough_web_thickness,
+            )
+            tail_root_carrythrough_cap_pid = add_property(
+                "internal_horizontal_tail_root_carrythrough_cap",
+                config.internal_wing_spar_area
+                * config.tail_skeleton_stiffness_factor
+                * config.tail_root_carrythrough_cap_scale,
+                config.internal_wing_spar_i1
+                * config.tail_skeleton_stiffness_factor
+                * config.tail_root_carrythrough_cap_scale,
+                config.internal_wing_spar_i2
+                * config.tail_skeleton_stiffness_factor
+                * config.tail_root_carrythrough_cap_scale,
+            )
     if config.fuselage_structure_refinement_enabled:
         fuselage_bulkhead_pid = add_shell_property(
             "internal_fuselage_bulkhead", config.fuselage_bulkhead_thickness
@@ -899,6 +944,7 @@ def augment_with_internal_structure(
     }
     wing_box_chains = {tuple(chain) for chain in config.wing_box_components}
     wing_box_rows_by_chain: dict[str, list[dict[float, list[BeamNode]]]] = {}
+    tail_root_rows_by_component: dict[str, dict[float, list[BeamNode]]] = {}
 
     for chain_index, (fixed_component, morph_component) in enumerate(config.wing_skeleton_chains):
         fixed_nodes = all_shell_nodes_by_component.get(fixed_component)
@@ -2086,7 +2132,7 @@ def augment_with_internal_structure(
                     ]
                     support_components = (
                         [component_name, *fuselage_component_names]
-                        if station_index == 0
+                        if station_index == 0 and not config.tail_root_carrythrough_enabled
                         else [component_name]
                     )
                     add_skin_support(
@@ -2319,6 +2365,15 @@ def augment_with_internal_structure(
                                     right_row[height_index],
                                     "internal_horizontal_tail_web_stringer",
                                 )
+            lateral_index = _aircraft_axis_indices(config)[1]
+            root_row = min(
+                box_rows,
+                key=lambda candidate: abs(
+                    sum(nodes[tail_mid_index].xyz[lateral_index] for nodes in candidate.values())
+                    / len(candidate)
+                ),
+            )
+            tail_root_rows_by_component[component_name] = root_row
             station_rows_by_component[component_name] = [
                 {fraction: nodes[tail_mid_index] for fraction, nodes in row.items()}
                 for row in box_rows
@@ -2650,6 +2705,265 @@ def augment_with_internal_structure(
                         )
                         if eid is not None:
                             support_element_ids.append(eid)
+
+        if config.tail_root_carrythrough_enabled and len(tail_root_rows_by_component) >= 2:
+            assert tail_root_carrythrough_web_pid is not None
+            assert tail_root_carrythrough_cap_pid is not None
+            root_items = sorted(
+                tail_root_rows_by_component.items(),
+                key=lambda item: sum(
+                    nodes[len(nodes) // 2].xyz[lateral_index] for nodes in item[1].values()
+                ) / len(item[1]),
+            )
+            left_name, left_root = root_items[0]
+            right_name, right_root = root_items[-1]
+            common_spars = sorted(set(left_root) & set(right_root))
+            if len(common_spars) < 2:
+                raise ValueError("Tail-root carrythrough requires two common horizontal-tail spars.")
+            front_fraction = common_spars[0]
+            rear_fraction = common_spars[-1]
+            transverse_divisions = config.tail_root_carrythrough_transverse_divisions
+            carry_rows: list[dict[str, BeamNode]] = []
+            for transverse_index in range(transverse_divisions + 1):
+                ratio = transverse_index / transverse_divisions
+                endpoint_component = (
+                    left_name if transverse_index == 0
+                    else right_name if transverse_index == transverse_divisions
+                    else None
+                )
+                row: dict[str, BeamNode] = {}
+                for spar_name, spar_fraction in (
+                    ("front", front_fraction),
+                    ("rear", rear_fraction),
+                ):
+                    left_column = left_root[spar_fraction]
+                    right_column = right_root[spar_fraction]
+                    for surface_name, node_index in (("lower", 0), ("upper", -1)):
+                        if endpoint_component == left_name:
+                            node = left_column[node_index]
+                        elif endpoint_component == right_name:
+                            node = right_column[node_index]
+                        else:
+                            node = add_uncoupled_node(
+                                tuple(
+                                    left_column[node_index].xyz[axis]
+                                    + ratio
+                                    * (
+                                        right_column[node_index].xyz[axis]
+                                        - left_column[node_index].xyz[axis]
+                                    )
+                                    for axis in range(3)
+                                ),
+                                "internal_horizontal_tail_root_carrythrough_grid",
+                                transverse_index,
+                                component_name,
+                                project_to_envelope=False,
+                            )
+                        row[f"{spar_name}_{surface_name}"] = node
+
+                carry_rows.append(row)
+                beam_model.internal_structure_station_rows.append(
+                    {
+                        "structure_kind": "horizontal_tail_root_carrythrough",
+                        "chain": f"{left_name}:{right_name}",
+                        "station_index": transverse_index,
+                        "station_name": (
+                            "left_root" if transverse_index == 0
+                            else "right_root" if transverse_index == transverse_divisions
+                            else f"transverse_{transverse_index}"
+                        ),
+                        "transverse_fraction": ratio,
+                        "front_lower_grid": row["front_lower"].nid,
+                        "front_upper_grid": row["front_upper"].nid,
+                        "middle_lower_grid": "",
+                        "middle_upper_grid": "",
+                        "rear_lower_grid": row["rear_lower"].nid,
+                        "rear_upper_grid": row["rear_upper"].nid,
+                        "cap_scale": config.tail_root_carrythrough_cap_scale,
+                        "web_thickness": config.tail_root_carrythrough_web_thickness,
+                    }
+                )
+
+            if not any(
+                abs(
+                    0.5
+                    * (
+                        row["front_lower"].xyz[lateral_index]
+                        + row["rear_lower"].xyz[lateral_index]
+                    )
+                ) <= config.beam_attach_tolerance
+                for row in carry_rows
+            ):
+                center_row: dict[str, BeamNode] = {}
+                for spar_name, spar_fraction in (
+                    ("front", front_fraction),
+                    ("rear", rear_fraction),
+                ):
+                    left_column = left_root[spar_fraction]
+                    right_column = right_root[spar_fraction]
+                    for surface_name, node_index in (("lower", 0), ("upper", -1)):
+                        center_row[f"{spar_name}_{surface_name}"] = add_uncoupled_node(
+                            tuple(
+                                0.5
+                                * (
+                                    left_column[node_index].xyz[axis]
+                                    + right_column[node_index].xyz[axis]
+                                )
+                                for axis in range(3)
+                            ),
+                            "internal_horizontal_tail_root_carrythrough_grid",
+                            transverse_divisions + 1,
+                            component_name,
+                            project_to_envelope=False,
+                        )
+                carry_rows.append(center_row)
+                beam_model.internal_structure_station_rows.append(
+                    {
+                        "structure_kind": "horizontal_tail_root_carrythrough",
+                        "chain": f"{left_name}:{right_name}",
+                        "station_index": transverse_divisions + 1,
+                        "station_name": "center_frame",
+                        "transverse_fraction": 0.5,
+                        "front_lower_grid": center_row["front_lower"].nid,
+                        "front_upper_grid": center_row["front_upper"].nid,
+                        "middle_lower_grid": "",
+                        "middle_upper_grid": "",
+                        "rear_lower_grid": center_row["rear_lower"].nid,
+                        "rear_upper_grid": center_row["rear_upper"].nid,
+                        "cap_scale": config.tail_root_carrythrough_cap_scale,
+                        "web_thickness": config.tail_root_carrythrough_web_thickness,
+                    }
+                )
+            carry_rows.sort(
+                key=lambda row: 0.5
+                * (
+                    row["front_lower"].xyz[lateral_index]
+                    + row["rear_lower"].xyz[lateral_index]
+                )
+            )
+
+            for left_row, right_row in zip(carry_rows, carry_rows[1:]):
+                for spar_name in ("front", "rear"):
+                    add_element(
+                        tail_root_carrythrough_cap_pid,
+                        left_row[f"{spar_name}_lower"],
+                        right_row[f"{spar_name}_lower"],
+                        "internal_horizontal_tail_root_carrythrough_cap",
+                    )
+                    add_element(
+                        tail_root_carrythrough_cap_pid,
+                        left_row[f"{spar_name}_upper"],
+                        right_row[f"{spar_name}_upper"],
+                        "internal_horizontal_tail_root_carrythrough_cap",
+                    )
+                    for triangle in _best_quad_triangles(
+                        left_row[f"{spar_name}_lower"],
+                        right_row[f"{spar_name}_lower"],
+                        right_row[f"{spar_name}_upper"],
+                        left_row[f"{spar_name}_upper"],
+                    ):
+                        add_shell_element(
+                            tail_root_carrythrough_web_pid,
+                            list(triangle),
+                            "internal_horizontal_tail_root_carrythrough_web",
+                        )
+                for surface_name in ("lower", "upper"):
+                    for triangle in _best_quad_triangles(
+                        left_row[f"front_{surface_name}"],
+                        right_row[f"front_{surface_name}"],
+                        right_row[f"rear_{surface_name}"],
+                        left_row[f"rear_{surface_name}"],
+                    ):
+                        add_shell_element(
+                            tail_root_carrythrough_web_pid,
+                            list(triangle),
+                            "internal_horizontal_tail_root_carrythrough_web",
+                        )
+
+            center_row = min(
+                carry_rows,
+                key=lambda row: abs(
+                    0.5
+                    * (
+                        row["front_lower"].xyz[lateral_index]
+                        + row["rear_lower"].xyz[lateral_index]
+                    )
+                ),
+            )
+            for surface_name in ("lower", "upper"):
+                front_node = center_row[f"front_{surface_name}"]
+                rear_node = center_row[f"rear_{surface_name}"]
+                middle_node = add_uncoupled_node(
+                    tuple(
+                        0.5 * (front_node.xyz[axis] + rear_node.xyz[axis])
+                        for axis in range(3)
+                    ),
+                    "internal_horizontal_tail_root_carrythrough_frame_grid",
+                    0,
+                    component_name,
+                    project_to_envelope=False,
+                )
+                center_row[f"middle_{surface_name}"] = middle_node
+                add_element(
+                    tail_root_carrythrough_cap_pid,
+                    front_node,
+                    middle_node,
+                    "internal_horizontal_tail_root_carrythrough_frame_tie",
+                )
+                add_element(
+                    tail_root_carrythrough_cap_pid,
+                    middle_node,
+                    rear_node,
+                    "internal_horizontal_tail_root_carrythrough_frame_tie",
+                )
+            center_summary = next(
+                row
+                for row in reversed(beam_model.internal_structure_station_rows)
+                if row.get("structure_kind") == "horizontal_tail_root_carrythrough"
+                and row.get("front_lower_grid") == center_row["front_lower"].nid
+            )
+            center_summary["middle_lower_grid"] = center_row["middle_lower"].nid
+            center_summary["middle_upper_grid"] = center_row["middle_upper"].nid
+            connection_specs = (
+                ("front", center_row["front_lower"], center_row["front_upper"]),
+                ("middle", center_row["middle_lower"], center_row["middle_upper"]),
+                ("rear", center_row["rear_lower"], center_row["rear_upper"]),
+            )
+            for connection_name, lower_node, upper_node in connection_specs:
+                target_longitudinal = 0.5 * (
+                    lower_node.xyz[longitudinal_index] + upper_node.xyz[longitudinal_index]
+                )
+                frame_index = min(
+                    range(len(frame_metadata)),
+                    key=lambda index: abs(
+                        frame_metadata[index]["longitudinal"] - target_longitudinal
+                    ),
+                )
+                frame_candidates = frame_rows[frame_index]
+                for surface_name, carry_node in (("lower", lower_node), ("upper", upper_node)):
+                    nearest_frame_nodes = sorted(
+                        frame_candidates,
+                        key=lambda node: _distance_squared(node.xyz, carry_node.xyz),
+                    )[: config.tail_root_carrythrough_frame_connection_count]
+                    add_internal_support(
+                        carry_node,
+                        nearest_frame_nodes,
+                        f"internal_horizontal_tail_root_carrythrough_{connection_name}_{surface_name}",
+                    )
+                    beam_model.internal_structure_station_rows.append(
+                        {
+                            "structure_kind": "horizontal_tail_root_load_path",
+                            "chain": f"{left_name}:{right_name}",
+                            "connection": f"{connection_name}_{surface_name}",
+                            "carrythrough_grid": carry_node.nid,
+                            "frame_station_index": frame_index,
+                            "frame_longitudinal": frame_metadata[frame_index]["longitudinal"],
+                            "frame_grid_ids": " ".join(
+                                str(node.nid) for node in nearest_frame_nodes
+                            ),
+                            "status": "PASS",
+                        }
+                    )
         beam_model.fuselage_frame_nodes_by_component[component_name] = [
             [node.nid for node in row] for row in frame_rows
         ]
@@ -2814,6 +3128,122 @@ def write_tail_box_summary_csv(
                     **{field: row.get(field, "") for field in fieldnames if field != "component"},
                 }
             )
+    return path
+
+
+def write_tail_root_carrythrough_summary_csv(
+    beam_model: EquivalentBeamModel,
+    output_path: str | Path,
+) -> Path:
+    rows = sorted([
+        row
+        for row in beam_model.internal_structure_station_rows
+        if row.get("structure_kind") == "horizontal_tail_root_carrythrough"
+    ], key=lambda row: float(row.get("transverse_fraction", 0.0)))
+    cap_count = sum(
+        element.component_name == "internal_horizontal_tail_root_carrythrough_cap"
+        for element in beam_model.beam_elements
+    )
+    web_count = sum(
+        element.component_name == "internal_horizontal_tail_root_carrythrough_web"
+        for element in beam_model.internal_shell_elements
+    )
+    path = Path(output_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = [
+        "station_index",
+        "station_name",
+        "transverse_fraction",
+        "front_lower_grid",
+        "front_upper_grid",
+        "middle_lower_grid",
+        "middle_upper_grid",
+        "rear_lower_grid",
+        "rear_upper_grid",
+        "cap_scale",
+        "web_thickness",
+        "total_cap_elements",
+        "total_web_elements",
+        "status",
+    ]
+    with path.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=fieldnames)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({
+                **{field: row.get(field, "") for field in fieldnames},
+                "total_cap_elements": cap_count,
+                "total_web_elements": web_count,
+                "status": "PASS" if cap_count > 0 and web_count > 0 else "FAIL",
+            })
+    return path
+
+
+def write_tail_root_load_path_csv(
+    beam_model: EquivalentBeamModel,
+    output_path: str | Path,
+) -> Path:
+    load_rows = [
+        row
+        for row in beam_model.internal_structure_station_rows
+        if row.get("structure_kind") == "horizontal_tail_root_load_path"
+    ]
+    adjacency: dict[int, set[int]] = {}
+
+    def connect(node_ids: list[int]) -> None:
+        for node_id in node_ids:
+            adjacency.setdefault(node_id, set()).update(
+                other for other in node_ids if other != node_id
+            )
+
+    for element in beam_model.beam_elements:
+        connect([element.ga, element.gb])
+    for element in beam_model.internal_shell_elements:
+        connect(list(element.node_ids))
+    for connection in beam_model.modal_rbe3_connections:
+        connect([connection.refgrid, *connection.independent_nids])
+
+    carry_rows = sorted([
+        row
+        for row in beam_model.internal_structure_station_rows
+        if row.get("structure_kind") == "horizontal_tail_root_carrythrough"
+    ], key=lambda row: float(row.get("transverse_fraction", 0.0)))
+    left_root = carry_rows[0]["front_lower_grid"] if carry_rows else None
+    right_root = carry_rows[-1]["front_lower_grid"] if carry_rows else None
+
+    def connected(start: int | None, targets: set[int]) -> bool:
+        if start is None or not targets:
+            return False
+        visited = {start}
+        pending = [start]
+        while pending:
+            current = pending.pop()
+            if current in targets:
+                return True
+            for neighbor in adjacency.get(current, set()) - visited:
+                visited.add(neighbor)
+                pending.append(neighbor)
+        return False
+
+    rows: list[dict[str, object]] = []
+    for row in load_rows:
+        frame_ids = {
+            int(value) for value in str(row.get("frame_grid_ids", "")).split() if value
+        }
+        path_ok = connected(int(row["carrythrough_grid"]), frame_ids)
+        rows.append({
+            **row,
+            "left_to_right_connected": connected(left_root, {right_root}) if right_root else False,
+            "carrythrough_to_frame_connected": path_ok,
+            "status": "PASS" if path_ok and connected(left_root, {right_root}) else "FAIL",
+        })
+    path = Path(output_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = list(rows[0]) if rows else ["connection", "status"]
+    with path.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
     return path
 
 

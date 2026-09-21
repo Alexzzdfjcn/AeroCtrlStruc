@@ -276,6 +276,13 @@
   "wing_root_carrythrough_enabled": true,
   "wing_root_carrythrough_web_thickness": 0.004,
   "wing_root_carrythrough_cap_area": 0.008,
+  "tail_root_carrythrough_enabled": true,
+  "tail_root_carrythrough_web_thickness": 0.004,
+  "tail_root_carrythrough_cap_scale": 1.0,
+  "tail_root_carrythrough_cap_scale_candidates": [1.0, 1.5, 2.0],
+  "tail_root_carrythrough_transverse_divisions": 5,
+  "tail_root_carrythrough_frame_connection_count": 4,
+  "tail_internal_relative_motion_limit": 0.5,
   "wing_rib_span_fractions": [0.0, 0.5, 1.0],
   "internal_structure_layouts": {
     "control_surface": {
