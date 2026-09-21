@@ -25,6 +25,8 @@ from Nastran.internal_structure import (
     augment_with_internal_structure,
     write_control_surface_box_summary_csv,
     write_internal_structure_summary_csv,
+    write_surface_box_geometry_csv,
+    write_tail_box_summary_csv,
     write_wing_skeleton_summary_csv,
 )
 from Nastran.modal_diagnostics import (
@@ -348,6 +350,19 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
                             equivalent_beam_model,
                             config.diagnostics_dir_path / "control_surface_box_summary.csv",
                         )
+                    )
+                if any(
+                    row.get("structure_kind") == "horizontal_tail_box"
+                    for row in equivalent_beam_model.internal_structure_station_rows
+                ):
+                    generated_files["tail_box_summary_csv"] = write_tail_box_summary_csv(
+                        equivalent_beam_model,
+                        config.diagnostics_dir_path / "tail_box_summary.csv",
+                    )
+                if any(row.get("structure_kind") for row in equivalent_beam_model.internal_structure_station_rows):
+                    generated_files["surface_box_geometry_csv"] = write_surface_box_geometry_csv(
+                        equivalent_beam_model,
+                        config.diagnostics_dir_path / "surface_box_geometry.csv",
                     )
                 if equivalent_beam_model.fuselage_frame_nodes_by_component:
                     generated_files["fuselage_structure_summary_csv"] = write_fuselage_structure_summary_csv(

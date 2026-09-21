@@ -1019,6 +1019,75 @@ class BdfWriterTest(unittest.TestCase):
                 )
             )
 
+    def test_horizontal_tail_box_replaces_sparse_tail_skeleton(self) -> None:
+        with _workspace_temp_dir("bdf_tail_box_") as temp_dir:
+            config = _config(temp_dir)
+            config.mass_model = "shell"
+            config.modal_structural_strategy = "shell_internal_skeleton"
+            config.internal_structure_enabled = True
+            config.beam_component_role_map = {"tail": "horizontal_tail"}
+            config.internal_box_layouts = {
+                "horizontal_tail": {
+                    "enabled": True,
+                    "chordwise_definition": "surface_edge_offset",
+                    "geometry_method": "projected_triangle_intersection",
+                    "front_edge_inset_ratio": 0.08,
+                    "rear_edge_inset_ratio": 0.08,
+                    "middle_spar_enabled": False,
+                    "rib_span_fractions": [0.05, 0.35, 0.65, 0.95],
+                    "preserve_boundary_corners": True,
+                    "rib_chord_divisions_min": 6,
+                    "rib_height_divisions": 3,
+                    "web_span_divisions_min": 3,
+                    "web_thickness": 0.004,
+                    "rib_thickness": 0.004,
+                }
+            }
+            config.validate()
+            dataset = TecplotDataset(
+                zones=[
+                    _wing_surface_zone(1, "tail", -1.0, -4.0, 0.0, 2.0, 0.4, 1.5),
+                ],
+                variable_names=["X", "Y", "Z", "Pressure"],
+                source_file="tail_box.dat",
+            )
+            mesh = prepare_surface_mesh(dataset, config)
+            beam_model = augment_with_internal_structure(mesh, None, config)
+            self.assertIsNotNone(beam_model)
+            assert beam_model is not None
+            self.assertGreaterEqual(
+                sum(
+                    element.component_name == "internal_horizontal_tail_rib_panel"
+                    for element in beam_model.internal_shell_elements
+                ),
+                144,
+            )
+            self.assertGreaterEqual(
+                sum(
+                    element.component_name == "internal_horizontal_tail_spar_web"
+                    for element in beam_model.internal_shell_elements
+                ),
+                108,
+            )
+            self.assertGreaterEqual(
+                sum(
+                    element.component_name == "internal_horizontal_tail_spar_cap"
+                    for element in beam_model.beam_elements
+                ),
+                36,
+            )
+            self.assertFalse(any(
+                element.component_name in {"internal_wing_spar", "internal_wing_rib"}
+                for element in beam_model.beam_elements
+            ))
+            tail_rows = [
+                row for row in beam_model.internal_structure_station_rows
+                if row.get("structure_kind") == "horizontal_tail_box"
+            ]
+            self.assertEqual(4, len(tail_rows))
+            self.assertTrue(all(row["geometry_method"] == "projected_triangle_intersection" for row in tail_rows))
+            self.assertTrue(all(row["interval_count"] == 1 for row in tail_rows))
+
     def test_sol144_filters_aero_outputs_until_enabled(self) -> None:
         with _workspace_temp_dir("bdf_sol144_aero_output_filter_") as temp_dir:
             config = _config(temp_dir)

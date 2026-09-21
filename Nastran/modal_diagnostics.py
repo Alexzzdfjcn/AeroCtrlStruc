@@ -1538,8 +1538,7 @@ def write_surface_support_coverage_csv(
             "supported_area_m2": covered[component],
             "coverage_ratio": covered[component] / totals[component] if totals[component] else 0.0,
             "status": (
-                "N/A" if "tail" in component
-                else "PASS" if covered[component] / totals[component] >= 0.95
+                "PASS" if covered[component] / totals[component] >= 0.95
                 else "WARN"
             ),
         }
@@ -1599,13 +1598,16 @@ def write_modal_mode_classification_csv(
         if modal_row["classification"] == "rigid":
             classification = "rigid"
         elif "tail" in dominant_component:
-            classification = "tail_mode"
+            classification = (
+                "local_shell"
+                if component_localization_ratio > 5.0
+                else "tail_mode"
+            )
         elif dominant_component.startswith("internal_") and localization_ratio > 5.0:
             classification = "local_shell"
         elif dominant_component == "fuselage" and (
             localization_ratio > 5.0
             or component_localization_ratio > 5.0
-            or bulging > 0.10
         ):
             classification = "local_shell"
         elif component_localization_ratio > 5.0:

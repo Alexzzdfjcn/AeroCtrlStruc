@@ -201,6 +201,11 @@ class ProjectConfig:
     wing_box_middle_spar_fraction: float = 0.55
     wing_box_rear_edge_inset_ratio: float = 0.03
     wing_box_min_internal_height: float = 0.05
+    surface_box_geometry_method: str = "projected_triangle_intersection"
+    surface_box_preserve_boundary_corners: bool = True
+    surface_box_boundary_corner_angle_deg: float = 10.0
+    surface_box_allow_disconnected_intervals: bool = True
+    surface_box_boundary_fit_tolerance_ratio: float = 0.01
     wing_box_primary_station_fractions: dict[str, list[float]] = field(default_factory=dict)
     wing_box_secondary_station_fractions: dict[str, list[float]] = field(default_factory=dict)
     wing_box_spar_web_thickness: float = 0.004
@@ -827,6 +832,33 @@ class ProjectConfig:
             setattr(self, field_name, value)
         if self.wing_box_front_edge_inset_ratio + self.wing_box_rear_edge_inset_ratio >= 1.0:
             raise ValueError("Wing-box leading/trailing edge inset ratios leave no usable chord.")
+        self.surface_box_geometry_method = str(self.surface_box_geometry_method).strip().lower()
+        if self.surface_box_geometry_method not in {
+            "section_band",
+            "projected_triangle_intersection",
+        }:
+            raise ValueError(
+                "surface_box_geometry_method must be 'section_band' or "
+                "'projected_triangle_intersection'."
+            )
+        self.surface_box_preserve_boundary_corners = bool(
+            self.surface_box_preserve_boundary_corners
+        )
+        self.surface_box_allow_disconnected_intervals = bool(
+            self.surface_box_allow_disconnected_intervals
+        )
+        self.surface_box_boundary_corner_angle_deg = _normalize_float(
+            self.surface_box_boundary_corner_angle_deg,
+            field_name="surface_box_boundary_corner_angle_deg",
+        )
+        self.surface_box_boundary_fit_tolerance_ratio = _normalize_float(
+            self.surface_box_boundary_fit_tolerance_ratio,
+            field_name="surface_box_boundary_fit_tolerance_ratio",
+        )
+        if not 0.0 < self.surface_box_boundary_corner_angle_deg < 180.0:
+            raise ValueError("surface_box_boundary_corner_angle_deg must be in (0, 180).")
+        if not 0.0 < self.surface_box_boundary_fit_tolerance_ratio <= 0.1:
+            raise ValueError("surface_box_boundary_fit_tolerance_ratio must be in (0, 0.1].")
         self.wing_box_min_internal_height = _normalize_float(
             self.wing_box_min_internal_height, field_name="wing_box_min_internal_height"
         )
@@ -999,11 +1031,26 @@ class ProjectConfig:
             normalized = {
                 "enabled": bool(layout["enabled"]),
                 "chordwise_definition": chordwise_definition,
+                "geometry_method": str(
+                    layout.get("geometry_method", self.surface_box_geometry_method)
+                ).strip().lower(),
+                "preserve_boundary_corners": bool(
+                    layout.get(
+                        "preserve_boundary_corners",
+                        self.surface_box_preserve_boundary_corners,
+                    )
+                ),
+                "middle_spar_enabled": bool(layout.get("middle_spar_enabled", False)),
                 "spar_chord_fractions": spars,
                 "rib_span_fractions": ribs,
                 "front_edge_inset_ratio": float(layout.get("front_edge_inset_ratio", spars[0])),
                 "rear_edge_inset_ratio": float(layout.get("rear_edge_inset_ratio", 1.0 - spars[-1])),
             }
+            if normalized["geometry_method"] not in {
+                "section_band",
+                "projected_triangle_intersection",
+            }:
+                raise ValueError(f"{normalized_role}.geometry_method is invalid.")
             division_aliases = {
                 "rib_chord_divisions": "rib_chord_divisions_min",
                 "rib_height_divisions": "rib_height_divisions",
