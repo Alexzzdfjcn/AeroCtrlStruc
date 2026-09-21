@@ -255,13 +255,18 @@
       "front_edge_inset_ratio": 0.08,
       "rear_edge_inset_ratio": 0.08,
       "middle_spar_enabled": false,
-      "rib_span_fractions": [0.05, 0.35, 0.65, 0.95],
+      "rib_span_fractions": [0.05, 0.20, 0.35, 0.50, 0.65, 0.80, 0.95],
       "preserve_boundary_corners": true,
       "rib_chord_divisions_min": 6,
       "rib_height_divisions": 3,
       "web_span_divisions_min": 3,
       "web_thickness": 0.004,
-      "rib_thickness": 0.004
+      "rib_thickness": 0.004,
+      "web_midheight_stringer_enabled": true,
+      "web_midheight_stringer_height_fractions": [0.50],
+      "web_midheight_stringer_scale": 0.10,
+      "web_midheight_stringer_scale_candidates": [0.10, 0.15, 0.20, 0.25],
+      "web_thickness_candidates": [0.004, 0.005, 0.006]
     }
   },
   "internal_structure_clearance_ratio": 0.02,

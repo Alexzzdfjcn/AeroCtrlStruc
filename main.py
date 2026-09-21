@@ -42,8 +42,10 @@ from Nastran.modal_diagnostics import (
     write_modal_mass_properties_csv,
     write_modal_mode_classification_csv,
     write_modal_result_csvs,
+    write_pynastran_performance_summary_csv,
     write_skeleton_connectivity_csv,
     write_surface_support_coverage_csv,
+    write_tail_internal_mode_summary_csv,
     write_wing_box_strain_energy_summary_csv,
     write_wing_skin_bulging_summary_csv,
 )
@@ -463,6 +465,16 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
                         config.diagnostics_dir_path / "wing_box_strain_energy_summary.csv",
                     )
                 )
+            if equivalent_beam_model is not None:
+                generated_files["tail_internal_mode_summary_csv"] = (
+                    write_tail_internal_mode_summary_csv(
+                        op2_path,
+                        structural_mesh,
+                        equivalent_beam_model,
+                        config,
+                        config.diagnostics_dir_path / "tail_internal_mode_summary.csv",
+                    )
+                )
             if equivalent_beam_model is not None and equivalent_beam_model.fuselage_frame_nodes_by_component:
                 generated_files["fuselage_skin_bulging_summary_csv"] = write_fuselage_skin_bulging_summary_csv(
                     op2_path,
@@ -487,6 +499,13 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
                 config,
                 config.diagnostics_dir_path / "modal_acceptance.csv",
             )
+            generated_files["pynastran_performance_summary_csv"] = (
+                write_pynastran_performance_summary_csv(
+                    generated_files["main_sol103"],
+                    op2_path,
+                    config.diagnostics_dir_path / "pynastran_performance_summary.csv",
+                )
+            )
             if config.modal_comparison_reference_op2:
                 reference_op2 = Path(config.modal_comparison_reference_op2)
                 if not reference_op2.is_absolute():
@@ -495,6 +514,7 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
                     reference_op2,
                     op2_path,
                     config.diagnostics_dir_path / "modal_comparison.csv",
+                    comparison_node_ids={node.structural_nid for node in structural_mesh.nodes},
                 )
             if config.wing_box_enabled and config.wing_box_auto_compare_middeck and not config.wing_box_middeck_enabled:
                 generated_files["wing_box_middeck_comparison_csv"] = _run_wing_box_middeck_comparison(

@@ -1045,6 +1045,9 @@ class ProjectConfig:
                 "rib_span_fractions": ribs,
                 "front_edge_inset_ratio": float(layout.get("front_edge_inset_ratio", spars[0])),
                 "rear_edge_inset_ratio": float(layout.get("rear_edge_inset_ratio", 1.0 - spars[-1])),
+                "web_midheight_stringer_enabled": bool(
+                    layout.get("web_midheight_stringer_enabled", False)
+                ),
             }
             if normalized["geometry_method"] not in {
                 "section_band",
@@ -1066,6 +1069,51 @@ class ProjectConfig:
                 if value <= 0.0:
                     raise ValueError(f"{normalized_role}.{key} must be positive.")
                 normalized[key] = value
+            stringer_height_fractions = sorted({
+                _normalize_float(
+                    value,
+                    field_name=f"{normalized_role}.web_midheight_stringer_height_fractions",
+                )
+                for value in layout.get("web_midheight_stringer_height_fractions", [0.5])
+            })
+            if any(value <= 0.0 or value >= 1.0 for value in stringer_height_fractions):
+                raise ValueError(
+                    f"{normalized_role}.web_midheight_stringer_height_fractions "
+                    "must be between 0 and 1."
+                )
+            normalized["web_midheight_stringer_height_fractions"] = stringer_height_fractions
+            scale_candidates = sorted({
+                _normalize_float(
+                    value,
+                    field_name=f"{normalized_role}.web_midheight_stringer_scale_candidates",
+                )
+                for value in layout.get("web_midheight_stringer_scale_candidates", [0.1])
+            })
+            if not scale_candidates or any(value <= 0.0 for value in scale_candidates):
+                raise ValueError(
+                    f"{normalized_role}.web_midheight_stringer_scale_candidates "
+                    "must contain positive values."
+                )
+            active_scale = _normalize_float(
+                layout.get("web_midheight_stringer_scale", scale_candidates[0]),
+                field_name=f"{normalized_role}.web_midheight_stringer_scale",
+            )
+            if active_scale <= 0.0:
+                raise ValueError(f"{normalized_role}.web_midheight_stringer_scale must be positive.")
+            normalized["web_midheight_stringer_scale_candidates"] = scale_candidates
+            normalized["web_midheight_stringer_scale"] = active_scale
+            thickness_candidates = sorted({
+                _normalize_float(
+                    value,
+                    field_name=f"{normalized_role}.web_thickness_candidates",
+                )
+                for value in layout.get("web_thickness_candidates", [normalized["web_thickness"]])
+            })
+            if not thickness_candidates or any(value <= 0.0 for value in thickness_candidates):
+                raise ValueError(
+                    f"{normalized_role}.web_thickness_candidates must contain positive values."
+                )
+            normalized["web_thickness_candidates"] = thickness_candidates
             normalized_box_layouts[normalized_role] = normalized
         self.internal_box_layouts = normalized_box_layouts
         for field_name in (

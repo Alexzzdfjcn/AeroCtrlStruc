@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import shutil
 import unittest
 from contextlib import contextmanager
@@ -30,7 +31,11 @@ from Nastran.dmij_writer import write_pressure_dmij
 from Nastran.equivalent_beam import build_equivalent_beam_model, format_mass_summary_lines
 from Nastran.internal_structure import augment_with_internal_structure, write_internal_structure_summary_csv
 from Nastran.mass_model import resolve_modal_mass_distribution
-from Nastran.modal_diagnostics import modal_assurance_criterion, write_modal_mass_properties_csv
+from Nastran.modal_diagnostics import (
+    modal_assurance_criterion,
+    write_modal_mass_properties_csv,
+    write_modal_mode_classification_csv,
+)
 from Nastran.pressure_mapping import map_element_pressure_to_nodal
 from Nastran.pynastran_adapter import is_pynastran_available, read_bdf_no_xref
 from Nastran.reference_check import write_bdf_reference_check_csv
@@ -1034,13 +1039,18 @@ class BdfWriterTest(unittest.TestCase):
                     "front_edge_inset_ratio": 0.08,
                     "rear_edge_inset_ratio": 0.08,
                     "middle_spar_enabled": False,
-                    "rib_span_fractions": [0.05, 0.35, 0.65, 0.95],
+                    "rib_span_fractions": [0.05, 0.20, 0.35, 0.50, 0.65, 0.80, 0.95],
                     "preserve_boundary_corners": True,
                     "rib_chord_divisions_min": 6,
                     "rib_height_divisions": 3,
                     "web_span_divisions_min": 3,
                     "web_thickness": 0.004,
                     "rib_thickness": 0.004,
+                    "web_midheight_stringer_enabled": True,
+                    "web_midheight_stringer_height_fractions": [0.50],
+                    "web_midheight_stringer_scale": 0.10,
+                    "web_midheight_stringer_scale_candidates": [0.10, 0.15, 0.20, 0.25],
+                    "web_thickness_candidates": [0.004, 0.005, 0.006],
                 }
             }
             config.validate()
@@ -1076,6 +1086,22 @@ class BdfWriterTest(unittest.TestCase):
                 ),
                 36,
             )
+            web_stringers = [
+                element
+                for element in beam_model.beam_elements
+                if element.component_name == "internal_horizontal_tail_web_stringer"
+            ]
+            self.assertGreater(len(web_stringers), 0)
+            spar_web_node_ids = {
+                node_id
+                for element in beam_model.internal_shell_elements
+                if element.component_name == "internal_horizontal_tail_spar_web"
+                for node_id in element.node_ids
+            }
+            self.assertTrue(all(
+                element.ga in spar_web_node_ids and element.gb in spar_web_node_ids
+                for element in web_stringers
+            ))
             self.assertFalse(any(
                 element.component_name in {"internal_wing_spar", "internal_wing_rib"}
                 for element in beam_model.beam_elements
@@ -1084,9 +1110,48 @@ class BdfWriterTest(unittest.TestCase):
                 row for row in beam_model.internal_structure_station_rows
                 if row.get("structure_kind") == "horizontal_tail_box"
             ]
-            self.assertEqual(4, len(tail_rows))
+            self.assertEqual(7, len(tail_rows))
             self.assertTrue(all(row["geometry_method"] == "projected_triangle_intersection" for row in tail_rows))
             self.assertTrue(all(row["interval_count"] == 1 for row in tail_rows))
+
+    def test_tail_internal_localization_is_classified_before_tail_mode(self) -> None:
+        with _workspace_temp_dir("tail_mode_classification_") as temp_dir:
+            config = _config(temp_dir)
+            diagnostics_dir = config.diagnostics_dir_path
+            diagnostics_dir.mkdir(parents=True, exist_ok=True)
+            with (diagnostics_dir / "modal_summary.csv").open("w", encoding="utf-8", newline="") as file:
+                writer = csv.DictWriter(file, fieldnames=["mode", "frequency_hz", "classification"])
+                writer.writeheader()
+                writer.writerow({"mode": 11, "frequency_hz": 14.15, "classification": "elastic"})
+            with (diagnostics_dir / "modal_component_displacement.csv").open(
+                "w", encoding="utf-8", newline=""
+            ) as file:
+                writer = csv.DictWriter(
+                    file,
+                    fieldnames=["mode", "component", "max_translation", "max_to_p95_ratio"],
+                )
+                writer.writeheader()
+                writer.writerow({
+                    "mode": 11,
+                    "component": "internal_horizontal_tail_spar_web_grid",
+                    "max_translation": 1.0,
+                    "max_to_p95_ratio": 16.71,
+                })
+            with (diagnostics_dir / "modal_localization_summary.csv").open(
+                "w", encoding="utf-8", newline=""
+            ) as file:
+                writer = csv.DictWriter(file, fieldnames=["mode", "max_to_p95_ratio"])
+                writer.writeheader()
+                writer.writerow({"mode": 11, "max_to_p95_ratio": 16.71})
+
+            output_path = write_modal_mode_classification_csv(
+                config,
+                diagnostics_dir / "modal_mode_classification.csv",
+            )
+            with output_path.open("r", encoding="utf-8", newline="") as file:
+                row = next(csv.DictReader(file))
+            self.assertEqual("local_internal_structure", row["classification"])
+            self.assertEqual("FAIL", row["status"])
 
     def test_sol144_filters_aero_outputs_until_enabled(self) -> None:
         with _workspace_temp_dir("bdf_sol144_aero_output_filter_") as temp_dir:

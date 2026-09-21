@@ -8,7 +8,7 @@ from math import atan2, pi, sqrt
 from pathlib import Path
 
 import numpy as np
-from scipy.spatial import ConvexHull
+from scipy.spatial import ConvexHull, cKDTree
 
 from config import ProjectConfig
 from mesh.mesh_data import EquivalentBeamModel, PreparedSurfaceMesh
@@ -875,6 +875,178 @@ def write_modal_result_csvs(
     return summary_path, component_path
 
 
+def write_tail_internal_mode_summary_csv(
+    op2_path: str | Path,
+    mesh: PreparedSurfaceMesh,
+    beam_model: EquivalentBeamModel,
+    config: ProjectConfig,
+    output_path: str | Path,
+) -> Path:
+    """Compare horizontal-tail internal motion with the surrounding tail skin."""
+    from pyNastran.op2.op2 import OP2
+
+    op2 = OP2(debug=False, log=None)
+    op2.read_op2(str(op2_path), build_dataframe=False)
+    if not op2.eigenvectors:
+        raise ValueError(f"No eigenvector result was found in OP2: {op2_path}")
+    eigenvectors = next(iter(op2.eigenvectors.values()))
+    modes = np.asarray(getattr(eigenvectors, "modes", np.arange(1, eigenvectors.data.shape[0] + 1)))
+    frequencies = np.asarray(getattr(eigenvectors, "mode_cycles", np.zeros(len(modes))), dtype=float)
+    result_node_ids = np.asarray(eigenvectors.node_gridtype[:, 0], dtype=np.int64)
+    result_index = {int(nid): index for index, nid in enumerate(result_node_ids)}
+
+    component_by_zone = {component.zone_name: component.component_name for component in mesh.components}
+    shell_nodes_by_component: dict[str, list[object]] = defaultdict(list)
+    for node in mesh.nodes:
+        component = component_by_zone.get(node.zone_name, node.zone_name)
+        if component in {"l_tail", "r_tail"} and node.structural_nid in result_index:
+            shell_nodes_by_component[component].append(node)
+    internal_nodes_by_component: dict[str, list[object]] = defaultdict(list)
+    for node in beam_model.beam_nodes:
+        if not node.component_name.startswith("internal_horizontal_tail_"):
+            continue
+        for owner in beam_model.internal_node_owner_components.get(node.nid, []):
+            if owner in {"l_tail", "r_tail"} and node.nid in result_index:
+                internal_nodes_by_component[owner].append(node)
+
+    energy_by_mode: dict[int, dict[str, float]] = defaultdict(dict)
+    energy_path = config.diagnostics_dir_path / "wing_box_strain_energy_summary.csv"
+    if energy_path.exists():
+        with energy_path.open("r", encoding="utf-8", newline="") as file:
+            for row in csv.DictReader(file):
+                group = row["element_group"]
+                if group.startswith("tail_"):
+                    energy_by_mode[int(row["mode"])][group] = float(row["strain_energy_fraction"])
+
+    rows: list[dict[str, object]] = []
+    for component in ("l_tail", "r_tail"):
+        shell_nodes = shell_nodes_by_component.get(component, [])
+        internal_nodes = internal_nodes_by_component.get(component, [])
+        if not shell_nodes or not internal_nodes:
+            continue
+        shell_points = np.asarray([node.xyz for node in shell_nodes], dtype=float)
+        tree = cKDTree(shell_points)
+        neighbor_count = min(6, len(shell_nodes))
+        interpolation: dict[int, tuple[np.ndarray, np.ndarray]] = {}
+        for node in internal_nodes:
+            distances, indices = tree.query(np.asarray(node.xyz), k=neighbor_count)
+            distances = np.atleast_1d(np.asarray(distances, dtype=float))
+            indices = np.atleast_1d(np.asarray(indices, dtype=int))
+            weights = 1.0 / np.maximum(distances, 1.0e-9)
+            weights /= np.sum(weights)
+            interpolation[node.nid] = (
+                np.asarray([result_index[shell_nodes[index].structural_nid] for index in indices]),
+                weights,
+            )
+        shell_result_indices = np.asarray(
+            [result_index[node.structural_nid] for node in shell_nodes], dtype=int
+        )
+        for mode_index, mode in enumerate(modes):
+            vectors = np.asarray(eigenvectors.data[mode_index, :, :3], dtype=float)
+            shell_magnitudes = np.linalg.norm(vectors[shell_result_indices], axis=1)
+            shell_p95 = float(np.percentile(shell_magnitudes, 95.0))
+            internal_magnitudes: list[float] = []
+            relative_magnitudes: list[float] = []
+            node_ids: list[int] = []
+            for node in internal_nodes:
+                internal_vector = vectors[result_index[node.nid]]
+                neighbor_indices, weights = interpolation[node.nid]
+                skin_vector = np.sum(vectors[neighbor_indices] * weights[:, None], axis=0)
+                internal_magnitudes.append(float(np.linalg.norm(internal_vector)))
+                relative_magnitudes.append(float(np.linalg.norm(internal_vector - skin_vector)))
+                node_ids.append(node.nid)
+            maximum_index = int(np.argmax(internal_magnitudes))
+            internal_p95 = float(np.percentile(internal_magnitudes, 95.0))
+            relative_p95 = float(np.percentile(relative_magnitudes, 95.0))
+            localization_ratio = (
+                internal_magnitudes[maximum_index] / internal_p95
+                if internal_p95 > 0.0 else 0.0
+            )
+            energy_values = energy_by_mode.get(int(mode), {})
+            dominant_group, dominant_fraction = max(
+                energy_values.items(), default=("", 0.0), key=lambda item: item[1]
+            )
+            rows.append({
+                "mode": int(mode),
+                "frequency_hz": float(frequencies[mode_index]) if mode_index < len(frequencies) else 0.0,
+                "component": component,
+                "internal_node_count": len(internal_nodes),
+                "max_internal_translation": internal_magnitudes[maximum_index],
+                "p95_internal_translation": internal_p95,
+                "internal_max_to_p95_ratio": localization_ratio,
+                "max_relative_to_skin_translation": max(relative_magnitudes, default=0.0),
+                "p95_relative_to_skin_translation": relative_p95,
+                "max_relative_to_skin_over_skin_p95": (
+                    max(relative_magnitudes, default=0.0) / shell_p95 if shell_p95 > 0.0 else 0.0
+                ),
+                "max_internal_node": node_ids[maximum_index],
+                "dominant_tail_internal_energy_group": dominant_group,
+                "dominant_tail_internal_energy_fraction": dominant_fraction,
+                "status": (
+                    "FAIL" if 7 <= int(mode) <= 20 and localization_ratio > 5.0 else "PASS"
+                ),
+            })
+
+    path = Path(output_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = list(rows[0]) if rows else ["mode", "component", "status"]
+    with path.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+    return path
+
+
+def write_pynastran_performance_summary_csv(
+    bdf_path: str | Path,
+    op2_path: str | Path,
+    output_path: str | Path,
+) -> Path:
+    """Record parser timings separately from pyNastran GUI/VTK construction time."""
+    from time import perf_counter
+    from pyNastran.bdf.bdf import read_bdf
+    from pyNastran.op2.op2 import OP2
+
+    bdf_path = Path(bdf_path)
+    op2_path = Path(op2_path)
+    started = perf_counter()
+    model = read_bdf(str(bdf_path), xref=True, validate=False, debug=False)
+    bdf_seconds = perf_counter() - started
+    started = perf_counter()
+    op2 = OP2(debug=False, log=None)
+    op2.read_op2(str(op2_path), build_dataframe=False)
+    op2_seconds = perf_counter() - started
+    deck_paths = {
+        Path(filename).resolve()
+        for filename in model.active_filenames
+        if Path(filename).exists()
+    }
+    deck_paths.add(bdf_path.resolve())
+    included_bdf_paths = [path for path in deck_paths if path != bdf_path.resolve()]
+    row = {
+        "main_bdf_bytes": bdf_path.stat().st_size,
+        "included_bdf_bytes": sum(path.stat().st_size for path in included_bdf_paths),
+        "complete_bdf_bytes": bdf_path.stat().st_size + sum(
+            path.stat().st_size for path in included_bdf_paths
+        ),
+        "deck_file_count": len(deck_paths),
+        "op2_bytes": op2_path.stat().st_size,
+        "grid_count": len(model.nodes),
+        "structural_element_count": len(model.elements),
+        "rigid_element_count": len(model.rigid_elements),
+        "bdf_parse_xref_seconds": bdf_seconds,
+        "op2_read_seconds": op2_seconds,
+        "gui_time_interpretation": "GUI time also includes VTK geometry and result mapping",
+    }
+    path = Path(output_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=list(row))
+        writer.writeheader()
+        writer.writerow(row)
+    return path
+
+
 def write_wing_skin_bulging_summary_csv(
     op2_path: str | Path,
     mesh: PreparedSurfaceMesh,
@@ -1335,6 +1507,8 @@ def write_wing_box_strain_energy_summary_csv(
             "internal_wing_middeck": "middeck",
             "internal_control_surface_spar_web": "control_surface_spar_web",
             "internal_control_surface_rib_panel": "control_surface_rib_panel",
+            "internal_horizontal_tail_spar_web": "tail_spar_web",
+            "internal_horizontal_tail_rib_panel": "tail_rib_panel",
             "internal_fuselage_bulkhead": "fuselage_bulkhead",
         }.get(element.component_name, "other_internal_shell")
         element_group[element.eid] = group
@@ -1342,6 +1516,8 @@ def write_wing_box_strain_energy_summary_csv(
         element_group[element.eid] = {
             "internal_wing_spar_cap": "spar_cap",
             "internal_control_surface_spar_cap": "control_surface_spar_cap",
+            "internal_horizontal_tail_spar_cap": "tail_spar_cap",
+            "internal_horizontal_tail_web_stringer": "tail_web_stringer",
             "internal_fuselage_frame": "fuselage_frame",
             "internal_fuselage_longeron": "fuselage_longeron",
             "internal_fuselage_secondary_frame": "fuselage_secondary_frame",
@@ -1438,10 +1614,13 @@ def write_modal_comparison_csv(
     output_path: str | Path,
     *,
     rigid_frequency_threshold_hz: float = 0.1,
+    comparison_node_ids: set[int] | None = None,
 ) -> Path:
     ref_freq, ref_nodes, ref_vectors = _read_modal_vectors(reference_op2_path)
     cand_freq, cand_nodes, cand_vectors = _read_modal_vectors(candidate_op2_path)
     common_nodes = sorted(set(ref_nodes.tolist()) & set(cand_nodes.tolist()))
+    if comparison_node_ids is not None:
+        common_nodes = [nid for nid in common_nodes if nid in comparison_node_ids]
     if not common_nodes:
         raise ValueError("Modal comparison requires at least one common GRID between OP2 files.")
     ref_index = {int(nid): index for index, nid in enumerate(ref_nodes)}
@@ -1597,7 +1776,13 @@ def write_modal_mode_classification_csv(
         bulging = bulging_by_mode.get(mode, 0.0)
         if modal_row["classification"] == "rigid":
             classification = "rigid"
-        elif "tail" in dominant_component:
+        elif dominant_component.startswith("internal_horizontal_tail_"):
+            classification = (
+                "local_internal_structure"
+                if component_localization_ratio > 5.0 or localization_ratio > 5.0
+                else "tail_mode"
+            )
+        elif dominant_component in {"l_tail", "r_tail"}:
             classification = (
                 "local_shell"
                 if component_localization_ratio > 5.0
@@ -1626,7 +1811,12 @@ def write_modal_mode_classification_csv(
             "global_max_to_p95_ratio": localization_ratio,
             "maximum_bulging_index": bulging,
             "classification": classification,
-            "status": "FAIL" if 7 <= mode <= 20 and classification == "local_shell" else "PASS",
+            "status": (
+                "FAIL"
+                if 7 <= mode <= 20
+                and classification in {"local_shell", "local_internal_structure"}
+                else "PASS"
+            ),
         })
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1662,15 +1852,16 @@ def write_modal_acceptance_csv(
     )
     mass_error = abs(total_mass - target_mass) / target_mass if target_mass > 0.0 else 0.0
     classification_path = config.diagnostics_dir_path / "modal_mode_classification.csv"
-    local_shell_modes: list[int] = []
+    local_modes: list[int] = []
     if classification_path.exists():
         with classification_path.open("r", encoding="utf-8", newline="") as file:
-            local_shell_modes = [
+            local_modes = [
                 int(row["mode"])
                 for row in csv.DictReader(file)
-                if 7 <= int(row["mode"]) <= 20 and row["classification"] == "local_shell"
+                if 7 <= int(row["mode"]) <= 20
+                and row["classification"] in {"local_shell", "local_internal_structure"}
             ]
-    local_shell_mode_set = set(local_shell_modes)
+    local_mode_set = set(local_modes)
     bulging_path = config.diagnostics_dir_path / "wing_skin_bulging_summary.csv"
     max_low_mode_bulging = 0.0
     if bulging_path.exists():
@@ -1681,7 +1872,7 @@ def write_modal_acceptance_csv(
                 float(row["bulging_index"])
                 for row in bulging_rows
                 if 7 <= int(row["mode"]) <= 12
-                and int(row["mode"]) in local_shell_mode_set
+                and int(row["mode"]) in local_mode_set
             ),
             default=0.0,
         )
@@ -1695,7 +1886,7 @@ def write_modal_acceptance_csv(
                 float(row["bulging_index"])
                 for row in fuselage_bulging_rows
                 if 7 <= int(row["mode"]) <= 20
-                and int(row["mode"]) in local_shell_mode_set
+                and int(row["mode"]) in local_mode_set
             ),
             default=0.0,
         )
@@ -1718,6 +1909,18 @@ def write_modal_acceptance_csv(
             ),
             default=0.0,
         )
+    tail_internal_localization = 0.0
+    tail_internal_path = config.diagnostics_dir_path / "tail_internal_mode_summary.csv"
+    if tail_internal_path.exists():
+        with tail_internal_path.open("r", encoding="utf-8", newline="") as file:
+            tail_internal_localization = max(
+                (
+                    float(row["internal_max_to_p95_ratio"])
+                    for row in csv.DictReader(file)
+                    if 7 <= int(row["mode"]) <= 20
+                ),
+                default=0.0,
+            )
     rows = [
         {
             "check": "rigid_mode_count",
@@ -1762,10 +1965,16 @@ def write_modal_acceptance_csv(
             "limit": 0.50,
         },
         {
-            "check": "local_shell_modes_7_20",
-            "status": "PASS" if not local_shell_modes else "FAIL",
-            "value": " ".join(str(mode) for mode in local_shell_modes),
+            "check": "local_modes_7_20",
+            "status": "PASS" if not local_modes else "FAIL",
+            "value": " ".join(str(mode) for mode in local_modes),
             "limit": "none",
+        },
+        {
+            "check": "tail_internal_max_to_p95_modes_7_20",
+            "status": "PASS" if tail_internal_localization <= 5.0 else "FAIL",
+            "value": tail_internal_localization,
+            "limit": 5.0,
         },
     ]
     path = Path(output_path)

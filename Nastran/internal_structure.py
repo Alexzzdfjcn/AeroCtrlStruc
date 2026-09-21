@@ -813,6 +813,7 @@ def augment_with_internal_structure(
     tail_box_spar_web_pid = None
     tail_box_rib_pid = None
     tail_box_spar_cap_pid = None
+    tail_box_web_stringer_pid = None
     fuselage_bulkhead_pid = None
     if config.wing_box_enabled:
         wing_box_spar_web_pid = add_shell_property(
@@ -870,6 +871,20 @@ def augment_with_internal_structure(
             config.internal_wing_spar_i1 * config.tail_skeleton_stiffness_factor,
             config.internal_wing_spar_i2 * config.tail_skeleton_stiffness_factor,
         )
+        if tail_box_layout["web_midheight_stringer_enabled"]:
+            stringer_scale = float(tail_box_layout["web_midheight_stringer_scale"])
+            tail_box_web_stringer_pid = add_property(
+                "internal_horizontal_tail_web_stringer",
+                config.internal_wing_spar_area
+                * config.tail_skeleton_stiffness_factor
+                * stringer_scale,
+                config.internal_wing_spar_i1
+                * config.tail_skeleton_stiffness_factor
+                * stringer_scale,
+                config.internal_wing_spar_i2
+                * config.tail_skeleton_stiffness_factor
+                * stringer_scale,
+            )
     if config.fuselage_structure_refinement_enabled:
         fuselage_bulkhead_pid = add_shell_property(
             "internal_fuselage_bulkhead", config.fuselage_bulkhead_thickness
@@ -1974,6 +1989,28 @@ def augment_with_internal_structure(
         tail_chord_divisions = int(tail_box_layout["rib_chord_divisions"])
         tail_height_divisions = int(tail_box_layout["rib_height_divisions"])
         tail_span_divisions = int(tail_box_layout["web_span_divisions"])
+        tail_height_fractions = sorted({
+            *(
+                height_index / tail_height_divisions
+                for height_index in range(tail_height_divisions + 1)
+            ),
+            *(
+                tail_box_layout["web_midheight_stringer_height_fractions"]
+                if tail_box_layout["web_midheight_stringer_enabled"]
+                else []
+            ),
+        })
+        tail_mid_index = min(
+            range(len(tail_height_fractions)),
+            key=lambda index: abs(tail_height_fractions[index] - 0.5),
+        )
+        stringer_height_indices = [
+            min(
+                range(len(tail_height_fractions)),
+                key=lambda index: abs(tail_height_fractions[index] - value),
+            )
+            for value in tail_box_layout["web_midheight_stringer_height_fractions"]
+        ]
         fuselage_component_names = [
             name for name in all_shell_nodes_by_component
             if config.beam_component_role_map.get(name, "").lower() == "fuselage"
@@ -2037,8 +2074,7 @@ def augment_with_internal_structure(
                                 longitudinal,
                                 lateral,
                                 lower_vertical
-                                + height_index / tail_height_divisions
-                                * (upper_vertical - lower_vertical),
+                                + height_fraction * (upper_vertical - lower_vertical),
                                 config,
                             ),
                             f"internal_horizontal_tail_{component_name}",
@@ -2046,7 +2082,7 @@ def augment_with_internal_structure(
                             component_name,
                             project_to_envelope=False,
                         )
-                        for height_index in range(tail_height_divisions + 1)
+                        for height_fraction in tail_height_fractions
                     ]
                     support_components = (
                         [component_name, *fuselage_component_names]
@@ -2076,7 +2112,7 @@ def augment_with_internal_structure(
                         _distance_squared(front[0].xyz, front[-1].xyz) ** 0.5
                         + _distance_squared(rear[0].xyz, rear[-1].xyz) ** 0.5
                     )
-                    / tail_height_divisions,
+                    / max(len(tail_height_fractions) - 1, 1),
                     1.0e-6,
                 )
                 rib_width = _distance_squared(front[0].xyz, rear[0].xyz) ** 0.5
@@ -2105,7 +2141,7 @@ def augment_with_internal_structure(
                                 component_name,
                                 project_to_envelope=False,
                             )
-                            for height_index in range(tail_height_divisions + 1)
+                            for height_index in range(len(tail_height_fractions))
                         ]
                         add_skin_support(
                             column[0], component_name,
@@ -2119,7 +2155,7 @@ def augment_with_internal_structure(
                         )
                     rib_grid.append(column)
                 for chord_index in range(station_chord_divisions):
-                    for height_index in range(tail_height_divisions):
+                    for height_index in range(len(tail_height_fractions) - 1):
                         a = rib_grid[chord_index][height_index]
                         b = rib_grid[chord_index + 1][height_index]
                         c = rib_grid[chord_index + 1][height_index + 1]
@@ -2150,8 +2186,8 @@ def augment_with_internal_structure(
                             front[0].xyz[_aircraft_axis_indices(config)[2]]
                             + front[-1].xyz[_aircraft_axis_indices(config)[2]]
                         ),
-                        "front_grid": front[tail_height_divisions // 2].nid,
-                        "rear_grid": rear[tail_height_divisions // 2].nid,
+                        "front_grid": front[tail_mid_index].nid,
+                        "rear_grid": rear[tail_mid_index].nid,
                         "front_lower_grid": front[0].nid,
                         "front_upper_grid": front[-1].nid,
                         "rear_lower_grid": rear[0].nid,
@@ -2175,7 +2211,7 @@ def augment_with_internal_structure(
                             _distance_squared(spar_a[0].xyz, spar_a[-1].xyz) ** 0.5
                             + _distance_squared(spar_b[0].xyz, spar_b[-1].xyz) ** 0.5
                         )
-                        / tail_height_divisions,
+                        / max(len(tail_height_fractions) - 1, 1),
                         1.0e-6,
                     )
                     span_length = _distance_squared(spar_a[0].xyz, spar_b[0].xyz) ** 0.5
@@ -2231,8 +2267,7 @@ def augment_with_internal_structure(
                                     longitudinal,
                                     local_lateral,
                                     lower_vertical
-                                    + height_index / tail_height_divisions
-                                    * (upper_vertical - lower_vertical),
+                                    + height_fraction * (upper_vertical - lower_vertical),
                                     config,
                                 ),
                                 "internal_horizontal_tail_spar_web_grid",
@@ -2240,7 +2275,7 @@ def augment_with_internal_structure(
                                 component_name,
                                 project_to_envelope=False,
                             )
-                            for height_index in range(tail_height_divisions + 1)
+                            for height_fraction in tail_height_fractions
                         ]
                         add_skin_support(
                             intermediate[0], component_name,
@@ -2255,7 +2290,7 @@ def augment_with_internal_structure(
                         span_rows.append(intermediate)
                     span_rows.append(spar_b)
                     for left_row, right_row in zip(span_rows, span_rows[1:]):
-                        for height_index in range(tail_height_divisions):
+                        for height_index in range(len(tail_height_fractions) - 1):
                             a = left_row[height_index]
                             b = right_row[height_index]
                             c = right_row[height_index + 1]
@@ -2276,8 +2311,16 @@ def augment_with_internal_structure(
                             left_row[-1], right_row[-1],
                             "internal_horizontal_tail_spar_cap",
                         )
+                        if tail_box_web_stringer_pid is not None:
+                            for height_index in stringer_height_indices:
+                                add_element(
+                                    tail_box_web_stringer_pid,
+                                    left_row[height_index],
+                                    right_row[height_index],
+                                    "internal_horizontal_tail_web_stringer",
+                                )
             station_rows_by_component[component_name] = [
-                {fraction: nodes[tail_height_divisions // 2] for fraction, nodes in row.items()}
+                {fraction: nodes[tail_mid_index] for fraction, nodes in row.items()}
                 for row in box_rows
             ]
             spar_fractions_by_component[component_name] = tail_spars
