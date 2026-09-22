@@ -395,8 +395,26 @@ class ProjectConfig:
     caero1_min_span_panels: int = 2
     caero1_max_chord_panels: int = 16
     caero1_max_span_panels: int = 16
+    caero1_geometry_method: str = "projected_triangle_intersection"
+    caero1_preserve_boundary_corners: bool = True
+    caero1_boundary_corner_angle_deg: float = 8.0
+    caero1_boundary_fit_tolerance_ratio: float = 0.01
     caero2_axial_station_count: int = 25
     caero2_cross_section_method: str = "area_equivalent_radius"
+    caero2_geometry_method: str = "segmented_area_equivalent_body"
+    caero2_segment_count: int = 3
+    caero2_segment_method: str = "radius_slope_breakpoints"
+    caero2_min_radius: float = 0.02
+    caero2_centerline_fit_tolerance: float = 0.05
+    control_surface_aero_extension_enabled: bool = False
+    control_surface_extension_study_enabled: bool = False
+    control_surface_area_scale: float = 1.0
+    control_surface_area_scale_candidates: list[float] = field(
+        default_factory=lambda: [1.0, 1.25, 1.5, 1.75, 2.0]
+    )
+    control_surface_trim_angle_limit_deg: float = 30.0
+    control_surface_extension_mode: str = "aft_trailing_edge"
+    control_surface_max_spline_extrapolation_ratio: float = 1.0
     caero_spline_type: str = "component_surface_spline"
     caero_id_offset: int = 21000001
     caero_property_id_offset: int = 22000001
@@ -586,6 +604,66 @@ class ProjectConfig:
         self.caero2_cross_section_method = str(self.caero2_cross_section_method).strip().lower()
         if self.caero2_cross_section_method != "area_equivalent_radius":
             raise ValueError("Only caero2_cross_section_method='area_equivalent_radius' is supported.")
+        self.caero1_geometry_method = str(self.caero1_geometry_method).strip().lower()
+        if self.caero1_geometry_method != "projected_triangle_intersection":
+            raise ValueError("Only caero1_geometry_method='projected_triangle_intersection' is supported.")
+        self.caero1_boundary_corner_angle_deg = _normalize_float(
+            self.caero1_boundary_corner_angle_deg,
+            field_name="caero1_boundary_corner_angle_deg",
+        )
+        self.caero1_boundary_fit_tolerance_ratio = _normalize_float(
+            self.caero1_boundary_fit_tolerance_ratio,
+            field_name="caero1_boundary_fit_tolerance_ratio",
+        )
+        if self.caero1_boundary_corner_angle_deg <= 0.0:
+            raise ValueError("caero1_boundary_corner_angle_deg must be positive.")
+        if not 0.0 < self.caero1_boundary_fit_tolerance_ratio <= 0.1:
+            raise ValueError("caero1_boundary_fit_tolerance_ratio must be in (0, 0.1].")
+        self.caero2_geometry_method = str(self.caero2_geometry_method).strip().lower()
+        if self.caero2_geometry_method != "segmented_area_equivalent_body":
+            raise ValueError("Only caero2_geometry_method='segmented_area_equivalent_body' is supported.")
+        self.caero2_segment_count = int(self.caero2_segment_count)
+        if self.caero2_segment_count < 1:
+            raise ValueError("caero2_segment_count must be positive.")
+        self.caero2_segment_method = str(self.caero2_segment_method).strip().lower()
+        if self.caero2_segment_method != "radius_slope_breakpoints":
+            raise ValueError("Only caero2_segment_method='radius_slope_breakpoints' is supported.")
+        self.caero2_min_radius = _normalize_float(
+            self.caero2_min_radius, field_name="caero2_min_radius"
+        )
+        self.caero2_centerline_fit_tolerance = _normalize_float(
+            self.caero2_centerline_fit_tolerance,
+            field_name="caero2_centerline_fit_tolerance",
+        )
+        if self.caero2_min_radius <= 0.0 or self.caero2_centerline_fit_tolerance <= 0.0:
+            raise ValueError("CAERO2 minimum radius and centerline tolerance must be positive.")
+        self.control_surface_area_scale = _normalize_float(
+            self.control_surface_area_scale,
+            field_name="control_surface_area_scale",
+        )
+        self.control_surface_area_scale_candidates = sorted({
+            _normalize_float(value, field_name="control_surface_area_scale_candidates")
+            for value in self.control_surface_area_scale_candidates
+        })
+        if self.control_surface_area_scale < 1.0:
+            raise ValueError("control_surface_area_scale must be at least 1.0.")
+        if not self.control_surface_area_scale_candidates or self.control_surface_area_scale_candidates[0] < 1.0:
+            raise ValueError("control_surface_area_scale_candidates must contain values of at least 1.0.")
+        self.control_surface_trim_angle_limit_deg = _normalize_float(
+            self.control_surface_trim_angle_limit_deg,
+            field_name="control_surface_trim_angle_limit_deg",
+        )
+        self.control_surface_extension_mode = str(self.control_surface_extension_mode).strip().lower()
+        if self.control_surface_extension_mode != "aft_trailing_edge":
+            raise ValueError("Only control_surface_extension_mode='aft_trailing_edge' is supported.")
+        self.control_surface_max_spline_extrapolation_ratio = _normalize_float(
+            self.control_surface_max_spline_extrapolation_ratio,
+            field_name="control_surface_max_spline_extrapolation_ratio",
+        )
+        if self.control_surface_trim_angle_limit_deg <= 0.0:
+            raise ValueError("control_surface_trim_angle_limit_deg must be positive.")
+        if self.control_surface_max_spline_extrapolation_ratio < 0.0:
+            raise ValueError("control_surface_max_spline_extrapolation_ratio must be non-negative.")
         self.caero_spline_type = str(self.caero_spline_type).strip().lower()
         if self.caero_spline_type != "component_surface_spline":
             raise ValueError("Only caero_spline_type='component_surface_spline' is supported.")

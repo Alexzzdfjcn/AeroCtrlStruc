@@ -500,7 +500,20 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
                 generated_files["trim_solution_summary_csv"] = write_trim_solution_summary(
                     f06_path,
                     config.diagnostics_dir_path / "trim_solution_summary.csv",
+                    control_limit_deg=config.control_surface_trim_angle_limit_deg,
                 )
+                if (
+                    config.control_surface_aero_extension_enabled
+                    and config.control_surface_extension_study_enabled
+                    and abs(config.control_surface_area_scale - 1.0) <= 1.0e-12
+                ):
+                    generated_files["control_surface_extension_study_csv"] = (
+                        _run_control_surface_extension_study(
+                            config,
+                            generated_files["trim_solution_summary_csv"],
+                            f06_path,
+                        )
+                    )
         if solution == 144 and op2_path is not None and op2_path.exists():
             generated_files["displacement_summary_csv"] = write_displacement_summary(
                 op2_path,
@@ -749,6 +762,117 @@ def _run_modal_sensitivity_cases(
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    return output_path
+
+
+def _read_trim_values(path: str | Path) -> dict[str, float]:
+    with Path(path).open("r", encoding="utf-8", newline="") as file:
+        return {row["label"]: float(row["value_deg"]) for row in csv.DictReader(file)}
+
+
+def _trim_derivatives(f06_path: str | Path) -> tuple[float | None, float | None, int, int]:
+    import re
+
+    text = Path(f06_path).read_text(encoding="utf-8", errors="replace")
+    elev_start = re.search(r"^\s*ELEV\s+CX\s+.+$", text, re.MULTILINE)
+    block = text[elev_start.start():elev_start.start() + 1200] if elev_start else ""
+    cz_match = re.search(r"^\s*CZ\s+(.+)$", block, re.MULTILINE)
+    cmy_match = re.search(r"^\s*CMY\s+(.+)$", block, re.MULTILINE)
+    def fourth(match):
+        if match is None:
+            return None
+        values = [float(value) for value in re.findall(r"[+-]?\d\.\d+E[+-]\d+", match.group(1))]
+        return values[3] if len(values) >= 4 else None
+    return fourth(cz_match), fourth(cmy_match), text.count("FATAL"), text.count("WARNING")
+
+
+def _control_area(path: str | Path) -> float:
+    with Path(path).open("r", encoding="utf-8", newline="") as file:
+        rows = list(csv.DictReader(file))
+    return sum(float(row["left_area"]) + float(row["right_area"]) for row in rows)
+
+
+def _run_control_surface_extension_study(
+    config: ProjectConfig,
+    base_trim_summary: str | Path,
+    base_f06_path: str | Path,
+) -> Path:
+    study_root = config.output_dir_path / "control_surface_extension_study"
+    rows: list[dict[str, object]] = []
+
+    def append_row(scale, trim_summary, f06_path, control_csv, output_dir):
+        values = _read_trim_values(trim_summary)
+        dcz, dcmy, fatal_count, warning_count = _trim_derivatives(f06_path)
+        elev = values.get("ELEV", float("nan"))
+        rows.append({
+            "area_scale": scale,
+            "total_control_area": _control_area(control_csv),
+            "anglea_deg": values.get("ANGLEA", float("nan")),
+            "elev_deg": elev,
+            "dcz_delev": "" if dcz is None else dcz,
+            "dcmy_delev": "" if dcmy is None else dcmy,
+            "fatal_count": fatal_count,
+            "warning_count": warning_count,
+            "within_elev_limit": "YES" if abs(elev) <= config.control_surface_trim_angle_limit_deg else "NO",
+            "selected": "NO",
+            "output_dir": output_dir,
+        })
+
+    append_row(
+        1.0,
+        base_trim_summary,
+        base_f06_path,
+        config.diagnostics_dir_path / "caero_control_surface_summary.csv",
+        config.output_dir_path,
+    )
+    for scale in config.control_surface_area_scale_candidates:
+        if scale <= 1.0 + 1.0e-12:
+            continue
+        variant = deepcopy(config)
+        variant.control_surface_aero_extension_enabled = False
+        variant.control_surface_area_scale = scale
+        variant.output_dir = str((study_root / f"scale_{scale:.2f}".replace(".", "_" )).resolve())
+        try:
+            result = run_case_from_config(variant, run_sol144=True)
+            if result.nastran_run is None:
+                raise RuntimeError("Nastran did not run.")
+            f06_path = result.nastran_run.output_files.get("f06")
+            trim_path = result.generated_files.get("trim_solution_summary_csv")
+            control_path = result.generated_files.get("caero_control_surface_summary_csv")
+            if f06_path is None or trim_path is None or control_path is None:
+                raise RuntimeError("Candidate did not produce all trim diagnostics.")
+            append_row(scale, trim_path, f06_path, control_path, variant.output_dir)
+        except Exception as error:
+            rows.append({
+                "area_scale": scale,
+                "total_control_area": "",
+                "anglea_deg": "",
+                "elev_deg": "",
+                "dcz_delev": "",
+                "dcmy_delev": "",
+                "fatal_count": 1,
+                "warning_count": "",
+                "within_elev_limit": "NO",
+                "selected": "NO",
+                "output_dir": variant.output_dir,
+                "error": str(error),
+            })
+        if rows[-1].get("within_elev_limit") == "YES" and int(rows[-1].get("fatal_count", 1)) == 0:
+            rows[-1]["selected"] = "YES"
+            break
+    if not any(row["selected"] == "YES" for row in rows):
+        rows[-1]["selected"] = "NO_SOLUTION_WITHIN_LIMIT"
+    fieldnames = [
+        "area_scale", "total_control_area", "anglea_deg", "elev_deg",
+        "dcz_delev", "dcmy_delev", "fatal_count", "warning_count",
+        "within_elev_limit", "selected", "output_dir", "error",
+    ]
+    output_path = config.diagnostics_dir_path / "control_surface_extension_study.csv"
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with output_path.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=fieldnames, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
     return output_path
