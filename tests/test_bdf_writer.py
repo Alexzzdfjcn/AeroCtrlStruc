@@ -915,10 +915,14 @@ class BdfWriterTest(unittest.TestCase):
                 element.component_name == "internal_wing_rib_cap"
                 for element in beam_model.beam_elements
             ))
-            self.assertEqual(140, sum(
+            self.assertEqual(0, sum(
                 element.component_name == "internal_wing_rib_stiffener"
                 for element in beam_model.beam_elements
             ))
+            self.assertEqual(
+                0,
+                beam_model.internal_structure_summary["elements_internal_wing_rib_stiffener"],
+            )
             self.assertEqual(0, len(beam_model.modal_rbe2_connections))
             self.assertTrue(any(
                 connection.component_name == "internal_wing_chain_fixed_morph"

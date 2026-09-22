@@ -1251,14 +1251,6 @@ def augment_with_internal_structure(
                         rib_grid[chord_index + 1][-1],
                         "internal_wing_rib_cap",
                     )
-                for chord_index in range(1, chord_divisions):
-                    for height_index in range(height_divisions):
-                        add_element(
-                            rib_pid,
-                            rib_grid[chord_index][height_index],
-                            rib_grid[chord_index][height_index + 1],
-                            "internal_wing_rib_stiffener",
-                        )
                 middle_index = height_divisions // 2
                 beam_model.internal_structure_station_rows.append(
                     {
@@ -3000,6 +2992,9 @@ def augment_with_internal_structure(
             config.fuselage_bulkhead_circumferential_divisions
             * (2 * config.fuselage_bulkhead_radial_divisions - 1),
             1,
+        ),
+        "elements_internal_wing_rib_stiffener": element_counts.get(
+            "internal_wing_rib_stiffener", 0
         ),
         **{f"nodes_{name}": count for name, count in sorted(node_counts.items())},
         **{f"elements_{name}": count for name, count in sorted(element_counts.items())},
