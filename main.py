@@ -12,8 +12,21 @@ from mesh.mesh_data import BuildResult
 from mesh.mesh_preprocess import prepare_surface_mesh
 from Nastran.aero_rigid_mesh import write_aero_rigid_mesh
 from Nastran.aero_trim import write_aero_trim
+from Nastran.caero_model import (
+    build_caero_model,
+    write_caero_aerodynamic_model,
+    write_caero_diagnostics,
+    write_caero_trim,
+    write_trim_solution_summary,
+)
 from Nastran.anglea_pressure import build_anglea_pressure_model
-from Nastran.case_control import write_main_gui, write_main_sol101, write_main_sol103, write_main_sol144
+from Nastran.case_control import (
+    write_main_gui,
+    write_main_sol101,
+    write_main_sol103,
+    write_main_sol144,
+    write_main_sol144_caero,
+)
 from Nastran.dmij_writer import write_pressure_dmij
 from Nastran.displacement_diagnostics import write_displacement_summary
 from Nastran.equivalent_beam import (
@@ -67,6 +80,7 @@ from Nastran.structural_model import (
     write_structural_model,
     write_structural_model_gui,
     write_structural_model_modal,
+    write_structural_model_trim,
 )
 from Nastran.validation import build_validation_report, write_mesh_quality_csv, write_validation_csvs
 from project_io.tecplot_reader import (
@@ -148,6 +162,8 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
     needs_sol103 = config.sol103_enabled
     needs_sol144 = config.sol144_enabled
     generated_files: dict[str, Path] = {}
+    use_caero = needs_sol144 and config.aerodynamic_source == "caero_dlm"
+    caero_model = None
 
     if config.uses_dual_grid_inputs:
         generated_files["parsed_structure_dataset"] = save_parsed_dataset(
@@ -164,11 +180,18 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
             config.output_dir_path / "parsed_dataset.pkl",
         )
 
-    if needs_sol101 or needs_sol144:
+    if needs_sol101 or (needs_sol144 and not use_caero):
         generated_files["structure_model"] = write_structural_model(
             structural_mesh,
             config,
             config.output_dir_path / "structure_model.bdf",
+            equivalent_beam_model,
+        )
+    if use_caero:
+        generated_files["structure_model_trim"] = write_structural_model_trim(
+            structural_mesh,
+            config,
+            config.output_dir_path / "structure_model_trim.bdf",
             equivalent_beam_model,
         )
     if needs_sol144:
@@ -207,24 +230,38 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
             equivalent_beam_model,
         )
     if needs_sol144:
-        generated_files["aero_rigid_mesh"] = write_aero_rigid_mesh(
-            aerodynamic_mesh,
-            config,
-            config.output_dir_path / "aero_rigid_mesh.bdf",
-        )
-        generated_files["aero_trim"] = write_aero_trim(
-            aerodynamic_mesh,
-            config,
-            config.output_dir_path / "aero_trim.bdf",
-            external_pressure_model=external_aero_pressure_model,
-        )
-        generated_files["spline_coupling"] = write_spline_coupling(
-            aerodynamic_mesh,
-            config,
-            config.output_dir_path / "spline_coupling.bdf",
-            equivalent_beam_model,
-            structural_mesh=structural_mesh,
-        )
+        if use_caero:
+            caero_model = build_caero_model(structural_mesh, config, equivalent_beam_model)
+            generated_files["caero_aerodynamic_model"] = write_caero_aerodynamic_model(
+                caero_model,
+                structural_mesh,
+                config,
+                config.output_dir_path / "caero_aerodynamic_model.bdf",
+            )
+            generated_files["caero_trim"] = write_caero_trim(
+                caero_model,
+                config,
+                config.output_dir_path / "caero_trim.bdf",
+            )
+        else:
+            generated_files["aero_rigid_mesh"] = write_aero_rigid_mesh(
+                aerodynamic_mesh,
+                config,
+                config.output_dir_path / "aero_rigid_mesh.bdf",
+            )
+            generated_files["aero_trim"] = write_aero_trim(
+                aerodynamic_mesh,
+                config,
+                config.output_dir_path / "aero_trim.bdf",
+                external_pressure_model=external_aero_pressure_model,
+            )
+            generated_files["spline_coupling"] = write_spline_coupling(
+                aerodynamic_mesh,
+                config,
+                config.output_dir_path / "spline_coupling.bdf",
+                equivalent_beam_model,
+                structural_mesh=structural_mesh,
+            )
         generated_files["surface_beam_trim_coupling"] = write_surface_beam_trim_coupling(
             config,
             config.output_dir_path / "surface_beam_trim_coupling.bdf",
@@ -242,7 +279,7 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
             config.output_dir_path / "surface_beam_modal_coupling.bdf",
             equivalent_beam_model,
         )
-    if needs_sol101 or needs_sol144:
+    if needs_sol101 or (needs_sol144 and not use_caero):
         generated_files["aero_pressure_dmij"] = write_pressure_dmij(
             external_aero_pressure_model or pressure_mapping,
             validation,
@@ -268,17 +305,28 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
             "structure_constraints_modal.bdf",
         )
     if needs_sol144:
-        generated_files["main_sol144"] = write_main_sol144(
-            config,
-            config.output_dir_path / "main_sol144.bdf",
-            "structure_model.bdf",
-            "surface_beam_trim_coupling.bdf",
-            "structure_constraints_trim.bdf",
-            "aero_rigid_mesh.bdf",
-            "aero_trim.bdf",
-            "aero_pressure_dmij.bdf",
-            "spline_coupling.bdf",
-        )
+        if use_caero:
+            generated_files["main_sol144"] = write_main_sol144_caero(
+                config,
+                config.output_dir_path / "main_sol144.bdf",
+                "structure_model_trim.bdf",
+                "surface_beam_trim_coupling.bdf",
+                "structure_constraints_trim.bdf",
+                "caero_aerodynamic_model.bdf",
+                "caero_trim.bdf",
+            )
+        else:
+            generated_files["main_sol144"] = write_main_sol144(
+                config,
+                config.output_dir_path / "main_sol144.bdf",
+                "structure_model.bdf",
+                "surface_beam_trim_coupling.bdf",
+                "structure_constraints_trim.bdf",
+                "aero_rigid_mesh.bdf",
+                "aero_trim.bdf",
+                "aero_pressure_dmij.bdf",
+                "spline_coupling.bdf",
+            )
         generated_files["main_sol144_gui"] = write_main_gui(
             config,
             config.output_dir_path / "main_sol144_gui.bdf",
@@ -298,7 +346,9 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
             config,
             config.diagnostics_dir_path / "structural_element_quality.csv",
         )
-        if needs_sol144:
+        if use_caero and caero_model is not None:
+            generated_files.update(write_caero_diagnostics(caero_model, config.diagnostics_dir_path))
+        if needs_sol144 and not use_caero:
             generated_files["bdf_reference_check_csv"] = write_bdf_reference_check_csv(
                 structural_mesh=structural_mesh,
                 aerodynamic_mesh=aerodynamic_mesh,
@@ -444,6 +494,13 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
         run_result = run_nastran(config.output_dir_path, config, bdf_filename=bdf_filename)
         result.nastran_run = run_result
         op2_path = run_result.output_files.get("op2")
+        if solution == 144 and config.aerodynamic_source == "caero_dlm":
+            f06_path = run_result.output_files.get("f06")
+            if f06_path is not None and f06_path.exists():
+                generated_files["trim_solution_summary_csv"] = write_trim_solution_summary(
+                    f06_path,
+                    config.diagnostics_dir_path / "trim_solution_summary.csv",
+                )
         if solution == 144 and op2_path is not None and op2_path.exists():
             generated_files["displacement_summary_csv"] = write_displacement_summary(
                 op2_path,
@@ -697,8 +754,26 @@ def _run_modal_sensitivity_cases(
     return output_path
 
 
-def run_case(config_path: str | Path, *, run_sol144: bool = False) -> BuildResult:
-    return run_case_from_config(ProjectConfig.from_json(config_path), run_sol144=run_sol144)
+def _apply_solution_override(config: ProjectConfig, solution: str | None) -> None:
+    if solution is None:
+        return
+    normalized = solution.lower()
+    config.analysis_solution = normalized
+    config.sol101_enabled = normalized == "sol101"
+    config.sol103_enabled = normalized == "sol103"
+    config.sol144_enabled = normalized == "sol144"
+    config.validate()
+
+
+def run_case(
+    config_path: str | Path,
+    *,
+    run_sol144: bool = False,
+    solution: str | None = None,
+) -> BuildResult:
+    config = ProjectConfig.from_json(config_path)
+    _apply_solution_override(config, solution)
+    return run_case_from_config(config, run_sol144=run_sol144)
 
 
 def print_case_summary(config_path: str | Path, result: BuildResult) -> None:
@@ -756,12 +831,18 @@ def _parse_args() -> argparse.Namespace:
         default=False,
         help="Generate BDF files and run the enabled Nastran structural solution.",
     )
+    parser.add_argument(
+        "--solution",
+        choices=("sol101", "sol103", "sol144"),
+        default=None,
+        help="Override the structural solution enabled by the configuration file.",
+    )
     return parser.parse_args()
 
 
 def main() -> None:
     args = _parse_args()
-    result = run_case(args.config, run_sol144=args.run)
+    result = run_case(args.config, run_sol144=args.run, solution=args.solution)
     print_case_summary(args.config, result)
 
 

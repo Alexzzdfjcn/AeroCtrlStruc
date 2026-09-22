@@ -2477,6 +2477,8 @@ def augment_with_internal_structure(
                 x_fraction,
                 config,
             )
+            if abs(center_lateral) <= 1.0e-3:
+                center_lateral = 0.0
             skin_thickness = component_by_name[component_name].thickness
             row: list[BeamNode] = []
             for angle in angles:
@@ -2498,11 +2500,14 @@ def augment_with_internal_structure(
                     raise ValueError(
                         f"Fuselage frame clearance exceeds the local radius at station {station}."
                     )
+                node_lateral = center_lateral + internal_radius * cos(angle)
+                if abs(node_lateral) <= 1.0e-9:
+                    node_lateral = 0.0
                 row.append(
                     add_node(
                         _axis_xyz(
                             x,
-                            center_lateral + internal_radius * cos(angle),
+                            node_lateral,
                             center_vertical + internal_radius * sin(angle),
                             config,
                         ),

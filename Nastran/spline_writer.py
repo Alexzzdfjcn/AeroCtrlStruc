@@ -546,7 +546,17 @@ def _write_surface_beam_coupling(
     if beam_model is None or not beam_model.rbe3_connections:
         prefix_lines.append("$ No equivalent beam RBE3 connections were generated.\n")
     else:
+        excluded_refgrids = (
+            getattr(config, "_caero_trim_excluded_rbe3_refgrids", set())
+            if config.aerodynamic_source == "caero_dlm"
+            else set()
+        )
         for connection in beam_model.rbe3_connections:
+            if connection.refgrid in excluded_refgrids:
+                prefix_lines.append(
+                    f"$ RBE3 {connection.eid} omitted: GRID {connection.refgrid} is a CAERO trim support reference.\n"
+                )
+                continue
             add_reject_card_fields(
                 model,
                 [

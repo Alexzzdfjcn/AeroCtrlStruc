@@ -60,7 +60,8 @@ def run_nastran(
         run_dir = bdf_dir
 
     cmd_args = list(config.nastran_command_args)
-    cmd = [executable, bdf_filename] + cmd_args
+    run_stem = f"{bdf_path.stem}_run_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}"
+    cmd = [executable, bdf_filename, f"out={run_stem}"] + cmd_args
 
     timed_out = False
     start_time = time.perf_counter()
@@ -107,7 +108,7 @@ def run_nastran(
         suffix = item.suffix.lower()
         if suffix == ".bdf":
             continue
-        if item.stem != bdf_path.stem or suffix not in tracked_suffixes:
+        if item.stem != run_stem or suffix not in tracked_suffixes:
             continue
         if config.nastran_run_mode == "snapshot":
             dest = run_dir / item.name
@@ -116,7 +117,7 @@ def run_nastran(
         else:
             output_files[suffix.lstrip(".")] = item
 
-    f06_path = output_files.get("f06", run_dir / f"{bdf_path.stem}.f06")
+    f06_path = output_files.get("f06", run_dir / f"{run_stem}.f06")
     if not f06_path.exists():
         raise RuntimeError(
             f"Expected f06 output was not generated: {f06_path}\n"

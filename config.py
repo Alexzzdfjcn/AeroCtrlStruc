@@ -62,6 +62,8 @@ class MassCase:
 @dataclass
 class ProjectConfig:
     input_dat: str
+    analysis_solution: str = ""
+    aerodynamic_source: str = "external_pressure"
     structure_input_dat: str = ""
     aero_aoa_cases: list[dict[str, Any]] = field(default_factory=list)
     output_dir: str = ""
@@ -385,6 +387,24 @@ class ProjectConfig:
     extra_case_control_lines_sol144: list[str] = field(default_factory=list)
     extra_case_control_lines_sol103: list[str] = field(default_factory=list)
     sol144_include_aero_outputs: bool = False
+    trim_case_type: str = ""
+    trim_acceleration_units: float = 1.0
+    caero1_target_chord_length: float = 0.75
+    caero1_target_span_length: float = 0.75
+    caero1_min_chord_panels: int = 2
+    caero1_min_span_panels: int = 2
+    caero1_max_chord_panels: int = 16
+    caero1_max_span_panels: int = 16
+    caero2_axial_station_count: int = 25
+    caero2_cross_section_method: str = "area_equivalent_radius"
+    caero_spline_type: str = "component_surface_spline"
+    caero_id_offset: int = 21000001
+    caero_property_id_offset: int = 22000001
+    caero_aelist_id_offset: int = 23000001
+    caero_set_id_offset: int = 24000001
+    caero_spline_id_offset: int = 25000001
+    caero_coord_id_offset: int = 26000001
+    caero_aefact_id_offset: int = 27000001
     extra_pressure_comments: list[str] = field(default_factory=list)
     # ── Nastran 运行配置 ──
     nastran_executable: str = "nastran"
@@ -398,6 +418,11 @@ class ProjectConfig:
     @classmethod
     def from_dict(cls, data: dict[str, Any], config_path: str | Path | None = None) -> "ProjectConfig":
         payload = dict(data)
+        analysis_solution = str(payload.get("analysis_solution", "")).strip().lower()
+        if analysis_solution:
+            payload["sol101_enabled"] = analysis_solution == "sol101"
+            payload["sol103_enabled"] = analysis_solution == "sol103"
+            payload["sol144_enabled"] = analysis_solution == "sol144"
         use_structured_uxvec = "uxvec_intercpt_value" in payload or "uxvec_extra_fields" in payload
         if "aeparm_variables" not in payload:
             payload["aeparm_variables"] = [
@@ -525,6 +550,45 @@ class ProjectConfig:
             raise ValueError("input_dat must be provided.")
         if not str(self.output_dir).strip():
             raise ValueError("output_dir must be provided.")
+        self.analysis_solution = str(self.analysis_solution).strip().lower()
+        if self.analysis_solution not in {"", "sol101", "sol103", "sol144"}:
+            raise ValueError("analysis_solution must be empty, 'sol101', 'sol103' or 'sol144'.")
+        self.aerodynamic_source = str(self.aerodynamic_source).strip().lower()
+        if self.aerodynamic_source not in {"external_pressure", "caero_dlm"}:
+            raise ValueError("aerodynamic_source must be 'external_pressure' or 'caero_dlm'.")
+        self.trim_case_type = str(self.trim_case_type).strip().lower()
+        if self.trim_case_type not in {"", "symmetric_level_flight_1g"}:
+            raise ValueError("trim_case_type must be empty or 'symmetric_level_flight_1g'.")
+        self.trim_acceleration_units = _normalize_float(
+            self.trim_acceleration_units,
+            field_name="trim_acceleration_units",
+        )
+        if self.trim_acceleration_units <= 0.0:
+            raise ValueError("trim_acceleration_units must be positive.")
+        for field_name in ("caero1_target_chord_length", "caero1_target_span_length"):
+            value = _normalize_float(getattr(self, field_name), field_name=field_name)
+            if value <= 0.0:
+                raise ValueError(f"{field_name} must be positive.")
+            setattr(self, field_name, value)
+        for minimum_name, maximum_name in (
+            ("caero1_min_chord_panels", "caero1_max_chord_panels"),
+            ("caero1_min_span_panels", "caero1_max_span_panels"),
+        ):
+            minimum = int(getattr(self, minimum_name))
+            maximum = int(getattr(self, maximum_name))
+            if minimum <= 0 or maximum < minimum:
+                raise ValueError(f"{minimum_name}/{maximum_name} define an invalid panel range.")
+            setattr(self, minimum_name, minimum)
+            setattr(self, maximum_name, maximum)
+        self.caero2_axial_station_count = int(self.caero2_axial_station_count)
+        if self.caero2_axial_station_count < 3:
+            raise ValueError("caero2_axial_station_count must be at least 3.")
+        self.caero2_cross_section_method = str(self.caero2_cross_section_method).strip().lower()
+        if self.caero2_cross_section_method != "area_equivalent_radius":
+            raise ValueError("Only caero2_cross_section_method='area_equivalent_radius' is supported.")
+        self.caero_spline_type = str(self.caero_spline_type).strip().lower()
+        if self.caero_spline_type != "component_surface_spline":
+            raise ValueError("Only caero_spline_type='component_surface_spline' is supported.")
         self.structure_input_dat = str(self.structure_input_dat).strip()
         if self.uses_dual_grid_inputs and (not self.structure_input_dat or not self.aero_aoa_cases):
             raise ValueError(
@@ -1535,20 +1599,24 @@ class ProjectConfig:
                     "aesurf_variables entries must be objects with id, label, cid1, component_name_1, "
                     "cid2, component_name_2, eff, ldw, crefc, crefs, pllim and pulim."
                 )
-            required_fields = {
-                "id",
-                "label",
-                "cid1",
-                "component_name_1",
-                "cid2",
-                "component_name_2",
-                "eff",
-                "ldw",
-                "crefc",
-                "crefs",
-                "pllim",
-                "pulim",
-            }
+            required_fields = (
+                {"id", "label"}
+                if self.aerodynamic_source == "caero_dlm"
+                else {
+                    "id",
+                    "label",
+                    "cid1",
+                    "component_name_1",
+                    "cid2",
+                    "component_name_2",
+                    "eff",
+                    "ldw",
+                    "crefc",
+                    "crefs",
+                    "pllim",
+                    "pulim",
+                }
+            )
             missing_fields = required_fields.difference(item)
             if missing_fields:
                 raise ValueError(
@@ -1567,8 +1635,12 @@ class ProjectConfig:
                 raise ValueError(f"Duplicate trim label detected across AEPARM/AESTAT/AESURF: {label}")
             if aesurf_id in aesurf_ids:
                 raise ValueError(f"Duplicate AESURF id detected: {aesurf_id}")
-            component_name_1 = str(item["component_name_1"]).strip()
-            component_name_2 = str(item["component_name_2"]).strip()
+            component_name_1 = str(
+                item.get("component_name_1", item.get("left_component", ""))
+            ).strip()
+            component_name_2 = str(
+                item.get("component_name_2", item.get("right_component", ""))
+            ).strip()
             if not component_name_1 or not component_name_2:
                 raise ValueError(
                     f"aesurf_variables[{index}].component_name_1 and component_name_2 must be non-empty."
@@ -1577,17 +1649,17 @@ class ProjectConfig:
                 raise ValueError(
                     f"aesurf_variables[{index}] must reference two different component names."
                 )
-            ldw = str(item["ldw"]).strip().upper()
+            ldw = str(item.get("ldw", "LDW")).strip().upper()
             if ldw not in {"LDW", "NOLDW"}:
                 raise ValueError(f"aesurf_variables[{index}].ldw must be either 'LDW' or 'NOLDW'.")
-            crefc = float(item["crefc"])
-            crefs = float(item["crefs"])
+            crefc = float(item.get("crefc", 1.0))
+            crefs = float(item.get("crefs", 1.0))
             if crefc <= 0.0:
                 raise ValueError(f"aesurf_variables[{index}].crefc must be positive.")
             if crefs <= 0.0:
                 raise ValueError(f"aesurf_variables[{index}].crefs must be positive.")
-            pllim = float(item["pllim"])
-            pulim = float(item["pulim"])
+            pllim = float(item.get("pllim", -1.5707963267948966))
+            pulim = float(item.get("pulim", 1.5707963267948966))
             if pllim >= pulim:
                 raise ValueError(f"aesurf_variables[{index}].pllim must be less than pulim.")
             hmllim = None if item.get("hmllim") is None else float(item["hmllim"])
@@ -1604,11 +1676,11 @@ class ProjectConfig:
                 {
                     "id": aesurf_id,
                     "label": label,
-                    "cid1": int(item["cid1"]),
+                    "cid1": int(item.get("cid1", 0)),
                     "component_name_1": component_name_1,
-                    "cid2": None if item["cid2"] is None else int(item["cid2"]),
+                    "cid2": None if item.get("cid2") is None else int(item["cid2"]),
                     "component_name_2": component_name_2,
-                    "eff": float(item["eff"]),
+                    "eff": float(item.get("eff", 1.0)),
                     "ldw": ldw,
                     "crefc": crefc,
                     "crefs": crefs,

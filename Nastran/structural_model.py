@@ -476,6 +476,26 @@ def write_structural_model_modal(
     )
 
 
+def write_structural_model_trim(
+    mesh: PreparedSurfaceMesh,
+    config: ProjectConfig,
+    output_path: str | Path,
+    beam_model: EquivalentBeamModel | None = None,
+) -> Path:
+    """Write the SOL144 structure with the same calibrated mass model as SOL103."""
+    modal_mass_distribution = resolve_modal_mass_distribution(mesh, beam_model, config)
+    return _write_structural_model_variant(
+        mesh,
+        config,
+        output_path,
+        beam_model,
+        material_density=config.material_properties.density,
+        include_conm2=False,
+        density_comment_label="SOL144 trim shell-mass model",
+        modal_mass_distribution=modal_mass_distribution,
+    )
+
+
 def write_structural_model_gui(
     mesh: PreparedSurfaceMesh,
     config: ProjectConfig,
@@ -617,6 +637,69 @@ def write_structure_constraints_trim(
         )
         card_names = ("PARAM", "SPC1")
     elif support_mode == "free_trim":
+        if config.aerodynamic_source == "caero_dlm":
+            mass_distribution = resolve_modal_mass_distribution(mesh, beam_model, config)
+            total_mass = mass_distribution.total_mass_kg
+            if total_mass <= 0.0:
+                raise ValueError("CAERO free trim requires a positive structural mass model.")
+            mass_cg = tuple(
+                sum(item.mass_kg * item.centroid_xyz[axis] for item in mass_distribution.contributions)
+                / total_mass
+                for axis in range(3)
+            )
+            config.reference_point = mass_cg
+            if beam_model is None:
+                raise ValueError("CAERO free trim requires the internal fuselage beam structure.")
+            node_by_id = {node.nid: node for node in beam_model.beam_nodes}
+            frame_rings = beam_model.fuselage_frame_nodes_by_component.get("fuselage", [])
+            if len(frame_rings) < 3 or not all(frame_rings):
+                raise ValueError("CAERO free trim requires at least three fuselage frame rings.")
+            ring_centers = [
+                tuple(
+                    sum(node_by_id[nid].xyz[axis] for nid in ring) / len(ring)
+                    for axis in range(3)
+                )
+                for ring in frame_rings
+            ]
+            x_min = min(center[0] for center in ring_centers)
+            x_max = max(center[0] for center in ring_centers)
+            target_a = x_min + 0.30 * (x_max - x_min)
+            target_b = x_min + 0.70 * (x_max - x_min)
+            index_a = min(range(len(frame_rings)), key=lambda index: abs(ring_centers[index][0] - target_a))
+            index_b = min(range(len(frame_rings)), key=lambda index: abs(ring_centers[index][0] - target_b))
+            support_a = min(
+                frame_rings[index_a],
+                key=lambda nid: abs(node_by_id[nid].xyz[1]) + abs(node_by_id[nid].xyz[2] - ring_centers[index_a][2]),
+            )
+            support_b = min(
+                frame_rings[index_b],
+                key=lambda nid: abs(node_by_id[nid].xyz[1]) + abs(node_by_id[nid].xyz[2] - ring_centers[index_b][2]),
+            )
+            middle_index = min(range(len(frame_rings)), key=lambda index: abs(ring_centers[index][0] - mass_cg[0]))
+            setattr(config, "_caero_trim_excluded_rbe3_refgrids", {support_a, support_b})
+            reference_grid_id = min(
+                frame_rings[middle_index],
+                key=lambda nid: _distance_squared(node_by_id[nid].xyz, mass_cg),
+            )
+            model.add_suport([support_a, support_b], ["3", "3"])
+            model.add_spc1(config.spc_id, "1246", [support_a])
+            model.add_spc1(config.spc_id, "2", [support_b])
+            model.add_param("GRDPNT", [reference_grid_id])
+            prefix_lines.extend(
+                [
+                    f"$ Mass-model CG = ({mass_cg[0]:.9g}, {mass_cg[1]:.9g}, {mass_cg[2]:.9g}) m\n",
+                    f"$ SUPORT vertical GRID points {support_a}, {support_b} span heave and pitch\n",
+                    "$ SPC components 1/2/4/6 remove the remaining rigid-body motions\n",
+                ]
+            )
+            card_names = ("PARAM", "SPC1", "SUPORT")
+            return write_bulk_include(
+                model,
+                output_path,
+                prefix_lines=prefix_lines,
+                size=resolve_bulk_field_size(config),
+                card_comments=select_card_comments(*card_names),
+            )
         (beam_a, node_a), (beam_b, node_b), (beam_c, node_c) = select_free_trim_support_shell_nodes(
             mesh,
             beam_model,

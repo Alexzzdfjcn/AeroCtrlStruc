@@ -41,8 +41,13 @@ def _config(output_dir: str) -> ProjectConfig:
     )
 
 
-def _write_solver_outputs(cwd: Path, bdf_filename: str) -> None:
-    stem = Path(bdf_filename).stem
+def _output_stem(cmd: list[str]) -> str:
+    out_arg = next((arg for arg in cmd[2:] if arg.lower().startswith("out=")), None)
+    return out_arg.split("=", 1)[1] if out_arg else Path(cmd[1]).stem
+
+
+def _write_solver_outputs(cwd: Path, cmd: list[str]) -> None:
+    stem = _output_stem(cmd)
     (cwd / f"{stem}.f06").write_text("MSC Nastran test output\n* * * END OF JOB * * *\n", encoding="utf-8")
     (cwd / f"{stem}.log").write_text("solver log\n", encoding="utf-8")
     (cwd / f"{stem}.op2").write_bytes(b"op2")
@@ -72,7 +77,7 @@ class RunnerTest(unittest.TestCase):
 
             def _fake_run(cmd, **kwargs):
                 captured_cmd.extend(cmd)
-                _write_solver_outputs(Path(kwargs["cwd"]), cmd[1])
+                _write_solver_outputs(Path(kwargs["cwd"]), cmd)
                 return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
             with (
@@ -83,8 +88,9 @@ class RunnerTest(unittest.TestCase):
 
             self.assertEqual(bdf_dir, result.run_dir)
             self.assertFalse((bdf_dir / config.nastran_output_subdir).exists())
-            self.assertEqual(bdf_dir / "main_sol144.f06", result.output_files["f06"])
-            self.assertEqual(bdf_dir / "main_sol144.log", result.output_files["log"])
+            self.assertTrue(result.output_files["f06"].name.startswith("main_sol144_run_"))
+            self.assertTrue(result.output_files["log"].name.startswith("main_sol144_run_"))
+            self.assertTrue(any(arg.lower().startswith("out=main_sol144_run_") for arg in captured_cmd))
             self.assertTrue(all(not arg.lower().startswith("sdirectory=") for arg in captured_cmd))
             self.assertTrue(all(not arg.lower().startswith("sdir=") for arg in captured_cmd))
 
@@ -100,7 +106,7 @@ class RunnerTest(unittest.TestCase):
 
             def _fake_run(cmd, **kwargs):
                 captured_cmd.extend(cmd)
-                _write_solver_outputs(Path(kwargs["cwd"]), cmd[1])
+                _write_solver_outputs(Path(kwargs["cwd"]), cmd)
                 return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
             with (
@@ -111,8 +117,8 @@ class RunnerTest(unittest.TestCase):
 
             self.assertEqual(bdf_dir / config.nastran_output_subdir, result.run_dir.parent)
             self.assertTrue(result.run_dir.exists())
-            self.assertEqual(result.run_dir / "main_sol144.f06", result.output_files["f06"])
-            self.assertEqual(result.run_dir / "main_sol144.op2", result.output_files["op2"])
+            self.assertTrue(result.output_files["f06"].name.startswith("main_sol144_run_"))
+            self.assertTrue(result.output_files["op2"].name.startswith("main_sol144_run_"))
             self.assertIn("sdirectory=D:/SCRATCH", captured_cmd)
 
     def test_config_rejects_invalid_nastran_run_mode(self) -> None:
@@ -129,7 +135,10 @@ class RunnerTest(unittest.TestCase):
 
             def _fake_run(cmd, **kwargs):
                 cwd = Path(kwargs["cwd"])
-                (cwd / "main_sol144.f06").write_text("MAIN: Exception access violation\n", encoding="utf-8")
+                (cwd / f"{_output_stem(cmd)}.f06").write_text(
+                    "MAIN: Exception access violation\n",
+                    encoding="utf-8",
+                )
                 return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
             with (

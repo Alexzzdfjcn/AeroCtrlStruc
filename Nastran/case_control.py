@@ -177,6 +177,53 @@ def write_main_sol144(
     )
 
 
+def write_main_sol144_caero(
+    config: ProjectConfig,
+    output_path: str | Path,
+    structure_filename: str,
+    surface_beam_trim_coupling_filename: str,
+    structure_constraints_filename: str,
+    caero_filename: str,
+    trim_filename: str,
+) -> Path:
+    """Write the conventional CAERO1/CAERO2 free-flight SOL144 deck."""
+    case_control_lines = [
+        "ECHO = NONE",
+        "SUBCASE 1",
+        f"  TRIM = {config.trim_id}",
+        f"  SPC = {config.spc_id}",
+        f"  METHOD = {config.eigrl_id}",
+        "  DISPLACEMENT(PLOT) = ALL",
+        "  STRESS = ALL",
+        "  FORCE = ALL",
+        "  AEROF = ALL",
+        "  APRES = ALL",
+    ]
+    if config.active_mass_case and config.fuselage_frame_mass_distribution == "distributed_element_nsm":
+        case_control_lines.append(f"  NSM = {config.modal_nsm_set_id}")
+    case_control_lines.extend(config.extra_case_control_lines_sol144)
+    bulk_lines = [
+        _param_post_line(config),
+        _eigrl_line(config),
+        f"{'PARAM':<8}{'K6ROT':<8}{100.0:>8.1f}",
+        f"{'PARAM':<8}{'BAILOUT':<8}{-1:>8}",
+        "MDLPRM,MLTSPLIN,1",
+        f"INCLUDE '{structure_filename}'",
+        f"INCLUDE '{surface_beam_trim_coupling_filename}'",
+        f"INCLUDE '{structure_constraints_filename}'",
+        f"INCLUDE '{caero_filename}'",
+        f"INCLUDE '{trim_filename}'",
+    ]
+    return write_case_control_deck(
+        output_path,
+        sol=144,
+        title=f"{config.resolved_case_name} CAERO static aeroelastic trim",
+        executive_lines=config.executive_lines_sol144,
+        case_control_lines=case_control_lines,
+        bulk_lines=bulk_lines,
+    )
+
+
 def write_main_gui(
     config: ProjectConfig,
     output_path: str | Path,
