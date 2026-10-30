@@ -2,18 +2,18 @@
   "input_dat": "",
   "input_mesh": "data/MA37/MA37_5.0.cas",
   "input_format": "fluent_ascii_case",
-  "analysis_solution": "sol103_then_sol144",
+  "analysis_solution": "skin_flange_connection_revision",
   "fuselage_longitudinal_box_enabled": true,
   "fuselage_longitudinal_box_thickness": 0.004,
   "fuselage_longitudinal_box_target_edge": 0.3,
   "fuselage_longitudinal_box_stringer_spacing": 0.5,
   "fuselage_aft_bulkhead_enabled": true,
   "fuselage_aft_bulkhead_comparison_enabled": false,
-  "nastran_cleanup_previous_results": true,
+  "nastran_cleanup_previous_results": false,
   "aerodynamic_source": "caero_dlm",
   "structure_input_dat": "",
   "aero_aoa_cases": [],
-  "output_dir": "output/MA37_analysis",
+  "output_dir": "output/MA37_skin_flange_connection_sol103",
   "unit_system": "SI",
   "reference_point": [
     0,
@@ -50,7 +50,7 @@
     "density": 2700,
     "shear_modulus": null
   },
-  "active_mass_case": "reference_79t",
+  "active_mass_case": "",
   "mass_cases": {
     "reference_79t": {
       "target_total_mass_kg": 79000,
@@ -638,9 +638,11 @@
   "extra_pressure_comments": [
     "External aerodynamic trim cards are written to aero_trim.bdf and three-direction equivalent nodal forces are written as DMIK matrices in aero_pressure_dmij.bdf."
   ],
-  "nastran_executable": "nastran",
+  "nastran_executable": "D:/Program Files/MSC.Software/MSC_Nastran/2024.1/bin/nastran.EXE",
   "nastran_command_args": [
-    "memory=8gb"
+    "memory=4gb",
+    "smp=8",
+    "sysfield=mapio=no,report=yes,timing=yes"
   ],
   "nastran_timeout_seconds": 18000,
   "nastran_run_mode": "in_place",
@@ -688,5 +690,10 @@
   "sol144_iter_parameter_override": true,
   "trim_acceleration_units": 0.10197162129779283,
   "aeros_reference_method": "main_wing_planform",
-  "aeros_reference_origin": "structural_cg"
+  "aeros_reference_origin": "structural_cg",
+  "skin_flange_connection_revision": {
+    "source_result_dir": "output/MA37_internal_plate_revised_Ma4_AoA10",
+    "normal_modes": 50,
+    "modal_shift_scale_hz": 8
+  }
 }

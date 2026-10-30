@@ -88,6 +88,7 @@ class ProjectConfig:
     internal_plate_revision: dict[str, Any] = field(default_factory=dict)
     skinless_mass_retained_sol103: dict[str, Any] = field(default_factory=dict)
     beam_plate_concept_sol103: dict[str, Any] = field(default_factory=dict)
+    skin_flange_connection_revision: dict[str, Any] = field(default_factory=dict)
     equivalent_plate_structure: dict[str, Any] = field(default_factory=dict)
     sol144_load_epsilon_limit: float = 1e-6
     structure_stiffness_verification: dict[str, Any] = field(default_factory=dict)
@@ -650,6 +651,10 @@ class ProjectConfig:
         return self.trim_variables
 
     def validate(self) -> None:
+        if self.analysis_solution == 'skin_flange_connection_revision':
+            from Nastran.skin_flange_sol103 import settings
+            settings(self)
+            return
         if self.nastran_run_mode not in {"in_place", "snapshot"}:
             raise ValueError("nastran_run_mode must be either 'in_place' or 'snapshot'.")
         # Fixed case outputs supersede historical timestamp snapshots.

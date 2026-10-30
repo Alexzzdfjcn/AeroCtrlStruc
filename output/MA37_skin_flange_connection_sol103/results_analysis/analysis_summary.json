@@ -1,0 +1,282 @@
+{
+  "status": "PASS",
+  "native_status": "PASS",
+  "numerical_status": "PASS",
+  "engineering_status": "REVIEWED_WITH_GEOMETRIC_OFFSET_LIMITATIONS",
+  "source": "E:\\Project\\PanxDissertation\\AeroCtrlStruc\\output\\MA37_internal_plate_revised_Ma4_AoA10\\structure.bdf",
+  "run_requested": true,
+  "solver_calls": 1,
+  "final_case": "sol103",
+  "final_directory": "E:\\Project\\PanxDissertation\\AeroCtrlStruc\\output\\MA37_skin_flange_connection_sol103\\sol103",
+  "mass_basis": "SOURCE_3D_STRUCTURAL_SELF_WEIGHT",
+  "normal_modes": 50,
+  "normalization": "MASS",
+  "modal_shift_scale_hz": 8,
+  "adoption_status": "STRUCTURAL_CONNECTION_REVISION_ONLY",
+  "input_status": "PASS",
+  "connections": {
+    "status": "PASS",
+    "actions": {
+      "REPLACED": 13900,
+      "REMOVED": 369,
+      "ADDED": 68
+    },
+    "original_skin_connections": 14269,
+    "retained_internal_connections": 5751,
+    "removed_nonmaterial_grids": [
+      11017907,
+      11017911,
+      11017917,
+      11017921,
+      11017927,
+      11017931,
+      11017937,
+      11017941
+    ],
+    "skin_triangles": 14562,
+    "maximum_gap_m": 0.3821441536634475,
+    "maximum_condition_number": 14.041704499644545,
+    "maximum_rigid_motion_error": 1.1854353814524062e-14,
+    "non_skin_internal_ref_nodes_not_overconstrained": 16,
+    "relative_component_motion": {
+      "status": "PASS",
+      "global_rigid_motion_residual": 4.854101585637977e-13,
+      "material_components": 24,
+      "constraint_rank": 138,
+      "expected_constraint_rank": 138,
+      "admissible_rigid_motions": 6
+    },
+    "protected_structure": {
+      "status": "PASS",
+      "material_elements": 72740,
+      "unchanged_grid_coordinates": 44295
+    },
+    "gap_statistics_m": {
+      "body_outer_frame_edge": {
+        "count": 1420,
+        "minimum": 0.0013149826905671247,
+        "median": 0.07592772386593469,
+        "maximum": 0.3821441536634475
+      },
+      "web_flange": {
+        "count": 12548,
+        "minimum": 0.024999125873510962,
+        "median": 0.041688245514782236,
+        "maximum": 0.10690868234632946
+      }
+    }
+  },
+  "mass_properties": {
+    "mass_kg": 23489.480352496765,
+    "cg_m": [
+      16.116257799314393,
+      0.000019719483921594354,
+      0.38102081575081886
+    ],
+    "inertia_cg_kg_m2": [
+      [
+        88267.20095526124,
+        104.2315301162261,
+        -16473.658144500165
+      ],
+      [
+        104.2315301162261,
+        1604808.4981037797,
+        48.5479953681388
+      ],
+      [
+        -16473.658144500165,
+        48.5479953681388,
+        1626460.2213491471
+      ]
+    ],
+    "integration_method": "MATERIAL_VOLUME_WITH_BEAM_CENTROID_OFFSETS",
+    "native_grdpnt_status": "PASS",
+    "property_mass_kg": {
+      "1": 49.0860267299998,
+      "2": 1986.076473928173,
+      "3": 26.483281325007756,
+      "4": 101.19557598129792,
+      "5": 53.3860955634022,
+      "6": 211.51332109779193,
+      "7": 26.48328353956271,
+      "8": 101.19610186864766,
+      "9": 53.38634474192256,
+      "10": 211.51143455002526,
+      "13000005": 7450.716681386355,
+      "13000006": 4530.3482620891555,
+      "13000007": 1222.0397418905436,
+      "13000008": 1825.4980256063693,
+      "13000009": 55.58486924277749,
+      "13000010": 71.92683358473347,
+      "13000012": 981.5389494599883,
+      "13000014": 17.358650884952194,
+      "13000015": 15.440833619571483,
+      "13000018": 7.01671752871906,
+      "13000019": 8.432687531522625,
+      "13000022": 122.96623401839251,
+      "13000024": 1125.5855835685225,
+      "13000026": 2609.400705088571,
+      "13000027": 188.64276832603065,
+      "13000028": 32.94634523738538,
+      "13000029": 296.06025101487666,
+      "13000030": 107.65827309182853
+    }
+  },
+  "elapsed_seconds": 46.05495100002736,
+  "modal": {
+    "status": "PASS",
+    "modal_check": {
+      "status": "PASS",
+      "mode_counts": {
+        "RIGID_BODY": 6,
+        "ELASTIC": 44
+      },
+      "rigid_motion_rank": 6,
+      "rigid_to_elastic_frequency_ratio": 0.0000648979211047695
+    },
+    "native_warning_status": "NO_UNRESOLVED_MESSAGES",
+    "native_mass_properties": {
+      "mass_kg": 23489.48,
+      "cg_m": [
+        16.116257150009282,
+        0.00001971948293448812,
+        0.3810208229386091
+      ],
+      "inertia_cg_kg_m2": [
+        [
+          88175.05086496078,
+          104.20817675838717,
+          -16472.204716302746
+        ],
+        [
+          104.20817675838717,
+          1604631.273523706,
+          48.314628997593495
+        ],
+        [
+          -16472.204716302746,
+          48.314628997593495,
+          1626308.4026404768
+        ]
+      ],
+      "source": "NATIVE_F06_MO_PRINTED_MATRIX",
+      "source_f06": "E:\\Project\\PanxDissertation\\AeroCtrlStruc\\output\\MA37_skin_flange_connection_sol103\\sol103\\main_sol103.f06"
+    },
+    "mass_checks": [
+      {
+        "variant": "skin_flange_connection_revision",
+        "quantity": "mass_kg",
+        "ledger": 23489.480352496765,
+        "native": 23489.48,
+        "relative_difference": 1.5006579959523282e-8,
+        "metric": "RELATIVE_EUCLIDEAN_NORM",
+        "limit": 0.001,
+        "status": "PASS"
+      },
+      {
+        "variant": "skin_flange_connection_revision",
+        "quantity": "cg_m",
+        "ledger": [
+          16.116257799314393,
+          0.000019719483921594354,
+          0.38102081575081886
+        ],
+        "native": [
+          16.116257150009282,
+          0.00001971948293448812,
+          0.3810208229386091
+        ],
+        "relative_difference": 4.0280039214625447e-8,
+        "metric": "RELATIVE_EUCLIDEAN_NORM",
+        "limit": 0.001,
+        "status": "PASS"
+      },
+      {
+        "variant": "skin_flange_connection_revision",
+        "quantity": "inertia_cg_kg_m2",
+        "ledger": [
+          [
+            88267.20095526124,
+            104.2315301162261,
+            -16473.658144500165
+          ],
+          [
+            104.2315301162261,
+            1604808.4981037797,
+            48.5479953681388
+          ],
+          [
+            -16473.658144500165,
+            48.5479953681388,
+            1626460.2213491471
+          ]
+        ],
+        "native": [
+          [
+            88175.05086496078,
+            104.20817675838717,
+            -16472.204716302746
+          ],
+          [
+            104.20817675838717,
+            1604631.273523706,
+            48.314628997593495
+          ],
+          [
+            -16472.204716302746,
+            48.314628997593495,
+            1626308.4026404768
+          ]
+        ],
+        "relative_difference": 0.00010972246923544239,
+        "metric": "RELATIVE_FROBENIUS_NORM",
+        "limit": 0.001,
+        "status": "PASS"
+      }
+    ]
+  },
+  "reused_native": false,
+  "source_preservation_status": "PASS",
+  "shape_review": {
+    "status": "VISUAL_REVIEWED",
+    "reviewed_elastic_orders": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20
+    ],
+    "reviewed_products": [
+      "modal_overview.png",
+      "elastic_mode_01.png",
+      "model_3d.png",
+      "local_skin_interfaces.png",
+      "elastic_mode_09.png",
+      "elastic_mode_15.png",
+      "elastic_mode_18.png"
+    ],
+    "conclusion": "前20阶弹性位移和能量分布可解释：原生MODE 7～9为X≈28.3 m尾端壳面局部鼓动，MODE 10/11为左右主翼同相/反相面外弯曲；MODE 15/17以尾翼壳面局部响应为主，MODE 19/21含翼尾和机身耦合，MODE 23/24为翼面局部壳振动。未发现额外近零组件机构。该判断仅对应当前三维数值结构；继承模型的0.382 m最大机身连接偏置较大，接头几何真实性尚未验证，不能据本次模态通过宣称全机工程模型已完全验证。"
+  },
+  "native_revision_runs": 3,
+  "superseded_attempts_note": "前两次为本轮连接修正过程结果，已由当前同部件蒙皮/外缘规则的最终输入和原生结果替代，不作为交付模态。",
+  "gui": {
+    "bdf": "E:/Project/PanxDissertation/AeroCtrlStruc/output/MA37_skin_flange_connection_sol103/sol103/main_sol103.bdf",
+    "op2": "E:/Project/PanxDissertation/AeroCtrlStruc/output/MA37_skin_flange_connection_sol103/sol103/main_sol103.op2"
+  }
+}
