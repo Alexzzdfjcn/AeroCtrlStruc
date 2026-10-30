@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from Nastran.output_layout import open_result, read_result_text
+
 import csv
 import shutil
 import unittest
@@ -593,7 +595,7 @@ class BdfWriterTest(unittest.TestCase):
                 config,
                 Path(temp_dir) / "modal_mass_properties.csv",
             )
-            summary_text = summary_path.read_text(encoding="utf-8")
+            summary_text = read_result_text(summary_path, encoding="utf-8")
             self.assertIn("nsm_mass_kg", summary_text)
             self.assertIn("conm2_mass_kg", summary_text)
             self.assertIn(",100.0,", summary_text)
@@ -694,9 +696,9 @@ class BdfWriterTest(unittest.TestCase):
                 beam_model,
                 Path(temp_dir) / "internal_structure_summary.csv",
             )
-            self.assertIn(str(config.internal_structure_grid_id_offset), structure_path.read_text(encoding="utf-8"))
-            self.assertIn(str(config.internal_structure_rbe3_id_offset), coupling_path.read_text(encoding="utf-8"))
-            self.assertIn("elements,33", summary_path.read_text(encoding="utf-8"))
+            self.assertIn(str(config.internal_structure_grid_id_offset), read_result_text(structure_path, encoding="utf-8"))
+            self.assertIn(str(config.internal_structure_rbe3_id_offset), read_result_text(coupling_path, encoding="utf-8"))
+            self.assertIn("elements,33", read_result_text(summary_path, encoding="utf-8"))
 
     def test_refined_fuselage_has_sixteen_frames_twelve_longerons_and_five_bulkheads(self) -> None:
         with _workspace_temp_dir("bdf_refined_fuselage_structure_") as temp_dir:
@@ -842,8 +844,8 @@ class BdfWriterTest(unittest.TestCase):
                 Path(temp_dir) / "surface_beam_modal_coupling.bdf",
                 beam_model,
             )
-            structure_text = structure_path.read_text(encoding="utf-8")
-            coupling_text = coupling_path.read_text(encoding="utf-8")
+            structure_text = read_result_text(structure_path, encoding="utf-8")
+            coupling_text = read_result_text(coupling_path, encoding="utf-8")
             self.assertIn("CBEAM", structure_text)
             self.assertIn("PBEAM", structure_text)
             self.assertNotIn("CONM2", structure_text)
@@ -856,7 +858,7 @@ class BdfWriterTest(unittest.TestCase):
                 coupling_path.name,
                 "structure_constraints_modal.bdf",
             )
-            sol103_text = sol103_path.read_text(encoding="utf-8")
+            sol103_text = read_result_text(sol103_path, encoding="utf-8")
             self.assertIn("EIGRL,1,,,30,,,,MASS", sol103_text)
             self.assertNotIn("AERO", sol103_text)
             self.assertNotIn("SPLINE6", sol103_text)
@@ -1206,9 +1208,9 @@ class BdfWriterTest(unittest.TestCase):
             load_path = write_tail_root_load_path_csv(
                 beam_model, Path(temp_dir) / "tail_root_load_path.csv"
             )
-            with summary_path.open("r", encoding="utf-8", newline="") as file:
+            with open_result(summary_path, "r", encoding="utf-8", newline="") as file:
                 summary_rows = list(csv.DictReader(file))
-            with load_path.open("r", encoding="utf-8", newline="") as file:
+            with open_result(load_path, "r", encoding="utf-8", newline="") as file:
                 load_rows = list(csv.DictReader(file))
             self.assertEqual(7, len(summary_rows))
             self.assertTrue(all(row["status"] == "PASS" for row in summary_rows))
@@ -1249,7 +1251,7 @@ class BdfWriterTest(unittest.TestCase):
                 config,
                 diagnostics_dir / "modal_mode_classification.csv",
             )
-            with output_path.open("r", encoding="utf-8", newline="") as file:
+            with open_result(output_path, "r", encoding="utf-8", newline="") as file:
                 row = next(csv.DictReader(file))
             self.assertEqual("local_internal_structure", row["classification"])
             self.assertEqual("FAIL", row["status"])
@@ -1274,7 +1276,7 @@ class BdfWriterTest(unittest.TestCase):
                 "aero_pressure_dmij.bdf",
                 "spline_coupling.bdf",
             )
-            filtered_text = filtered_path.read_text(encoding="utf-8")
+            filtered_text = read_result_text(filtered_path, encoding="utf-8")
             self.assertNotIn("AEROF", filtered_text)
             self.assertNotIn("APRES", filtered_text)
             self.assertIn("STRESS = ALL", filtered_text)
@@ -1291,7 +1293,7 @@ class BdfWriterTest(unittest.TestCase):
                 "aero_pressure_dmij.bdf",
                 "spline_coupling.bdf",
             )
-            enabled_text = enabled_path.read_text(encoding="utf-8")
+            enabled_text = read_result_text(enabled_path, encoding="utf-8")
             self.assertIn("AEROF = ALL", enabled_text)
             self.assertIn("APRES = ALL", enabled_text)
 
@@ -1335,7 +1337,7 @@ class BdfWriterTest(unittest.TestCase):
                 diagnostics_dir=Path(temp_dir) / "diagnostics",
             )
 
-            csv_text = csv_path.read_text(encoding="utf-8")
+            csv_text = read_result_text(csv_path, encoding="utf-8")
             self.assertIn("section VSLIST structural elements -> CTRIA3/CQUAD4", csv_text)
             self.assertNotIn("section VSLIST aerodynamic elements -> AETRIA3/AEQUAD4", csv_text)
             self.assertNotIn(",FAIL,", csv_text)
@@ -1461,11 +1463,11 @@ class BdfWriterTest(unittest.TestCase):
             self.assertEqual(len(structure_model.elements), len(structure_gui_model.elements))
             self.assertEqual(0, len(structure_gui_model.masses))
             self.assertFalse(
-                any(line.startswith("CONM2") for line in structure_gui_path.read_text(encoding="utf-8").splitlines())
+                any(line.startswith("CONM2") for line in read_result_text(structure_gui_path, encoding="utf-8").splitlines())
             )
-            self.assertIn("structure_model_gui.bdf", gui_path.read_text(encoding="utf-8"))
+            self.assertIn("structure_model_gui.bdf", read_result_text(gui_path, encoding="utf-8"))
 
-            structure_text = structure_path.read_text(encoding="utf-8")
+            structure_text = read_result_text(structure_path, encoding="utf-8")
             self.assertIn("GRID", structure_text)
             self.assertNotIn("GRID*", structure_text)
             self.assertNotIn("PARAM", structure_text)
@@ -1484,7 +1486,7 @@ class BdfWriterTest(unittest.TestCase):
             _assert_aligned_comment(self, structure_text, "PBAR", ["PID", "MID", "A", "I1"])
             _assert_aligned_comment(self, structure_text, "CONM2", ["EID", "G", "CID", "M"])
 
-            structure_modal_text = structure_modal_path.read_text(encoding="utf-8")
+            structure_modal_text = read_result_text(structure_modal_path, encoding="utf-8")
             self.assertIn("GRID", structure_modal_text)
             self.assertNotIn("PARAM", structure_modal_text)
             self.assertNotIn("GRDPNT", structure_modal_text)
@@ -1503,7 +1505,7 @@ class BdfWriterTest(unittest.TestCase):
             _assert_aligned_comment(self, structure_modal_text, "GRID", ["NID", "CP", "X1", "X2", "X3"])
             _assert_aligned_comment(self, structure_modal_text, "PBAR", ["PID", "MID", "A", "I1"])
 
-            constraints_spc_text = constraints_spc_path.read_text(encoding="utf-8")
+            constraints_spc_text = read_result_text(constraints_spc_path, encoding="utf-8")
             self.assertIn("SPC1", constraints_spc_text)
             self.assertNotIn("SUPORT", constraints_spc_text)
             self.assertNotIn("PARAM", constraints_spc_text)
@@ -1512,7 +1514,7 @@ class BdfWriterTest(unittest.TestCase):
             self.assertTrue(any(line.startswith("SPC1") and "246" in line for line in constraints_spc_text.splitlines()))
             _assert_aligned_comment(self, constraints_spc_text, "SPC1", ["SID", "C", "G1"])
 
-            constraints_trim_text = constraints_trim_path.read_text(encoding="utf-8")
+            constraints_trim_text = read_result_text(constraints_trim_path, encoding="utf-8")
             self.assertIn("PARAM", constraints_trim_text)
             self.assertIn("GRDPNT", constraints_trim_text)
             self.assertIn("SPC1", constraints_trim_text)
@@ -1523,14 +1525,14 @@ class BdfWriterTest(unittest.TestCase):
             _assert_aligned_comment(self, constraints_trim_text, "PARAM", ["N", "V1"])
             _assert_aligned_comment(self, constraints_trim_text, "SPC1", ["SID", "C", "G1"])
 
-            constraints_modal_text = constraints_modal_path.read_text(encoding="utf-8")
+            constraints_modal_text = read_result_text(constraints_modal_path, encoding="utf-8")
             self.assertIn("SPC1", constraints_modal_text)
             self.assertNotIn("SUPORT", constraints_modal_text)
             self.assertNotIn("PARAM", constraints_modal_text)
             self.assertNotIn("20", constraints_modal_text)
             _assert_aligned_comment(self, constraints_modal_text, "SPC1", ["SID", "C", "G1"])
 
-            aero_text = aero_path.read_text(encoding="utf-8")
+            aero_text = read_result_text(aero_path, encoding="utf-8")
             self.assertIn("AEROS", aero_text)
             self.assertIn("AEGRID", aero_text)
             self.assertIn("AETRIA3", aero_text)
@@ -1539,7 +1541,7 @@ class BdfWriterTest(unittest.TestCase):
             _assert_aligned_comment(self, aero_text, "AEROS", ["ACSID", "RCSID", "CREF", "BREF"])
             _assert_aligned_comment(self, aero_text, "AEGRID", ["ID", "CP", "X", "Y", "Z"])
 
-            trim_text = trim_path.read_text(encoding="utf-8")
+            trim_text = read_result_text(trim_path, encoding="utf-8")
             self.assertNotIn("AEPARM", trim_text)
             self.assertIn("AESTAT", trim_text)
             self.assertIn("UXVEC", trim_text)
@@ -1571,7 +1573,7 @@ class BdfWriterTest(unittest.TestCase):
             self.assertNotIn("INTERCPT", trim_lines[trim_line_index])
             self.assertNotIn("URDD", trim_text)
 
-            pressure_text = pressure_path.read_text(encoding="utf-8")
+            pressure_text = read_result_text(pressure_path, encoding="utf-8")
             self.assertIn("DMIJ", pressure_text)
             self.assertNotIn("AEPARM", pressure_text)
             self.assertNotIn("UXVEC", pressure_text)
@@ -1584,7 +1586,7 @@ class BdfWriterTest(unittest.TestCase):
             self.assertNotIn("$REJECT_LINES", pressure_text)
             _assert_aligned_comment(self, pressure_text, "DMIJ", ["NAME", "0", "IFO", "TIN"])
 
-            spline_text = spline_path.read_text(encoding="utf-8")
+            spline_text = read_result_text(spline_path, encoding="utf-8")
             self.assertIn("AELIST", spline_text)
             self.assertIn("SET1", spline_text)
             self.assertIn("SPLINE6", spline_text)
@@ -1597,7 +1599,7 @@ class BdfWriterTest(unittest.TestCase):
             _assert_aligned_comment(self, spline_text, "SET1", ["SID", "ID1", "ID2"])
             _assert_aligned_comment(self, spline_text, "SPLINE6", ["EID", "CAERO", "AELIST"])
 
-            surface_beam_rbe3_text = surface_beam_rbe3_path.read_text(encoding="utf-8")
+            surface_beam_rbe3_text = read_result_text(surface_beam_rbe3_path, encoding="utf-8")
             self.assertIn("RBE3", surface_beam_rbe3_text)
             self.assertNotIn("AELIST", surface_beam_rbe3_text)
             self.assertNotIn("SPLINE6", surface_beam_rbe3_text)
@@ -1623,14 +1625,14 @@ class BdfWriterTest(unittest.TestCase):
                     )
                 )
 
-            surface_beam_trim_text = surface_beam_trim_path.read_text(encoding="utf-8")
+            surface_beam_trim_text = read_result_text(surface_beam_trim_path, encoding="utf-8")
             self.assertIn("RBE3", surface_beam_trim_text)
             self.assertIn("123456", surface_beam_trim_text)
             self.assertNotIn("$REJECT_CARDS", surface_beam_trim_text)
             self.assertNotIn("$REJECT_LINES", surface_beam_trim_text)
             _assert_aligned_comment(self, surface_beam_trim_text, "RBE3", ["EID", "", "REFG", "REFC"])
 
-            surface_beam_modal_text = surface_beam_modal_path.read_text(encoding="utf-8")
+            surface_beam_modal_text = read_result_text(surface_beam_modal_path, encoding="utf-8")
             self.assertIn("RBE3", surface_beam_modal_text)
             self.assertNotIn("RBE2", surface_beam_modal_text)
             self.assertNotIn("$REJECT_CARDS", surface_beam_modal_text)
@@ -1673,7 +1675,7 @@ class BdfWriterTest(unittest.TestCase):
                 if connection.component_name == "body":
                     self.assertTrue(set(connection.independent_nids) <= constrained_modal_shell_nids)
 
-            sol101_text = sol101_path.read_text(encoding="utf-8")
+            sol101_text = read_result_text(sol101_path, encoding="utf-8")
             self.assertIn("SOL 101", sol101_text)
             self.assertIn("SPC = 1", sol101_text)
             self.assertRegex(sol101_text, r"PARAM\s+POST\s+-1")
@@ -1686,7 +1688,7 @@ class BdfWriterTest(unittest.TestCase):
             self.assertEqual(["PARAM", "POST", "-1"], sol101_lines[sol101_lines.index("BEGIN BULK") + 1].split())
             self.assertTrue(sol101_lines[sol101_lines.index("BEGIN BULK") + 2].startswith("INCLUDE"))
 
-            sol103_text = sol103_path.read_text(encoding="utf-8")
+            sol103_text = read_result_text(sol103_path, encoding="utf-8")
             self.assertIn("SOL 103", sol103_text)
             self.assertNotIn("SPC = 1", sol103_text)
             self.assertIn(f"METHOD = {config.eigrl_id}", sol103_text)
@@ -1709,7 +1711,7 @@ class BdfWriterTest(unittest.TestCase):
             self.assertEqual(["PARAM", "POST", "-1"], sol103_lines[sol103_lines.index("BEGIN BULK") + 1].split())
             self.assertTrue(sol103_lines[sol103_lines.index("BEGIN BULK") + 2].startswith("INCLUDE"))
 
-            sol144_text = sol144_path.read_text(encoding="utf-8")
+            sol144_text = read_result_text(sol144_path, encoding="utf-8")
             self.assertIn("SOL 144", sol144_text)
             self.assertIn(f"AECONFIG = {config.aeconfig_name}", sol144_text)
             self.assertIn("TRIM = 1", sol144_text)
@@ -1770,7 +1772,7 @@ class BdfWriterTest(unittest.TestCase):
             )
 
             for path in (sol101_path, sol103_path, sol144_path):
-                text = path.read_text(encoding="utf-8")
+                text = read_result_text(path, encoding="utf-8")
                 lines = text.splitlines()
                 self.assertEqual(["PARAM", "POST", "0"], lines[lines.index("BEGIN BULK") + 1].split())
 
@@ -1811,17 +1813,17 @@ class BdfWriterTest(unittest.TestCase):
             self.assertIsNotNone(result.aerodynamic_dataset)
             self.assertIsNotNone(result.aerodynamic_mesh)
             self.assertIsNotNone(result.external_aero_pressure_model)
-            self.assertIn("parsed_structure_dataset", result.generated_files)
-            self.assertIn("parsed_aero_reference_dataset", result.generated_files)
+            self.assertNotIn("parsed_structure_dataset", result.generated_files)
+            self.assertNotIn("parsed_aero_reference_dataset", result.generated_files)
             self.assertIn("main_sol144", result.generated_files)
-            self.assertIn("main_sol144_gui", result.generated_files)
-            self.assertIn("structure_model_gui", result.generated_files)
+            self.assertNotIn("main_sol144_gui", result.generated_files)
+            self.assertNotIn("structure_model_gui", result.generated_files)
             self.assertNotIn("main_sol101", result.generated_files)
             self.assertNotIn("main_sol103", result.generated_files)
             self.assertFalse((Path(config.output_dir) / "main_sol101.bdf").exists())
             self.assertFalse((Path(config.output_dir) / "main_sol103.bdf").exists())
 
-            trim_text = (Path(config.output_dir) / "aero_trim.bdf").read_text(encoding="utf-8")
+            trim_text = read_result_text(Path(config.output_dir) / "aero_trim.bdf", encoding="utf-8")
             trim_lines = trim_text.splitlines()
             self.assertIn("AESTAT", trim_text)
             self.assertIn("ANGLEA", trim_text)
@@ -1850,21 +1852,21 @@ class BdfWriterTest(unittest.TestCase):
             self.assertIn("ANGLEA", trim_lines[trim_line_index])
             self.assertNotIn("AOA_EXT", trim_lines[trim_line_index])
 
-            pressure_text = (Path(config.output_dir) / "aero_pressure_dmij.bdf").read_text(encoding="utf-8")
+            pressure_text = read_result_text(Path(config.output_dir) / "aero_pressure_dmij.bdf", encoding="utf-8")
             self.assertIn("DMIJ", pressure_text)
             self.assertIn("CFD0000", pressure_text)
             self.assertIn("CFD0005", pressure_text)
             self.assertNotIn("label=INTERCPT", pressure_text)
             self.assertNotIn("label=ANGLEA", pressure_text)
 
-            diagnostics_dir = Path(config.output_dir) / "diagnostics"
+            diagnostics_dir = Path(config.output_dir) / "results_analysis"
             anglea_summary_path = diagnostics_dir / "anglea_linearization_summary.csv"
             self.assertTrue(anglea_summary_path.exists())
-            anglea_summary_text = anglea_summary_path.read_text(encoding="utf-8")
+            anglea_summary_text = read_result_text(anglea_summary_path, encoding="utf-8")
             self.assertIn("10.0", anglea_summary_text)
             self.assertIn("15.0", anglea_summary_text)
 
-            spline_text = (Path(config.output_dir) / "spline_coupling.bdf").read_text(encoding="utf-8")
+            spline_text = read_result_text(Path(config.output_dir) / "spline_coupling.bdf", encoding="utf-8")
             self.assertEqual(
                 len(result.equivalent_beam_model.rbe3_connections) if result.equivalent_beam_model is not None else 0,
                 sum(1 for line in spline_text.splitlines() if line.startswith("SPLINE6")),
@@ -1915,7 +1917,7 @@ class BdfWriterTest(unittest.TestCase):
                 "spline_coupling.bdf",
             )
 
-            constraints_trim_text = constraints_trim_path.read_text(encoding="utf-8")
+            constraints_trim_text = read_result_text(constraints_trim_path, encoding="utf-8")
             self.assertIn("SUPORT1", constraints_trim_text)
             self.assertNotIn("SPC1", constraints_trim_text)
             self.assertNotIn("GRDPNT", constraints_trim_text)
@@ -1928,12 +1930,12 @@ class BdfWriterTest(unittest.TestCase):
             self.assertNotIn(str(beam_model.reference_grid_id), f"SUPORT1 {' '.join(suport1_fields[1:])}")
             _assert_aligned_comment(self, constraints_trim_text, "SUPORT1", ["SID", "ID1", "C1"])
 
-            trim_coupling_text = trim_coupling_path.read_text(encoding="utf-8")
+            trim_coupling_text = read_result_text(trim_coupling_path, encoding="utf-8")
             self.assertIn("RBE3", trim_coupling_text)
             self.assertIn("123456", trim_coupling_text)
             _assert_aligned_comment(self, trim_coupling_text, "RBE3", ["EID", "", "REFG", "REFC"])
 
-            sol144_text = sol144_path.read_text(encoding="utf-8")
+            sol144_text = read_result_text(sol144_path, encoding="utf-8")
             self.assertIn("SUPORT1 = 1", sol144_text)
             self.assertNotIn("SPC = 1", sol144_text)
             self.assertEqual(1, sol144_text.count(f"EIGRL,{config.eigrl_id},{config.eigrl_v1},,{config.eigrl_nd}"))
@@ -1952,7 +1954,7 @@ class BdfWriterTest(unittest.TestCase):
                 "aero_pressure_dmij.bdf",
             )
 
-            sol101_text = sol101_path.read_text(encoding="utf-8")
+            sol101_text = read_result_text(sol101_path, encoding="utf-8")
             self.assertIn("SPC = 1", sol101_text)
             self.assertNotIn("SUPORT1 =", sol101_text)
 
@@ -2011,7 +2013,7 @@ class BdfWriterTest(unittest.TestCase):
             self.assertEqual(4, unique_surface_structural_grid_count)
             beam_grid_count = len(beam_model.beam_nodes) if beam_model is not None else 0
 
-            structure_text = structure_path.read_text(encoding="utf-8")
+            structure_text = read_result_text(structure_path, encoding="utf-8")
             grid_lines = [line for line in structure_text.splitlines() if line.startswith("GRID")]
             self.assertEqual(unique_surface_structural_grid_count + beam_grid_count, len(grid_lines))
             ctria3_lines = [line for line in structure_text.splitlines() if line.startswith("CTRIA3")]
@@ -2019,7 +2021,7 @@ class BdfWriterTest(unittest.TestCase):
             self.assertIn("       1       2       3", ctria3_lines[0])
             self.assertIn("       2       3       4", ctria3_lines[1])
 
-            spline_text = spline_path.read_text(encoding="utf-8")
+            spline_text = read_result_text(spline_path, encoding="utf-8")
             self.assertIn("SET1", spline_text)
             self.assertIn("       1    THRU       3", spline_text)
             self.assertIn("       2    THRU       4", spline_text)
@@ -2375,7 +2377,7 @@ class BdfWriterTest(unittest.TestCase):
             config.validate()
 
             trim_path = write_aero_trim(mesh, config, Path(temp_dir) / "aero_trim.bdf")
-            trim_text = trim_path.read_text(encoding="utf-8")
+            trim_text = read_result_text(trim_path, encoding="utf-8")
             trim_lines = trim_text.splitlines()
 
             self.assertIn("AESURF", trim_text)
@@ -2440,7 +2442,7 @@ class BdfWriterTest(unittest.TestCase):
             config.validate()
 
             trim_path = write_aero_trim(mesh, config, Path(temp_dir) / "aero_trim.bdf")
-            trim_text = trim_path.read_text(encoding="utf-8")
+            trim_text = read_result_text(trim_path, encoding="utf-8")
 
             self.assertIn("AEPARM", trim_text)
             self.assertIn("AESTAT", trim_text)
@@ -2495,7 +2497,7 @@ class BdfWriterTest(unittest.TestCase):
             config.validate()
 
             trim_path = write_aero_trim(mesh, config, Path(temp_dir) / "aero_trim.bdf")
-            trim_lines = trim_path.read_text(encoding="utf-8").splitlines()
+            trim_lines = read_result_text(trim_path, encoding="utf-8").splitlines()
             trim_line_index = next(i for i, line in enumerate(trim_lines) if line.startswith("TRIM"))
             first_trim_fields = trim_lines[trim_line_index].split()
             self.assertEqual(["TRIM", "1", ".6", "100.", "ANGLEA", "0.", "PITCH", "0.", "1."], first_trim_fields)
@@ -2575,7 +2577,7 @@ class BdfWriterTest(unittest.TestCase):
                 config,
                 Path(temp_dir) / "aero_pressure_dmij.bdf",
             )
-            pressure_text = pressure_path.read_text(encoding="utf-8")
+            pressure_text = read_result_text(pressure_path, encoding="utf-8")
             self.assertRegex(pressure_text, r"CFDPRS\s+0\s+9\s+1\s+0\s+0\s+1")
             self.assertRegex(pressure_text, r"CFDPRS\s+1\s+1")
             self.assertIn("1000", pressure_text)
@@ -2600,7 +2602,7 @@ class BdfWriterTest(unittest.TestCase):
                 config,
                 Path(temp_dir) / "aero_pressure_dmij.bdf",
             )
-            pressure_text = pressure_path.read_text(encoding="utf-8")
+            pressure_text = read_result_text(pressure_path, encoding="utf-8")
             self.assertRegex(pressure_text, r"CFDPRS\s+0\s+9\s+1\s+0\s+0\s+1")
             self.assertRegex(pressure_text, r"CFDPRS\s+1\s+1")
             self.assertRegex(pressure_text, r"1000\s+3")
@@ -2633,7 +2635,7 @@ class BdfWriterTest(unittest.TestCase):
                 config,
                 Path(temp_dir) / "aero_pressure_dmij.bdf",
             )
-            force_text = force_path.read_text(encoding="utf-8")
+            force_text = read_result_text(force_path, encoding="utf-8")
             self.assertIn("DMIK", force_text)
             self.assertNotIn("DMIJ", force_text)
             self.assertRegex(force_text, r"1000\s+1\s+-2")
@@ -2650,7 +2652,7 @@ class BdfWriterTest(unittest.TestCase):
                 Path(temp_dir) / "aero_trim.bdf",
                 external_pressure_model=pressure_model,
             )
-            trim_text = trim_path.read_text(encoding="utf-8")
+            trim_text = read_result_text(trim_path, encoding="utf-8")
             self.assertEqual(2, sum(line.startswith("AEFORCE") for line in trim_text.splitlines()))
             self.assertNotIn("AEPRESS", trim_text)
             self.assertIn("AERO", trim_text)
@@ -2674,7 +2676,7 @@ class BdfWriterTest(unittest.TestCase):
                 config,
                 Path(temp_dir) / "aero_pressure_dmij.bdf",
             )
-            force_text = force_path.read_text(encoding="utf-8")
+            force_text = read_result_text(force_path, encoding="utf-8")
             self.assertIn("Single-state UXVEC INTERCPT", force_text)
             self.assertRegex(force_text, r"1000\s+1\s+-2")
             self.assertRegex(force_text, r"1000\s+2\s+-4")
@@ -2682,7 +2684,7 @@ class BdfWriterTest(unittest.TestCase):
 
             mesh = prepare_surface_mesh(_dataset(), config)
             trim_path = write_aero_trim(mesh, config, Path(temp_dir) / "aero_trim.bdf")
-            trim_text = trim_path.read_text(encoding="utf-8")
+            trim_text = read_result_text(trim_path, encoding="utf-8")
             self.assertEqual(1, sum(line.startswith("AEFORCE") for line in trim_text.splitlines()))
             self.assertNotIn("AEPRESS", trim_text)
             self.assertIn("INTERCPT", trim_text)
@@ -2712,7 +2714,7 @@ class BdfWriterTest(unittest.TestCase):
             )
             matrix_lines = [
                 line
-                for line in force_path.read_text(encoding="utf-8").splitlines()
+                for line in read_result_text(force_path, encoding="utf-8").splitlines()
                 if line.startswith("DMIK")
             ]
             self.assertEqual(6, len(matrix_lines))
@@ -2726,13 +2728,13 @@ class BdfWriterTest(unittest.TestCase):
 
             beam_model = build_equivalent_beam_model(mesh, config)
             small_path = write_structural_model(mesh, config, Path(temp_dir) / "structure_small.bdf", beam_model)
-            small_text = small_path.read_text(encoding="utf-8")
+            small_text = read_result_text(small_path, encoding="utf-8")
             self.assertIn("GRID", small_text)
             self.assertNotIn("GRID*", small_text)
 
             config.bdf_field_format = "large"
             large_path = write_structural_model(mesh, config, Path(temp_dir) / "structure_large.bdf", beam_model)
-            large_text = large_path.read_text(encoding="utf-8")
+            large_text = read_result_text(large_path, encoding="utf-8")
             self.assertIn("GRID*", large_text)
             _assert_aligned_comment(self, large_text, "GRID*", ["NID", "CP", "X1", "X2", "X3"], width=16)
 

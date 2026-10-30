@@ -1,6 +1,11 @@
 from __future__ import annotations
 
+from Nastran.output_layout import result_path
+
+from Nastran.output_layout import open_result
+
 import csv
+from collections import Counter
 from math import atan2, ceil, cos, pi, sin
 from pathlib import Path
 
@@ -299,14 +304,21 @@ def _wing_station_geometry(
     config: ProjectConfig,
     triangles: list[tuple[tuple[float, float, float], ...]] | None = None,
     preferred_center: float | None = None,
+    signed_span: bool = False,
 ) -> tuple[float, float, float, float]:
     longitudinal_index, lateral_index, vertical_index = _aircraft_axis_indices(config)
-    span_values = [abs(node.xyz[lateral_index]) for node in nodes]
+    span_values = [
+        node.xyz[lateral_index] if signed_span else abs(node.xyz[lateral_index])
+        for node in nodes
+    ]
     inset = min(max(config.wing_box_tip_inset_fraction, 0.0), 0.1)
     effective_fraction = min(max(span_fraction, inset), 1.0 - inset)
     target_span = min(span_values) + effective_fraction * (max(span_values) - min(span_values))
-    side_sign = 1.0 if sum(node.xyz[lateral_index] for node in nodes) >= 0.0 else -1.0
-    target_lateral = side_sign * target_span
+    if signed_span:
+        target_lateral = target_span
+    else:
+        side_sign = 1.0 if sum(node.xyz[lateral_index] for node in nodes) >= 0.0 else -1.0
+        target_lateral = side_sign * target_span
     if triangles and config.surface_box_geometry_method == "projected_triangle_intersection":
         intervals = _projected_section_intervals(triangles, target_lateral, config)
         if intervals:
@@ -561,7 +573,9 @@ def augment_with_internal_structure(
 
         def margin(candidate: np.ndarray, component_name: str) -> float:
             equations, _ = component_envelopes[component_name]
-            return -float(np.max(equations[:, :3] @ candidate + equations[:, 3]))
+            signed = (equations[:, 0]*candidate[0] + equations[:, 1]*candidate[1]
+                      + equations[:, 2]*candidate[2] + equations[:, 3])
+            return -float(np.max(signed))
 
         available = [name for name in component_names if name in component_envelopes]
         if not available:
@@ -764,7 +778,10 @@ def augment_with_internal_structure(
             )
             area_measure += sum(value * value for value in cross) ** 0.5
         if area_measure <= config.min_area:
-            raise ValueError(f"Zero-area internal shell detected for {name}.")
+            raise ValueError(
+                f"Zero-area internal shell detected for {name}: "
+                f"{[(node.nid, node.xyz) for node in nodes]}"
+            )
         beam_model.internal_shell_elements.append(
             InternalShellElement(next_eid, pid, [node.nid for node in nodes], name)
         )
@@ -836,6 +853,7 @@ def augment_with_internal_structure(
     control_box_spar_web_pid = None
     control_box_rib_pid = None
     control_box_spar_cap_pid = None
+    control_box_web_stringer_pid = None
     tail_box_spar_web_pid = None
     tail_box_rib_pid = None
     tail_box_spar_cap_pid = None
@@ -885,6 +903,20 @@ def augment_with_internal_structure(
             config.internal_wing_spar_i1 * config.wing_spar_cap_stiffness_factor,
             config.internal_wing_spar_i2 * config.wing_spar_cap_stiffness_factor,
         )
+        if control_box_layout.get("web_midheight_stringer_enabled", False):
+            stringer_scale = float(control_box_layout.get("web_midheight_stringer_scale", 0.10))
+            control_box_web_stringer_pid = add_property(
+                "internal_control_surface_web_stringer",
+                config.internal_wing_spar_area
+                * config.wing_spar_cap_stiffness_factor
+                * stringer_scale,
+                config.internal_wing_spar_i1
+                * config.wing_spar_cap_stiffness_factor
+                * stringer_scale,
+                config.internal_wing_spar_i2
+                * config.wing_spar_cap_stiffness_factor
+                * stringer_scale,
+            )
     tail_box_layout = config.internal_box_layouts.get("horizontal_tail")
     if tail_box_layout and tail_box_layout["enabled"]:
         tail_box_spar_web_pid = add_shell_property(
@@ -1632,21 +1664,61 @@ def augment_with_internal_structure(
         control_span_divisions = int(control_box_layout["web_span_divisions"])
         for component_name, control_nodes in _component_nodes(mesh, config, "control_surface"):
             control_box_components.add(component_name)
+            lateral_index = _aircraft_axis_indices(config)[1]
+            lateral_values = [node.xyz[lateral_index] for node in control_nodes]
+            centered_control = min(lateral_values) < 0.0 < max(lateral_values)
+            component_stations = list(configured_control_stations)
+            if centered_control:
+                center_fraction = -min(lateral_values) / (max(lateral_values) - min(lateral_values))
+                if not any(abs(value - center_fraction) <= 1.0e-8 for value in component_stations):
+                    component_stations.append(center_fraction)
             control_stations = _add_projected_boundary_corner_stations(
                 control_nodes,
                 surface_triangles_by_component[component_name],
-                configured_control_stations,
+                sorted(set(component_stations)),
                 config,
-                bool(control_box_layout["preserve_boundary_corners"]),
+                bool(control_box_layout["preserve_boundary_corners"]) and not centered_control,
             )
             parent_component = config.beam_component_parent_map.get(component_name)
             parent_nodes = all_shell_nodes_by_component.get(parent_component, [])
-            box_rows: list[dict[float, list[BeamNode]]] = []
-            for station_index, span_fraction in enumerate(control_stations):
-                x_min, x_max, lateral, _ = _wing_station_geometry(
-                    control_nodes, span_fraction, config,
+            control_geometries = [
+                _wing_station_geometry(
+                    control_nodes,
+                    span_fraction,
+                    config,
                     surface_triangles_by_component[component_name],
+                    signed_span=centered_control,
                 )
+                for span_fraction in control_stations
+            ]
+            if centered_control:
+                root_station_index = min(
+                    range(len(control_geometries)),
+                    key=lambda index: abs(control_geometries[index][2]),
+                )
+            elif parent_nodes:
+                root_station_index = min(
+                    range(len(control_geometries)),
+                    key=lambda index: min(
+                        _distance_squared(
+                            _axis_xyz(
+                                0.5 * (control_geometries[index][0] + control_geometries[index][1]),
+                                control_geometries[index][2],
+                                control_geometries[index][3],
+                                config,
+                            ),
+                            parent_node.xyz,
+                        )
+                        for parent_node in parent_nodes
+                    ),
+                )
+            else:
+                root_station_index = 0
+            box_rows: list[dict[float, list[BeamNode]]] = []
+            for station_index, (span_fraction, geometry) in enumerate(
+                zip(control_stations, control_geometries)
+            ):
+                x_min, x_max, lateral, _ = geometry
                 chord = x_max - x_min
                 row: dict[float, list[BeamNode]] = {}
                 for spar_fraction in control_spars:
@@ -1698,7 +1770,7 @@ def augment_with_internal_structure(
                             config,
                         )
                         if (
-                            station_index == 0
+                            station_index == root_station_index
                             and height_index == control_height_divisions // 2
                             and parent_nodes
                         ):
@@ -1845,7 +1917,7 @@ def augment_with_internal_structure(
                         "chain": component_name,
                         "station_index": station_index,
                         "station_name": (
-                            "root" if station_index == 0
+                            "root" if station_index == root_station_index
                             else "tip" if station_index == len(control_stations) - 1
                             else f"intermediate_{station_index}"
                         ),
@@ -1904,6 +1976,7 @@ def augment_with_internal_structure(
                         local_x_min, local_x_max, local_lateral, _ = _wing_station_geometry(
                             control_nodes, local_span_fraction, config,
                             surface_triangles_by_component[component_name],
+                            signed_span=centered_control,
                         )
                         local_chord = local_x_max - local_x_min
                         longitudinal = local_x_min + spar_fraction * local_chord
@@ -2010,6 +2083,14 @@ def augment_with_internal_structure(
                             right_row[-1],
                             "internal_control_surface_spar_cap",
                         )
+                        if control_box_web_stringer_pid is not None:
+                            for stringer_index in range(1, control_height_divisions):
+                                add_element(
+                                    control_box_web_stringer_pid,
+                                    left_row[stringer_index],
+                                    right_row[stringer_index],
+                                    "internal_control_surface_web_stringer",
+                                )
             middle_rows = [
                 {fraction: nodes[control_height_divisions // 2] for fraction, nodes in row.items()}
                 for row in box_rows
@@ -2081,6 +2162,33 @@ def augment_with_internal_structure(
                         lateral,
                         config,
                     )
+                    if raw_bounds is None:
+                        search_points = [
+                            x_min + index / 100.0 * chord
+                            for index in range(1, 100)
+                        ]
+                        for candidate in sorted(
+                            search_points,
+                            key=lambda value: abs(value - longitudinal),
+                        ):
+                            candidate_bounds = _surface_vertical_bounds(
+                                tail_triangles,
+                                candidate,
+                                lateral,
+                                config,
+                            )
+                            if candidate_bounds is None:
+                                continue
+                            minimum_height = max(
+                                2.0 * config.internal_structure_min_clearance,
+                                component_by_name[component_name].thickness
+                                + float(tail_box_layout["web_thickness"]),
+                            )
+                            if candidate_bounds[1] - candidate_bounds[0] < minimum_height:
+                                continue
+                            longitudinal = candidate
+                            raw_bounds = candidate_bounds
+                            break
                     if raw_bounds is None:
                         lower_patch = _wing_box_surface_patch(
                             tail_nodes, longitudinal, lateral, chord, "lower", set(), config
@@ -2274,6 +2382,30 @@ def augment_with_internal_structure(
                         bounds = _surface_vertical_bounds(
                             tail_triangles, longitudinal, local_lateral, config
                         )
+                        if bounds is None:
+                            local_chord = local_max - local_min
+                            for candidate in sorted(
+                                (
+                                    local_min + index / 100.0 * local_chord
+                                    for index in range(1, 100)
+                                ),
+                                key=lambda value: abs(value - longitudinal),
+                            ):
+                                candidate_bounds = _surface_vertical_bounds(
+                                    tail_triangles, candidate, local_lateral, config
+                                )
+                                if candidate_bounds is None:
+                                    continue
+                                minimum_height = max(
+                                    2.0 * config.internal_structure_min_clearance,
+                                    component_by_name[component_name].thickness
+                                    + float(tail_box_layout["web_thickness"]),
+                                )
+                                if candidate_bounds[1] - candidate_bounds[0] < minimum_height:
+                                    continue
+                                longitudinal = candidate
+                                bounds = candidate_bounds
+                                break
                         if bounds is None:
                             lower_vertical = (
                                 spar_a[0].xyz[_aircraft_axis_indices(config)[2]]
@@ -2624,6 +2756,13 @@ def augment_with_internal_structure(
                     station,
                     component_name,
                 )
+                if x_fraction >= max(config.fuselage_frame_x_fractions) - 1.0e-8:
+                    add_skin_support(
+                        center_node,
+                        component_name,
+                        "internal_fuselage_aft_bulkhead_center",
+                        max(config.internal_structure_skin_connection_count, 16),
+                    )
                 outer_row = frame_rows[station]
                 radial_rows: list[list[BeamNode]] = []
                 for radial_index in range(1, config.fuselage_bulkhead_radial_divisions):
@@ -2967,15 +3106,33 @@ def augment_with_internal_structure(
         beam_model.fuselage_frame_metadata_by_component[component_name] = frame_metadata
         beam_model.fuselage_support_element_ids_by_component[component_name] = support_element_ids
 
+    from Nastran.fuselage_box import extend_fuselage_box, remove_aft_bulkhead
+    from Nastran.central_box import clean_central_junctions, refine_tail_carrythrough
+
+    refine_tail_carrythrough(beam_model, config, mesh)
+    extend_fuselage_box(mesh, beam_model, config)
+    remove_aft_bulkhead(beam_model, config)
+    if config.fuselage_longitudinal_box_enabled:
+        clean_central_junctions(beam_model, config=config)
+    from Nastran.beam_shell_connections import configure_moment_connections
+
+    configure_moment_connections(mesh, beam_model, config)
+    element_counts = dict(Counter(e.component_name for e in (
+        beam_model.beam_elements + beam_model.internal_shell_elements
+    )))
+    node_counts = dict(Counter(n.component_name for n in beam_model.beam_nodes))
+    node_by_id = {n.nid: n for n in beam_model.beam_nodes}
+    internal_rbe3_count = sum(c.refgrid >= config.internal_structure_grid_id_offset
+                              for c in beam_model.modal_rbe3_connections)
+    internal_rbe2_count = sum(c.independent_nid >= config.internal_structure_grid_id_offset
+                              for c in beam_model.modal_rbe2_connections)
     beam_model.internal_structure_summary = {
-        "nodes": len(created_nodes),
-        "elements": next_eid - config.internal_structure_element_id_offset,
-        "rbe3_connections": next_rbe3 - config.internal_structure_rbe3_id_offset,
-        "rbe2_connections": next_rbe2 - config.internal_structure_rbe2_id_offset,
-        "connections": (
-            next_rbe3 - config.internal_structure_rbe3_id_offset
-            + next_rbe2 - config.internal_structure_rbe2_id_offset
-        ),
+        "nodes": sum(n.nid >= config.internal_structure_grid_id_offset for n in beam_model.beam_nodes),
+        "elements": sum(e.eid >= config.internal_structure_element_id_offset
+                        for e in beam_model.beam_elements + beam_model.internal_shell_elements),
+        "rbe3_connections": internal_rbe3_count,
+        "rbe2_connections": internal_rbe2_count,
+        "connections": internal_rbe3_count + internal_rbe2_count,
         "properties": len(beam_model.beam_properties) + len(beam_model.internal_shell_properties),
         "fuselage_frame_stations": len(config.fuselage_frame_x_fractions),
         "fuselage_longeron_count": len(config.fuselage_longeron_angles_deg),
@@ -2984,15 +3141,10 @@ def augment_with_internal_structure(
             for rows in beam_model.fuselage_frame_nodes_by_component.values()
             for row in rows
         ),
-        "fuselage_bulkhead_count": sum(
-            1
-            for element in beam_model.internal_shell_elements
-            if element.component_name == "internal_fuselage_bulkhead"
-        ) // max(
-            config.fuselage_bulkhead_circumferential_divisions
-            * (2 * config.fuselage_bulkhead_radial_divisions - 1),
-            1,
-        ),
+        "fuselage_bulkhead_count": len({
+            round(node_by_id[e.node_ids[0]].xyz[_aircraft_axis_indices(config)[0]], 7)
+            for e in beam_model.internal_shell_elements if e.component_name == 'internal_fuselage_bulkhead'
+        }),
         "elements_internal_wing_rib_stiffener": element_counts.get(
             "internal_wing_rib_stiffener", 0
         ),
@@ -3008,12 +3160,12 @@ def write_internal_structure_summary_csv(
 ) -> Path:
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(path, "w", encoding="utf-8", newline="") as file:
         writer = csv.writer(file)
         writer.writerow(["quantity", "count"])
         for key, value in beam_model.internal_structure_summary.items():
             writer.writerow([key, value])
-    return path
+    return result_path(path)
 
 
 def write_wing_skeleton_summary_csv(
@@ -3039,12 +3191,12 @@ def write_wing_skeleton_summary_csv(
         "rear_lower_grid",
         "rear_upper_grid",
     ]
-    with path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=fieldnames)
         writer.writeheader()
         for row in beam_model.internal_structure_station_rows:
             writer.writerow({field: row.get(field, "") for field in fieldnames})
-    return path
+    return result_path(path)
 
 
 def write_control_surface_box_summary_csv(
@@ -3076,7 +3228,7 @@ def write_control_surface_box_summary_csv(
         "geometry_method",
         "boundary_fit_error",
     ]
-    with path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=fieldnames)
         writer.writeheader()
         for row in rows:
@@ -3086,7 +3238,7 @@ def write_control_surface_box_summary_csv(
                     **{field: row.get(field, "") for field in fieldnames if field != "component"},
                 }
             )
-    return path
+    return result_path(path)
 
 
 def write_tail_box_summary_csv(
@@ -3118,7 +3270,7 @@ def write_tail_box_summary_csv(
         "geometry_method",
         "boundary_fit_error",
     ]
-    with path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=fieldnames)
         writer.writeheader()
         for row in rows:
@@ -3128,7 +3280,7 @@ def write_tail_box_summary_csv(
                     **{field: row.get(field, "") for field in fieldnames if field != "component"},
                 }
             )
-    return path
+    return result_path(path)
 
 
 def write_tail_root_carrythrough_summary_csv(
@@ -3166,7 +3318,7 @@ def write_tail_root_carrythrough_summary_csv(
         "total_web_elements",
         "status",
     ]
-    with path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=fieldnames)
         writer.writeheader()
         for row in rows:
@@ -3176,7 +3328,7 @@ def write_tail_root_carrythrough_summary_csv(
                 "total_web_elements": web_count,
                 "status": "PASS" if cap_count > 0 and web_count > 0 else "FAIL",
             })
-    return path
+    return result_path(path)
 
 
 def write_tail_root_load_path_csv(
@@ -3240,11 +3392,11 @@ def write_tail_root_load_path_csv(
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fieldnames = list(rows[0]) if rows else ["connection", "status"]
-    with path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(rows)
-    return path
+    return result_path(path)
 
 
 def write_surface_box_geometry_csv(
@@ -3280,7 +3432,7 @@ def write_surface_box_geometry_csv(
         "boundary_fit_error",
         "status",
     ]
-    with path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=fieldnames)
         writer.writeheader()
         for row in rows:
@@ -3308,4 +3460,4 @@ def write_surface_box_geometry_csv(
                     "status": "PASS" if fit_error <= 1.0e-12 else "WARN",
                 }
             )
-    return path
+    return result_path(path)

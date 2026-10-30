@@ -1,0 +1,24 @@
+{
+  "analysis_solution": "ase_elastic_state_space",
+  "aerodynamic_source": "caero_dlm",
+  "output_dir": "output/MA37_ase_state_space/elastic_only",
+  "q_inf": 8971.365,
+  "nastran_run_mode": "in_place",
+  "ase_elevator": {
+    "coupling_result_dir": "output/MA37_ase",
+    "actuator_natural_frequency_hz": 20.0,
+    "actuator_damping_ratio": 0.7,
+    "actuator_dc_gain": 1.0,
+    "actuator_parameter_status": "VERIFICATION_ONLY",
+    "actuator_parameter_source": "VERIFICATION_ONLY"
+  },
+  "ase_elastic_state_space": {
+    "native_data_dir": "output/MA37_ase_state_space/native_low_k_diagnostics/corrected_36",
+    "elastic_sol145_dir": "output/MA37_flutter/rigid_elastic_validation/mach_0_60/elastic_only",
+    "frequency_band_margin": 0.20
+  },
+  "ase_rfa_validation": {
+    "lag_counts": [6, 8, 10, 12],
+    "frequency_weighting": "log_interval"
+  }
+}

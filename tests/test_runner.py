@@ -72,6 +72,7 @@ class RunnerTest(unittest.TestCase):
             config.nastran_run_mode = "in_place"
             config.nastran_command_args = []
             config.validate()
+            (bdf_dir/'main_sol144_run_history.f06').write_text('history',encoding='utf-8')
 
             captured_cmd: list[str] = []
 
@@ -88,13 +89,14 @@ class RunnerTest(unittest.TestCase):
 
             self.assertEqual(bdf_dir, result.run_dir)
             self.assertFalse((bdf_dir / config.nastran_output_subdir).exists())
-            self.assertTrue(result.output_files["f06"].name.startswith("main_sol144_run_"))
-            self.assertTrue(result.output_files["log"].name.startswith("main_sol144_run_"))
-            self.assertTrue(any(arg.lower().startswith("out=main_sol144_run_") for arg in captured_cmd))
+            self.assertEqual(result.output_files["f06"].name, "main_sol144.f06")
+            self.assertEqual(result.output_files["log"].name, "main_sol144.log")
+            self.assertIn("out=main_sol144", captured_cmd)
+            self.assertTrue((bdf_dir/'main_sol144_run_history.f06').exists())
             self.assertTrue(all(not arg.lower().startswith("sdirectory=") for arg in captured_cmd))
             self.assertTrue(all(not arg.lower().startswith("sdir=") for arg in captured_cmd))
 
-    def test_run_nastran_snapshot_preserves_legacy_copy_behavior(self) -> None:
+    def test_snapshot_is_compatible_with_fixed_in_place_outputs(self) -> None:
         with _workspace_temp_dir("runner_snapshot_") as bdf_dir:
             (bdf_dir / "main_sol144.bdf").write_text("SOL 144\nCEND\nBEGIN BULK\nENDDATA\n", encoding="utf-8")
             config = _config(str(bdf_dir))
@@ -115,10 +117,11 @@ class RunnerTest(unittest.TestCase):
             ):
                 result = run_nastran(bdf_dir, config)
 
-            self.assertEqual(bdf_dir / config.nastran_output_subdir, result.run_dir.parent)
+            self.assertEqual(bdf_dir, result.run_dir)
+            self.assertFalse((bdf_dir/config.nastran_output_subdir).exists())
             self.assertTrue(result.run_dir.exists())
-            self.assertTrue(result.output_files["f06"].name.startswith("main_sol144_run_"))
-            self.assertTrue(result.output_files["op2"].name.startswith("main_sol144_run_"))
+            self.assertEqual(result.output_files["f06"].name, "main_sol144.f06")
+            self.assertEqual(result.output_files["op2"].name, "main_sol144.op2")
             self.assertIn("sdirectory=D:/SCRATCH", captured_cmd)
 
     def test_config_rejects_invalid_nastran_run_mode(self) -> None:
@@ -126,6 +129,50 @@ class RunnerTest(unittest.TestCase):
         config.nastran_run_mode = "bad_mode"
         with self.assertRaisesRegex(ValueError, "nastran_run_mode must be either 'in_place' or 'snapshot'."):
             config.validate()
+
+    def test_stale_results_cannot_make_failed_run_pass(self) -> None:
+        with _workspace_temp_dir("runner_stale_") as directory:
+            (directory / "main_sol103.bdf").write_text("SOL 103\n", encoding="utf-8")
+            (directory / "main_sol103.f06").write_text("END OF JOB\n", encoding="utf-8")
+            (directory / "main_sol103.op2").write_bytes(b"old result")
+            (directory / "main_sol103_run_old.f06").write_text("old", encoding="utf-8")
+            (directory / "other.f06").write_text("unrelated", encoding="utf-8")
+            config = _config(str(directory))
+            config.nastran_run_mode = "in_place"
+            config.nastran_cleanup_previous_results = True
+            with (
+                patch("Nastran.runner.runner.shutil.which", return_value="nastran"),
+                patch("Nastran.runner.runner.subprocess.run", return_value=subprocess.CompletedProcess([], 1, "", "")),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "not generated"):
+                    run_nastran(directory, config, bdf_filename="main_sol103.bdf")
+            self.assertFalse((directory / "main_sol103.op2").exists())
+            self.assertTrue((directory / "main_sol103_run_old.f06").exists())
+            self.assertTrue((directory / "other.f06").exists())
+            self.assertTrue((directory / "main_sol103.bdf").exists())
+            self.assertFalse((directory / ".main_sol103.run.lock").exists())
+
+    def test_same_output_directory_is_locked(self) -> None:
+        with _workspace_temp_dir("runner_locked_") as directory:
+            (directory / "main_sol103.bdf").write_text("SOL 103\n", encoding="utf-8")
+            (directory / ".main_sol103.run.lock").write_text("123", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "concurrent"):
+                run_nastran(directory, _config(str(directory)), bdf_filename="main_sol103.bdf")
+
+    def test_preprocessing_failure_does_not_leave_stale_op2(self) -> None:
+        from main import run_case_from_config
+        with _workspace_temp_dir('preprocessing_failed_') as directory:
+            config=_config(str(directory))
+            config.sol103_enabled=True
+            config.sol144_enabled=False
+            config.sol101_enabled=False
+            config.nastran_run_mode='in_place'
+            (directory/'main_sol103.op2').write_bytes(b'old')
+            with patch('main._load_input_datasets',side_effect=ValueError('bad mesh')):
+                with self.assertRaisesRegex(ValueError,'bad mesh'):
+                    run_case_from_config(config,run_sol144=True)
+            self.assertFalse((directory/'main_sol103.op2').exists())
+            self.assertFalse((directory/'.model_build.run.lock').exists())
 
     def test_run_nastran_rejects_incomplete_f06_even_with_zero_return_code(self) -> None:
         with _workspace_temp_dir("runner_incomplete_") as bdf_dir:

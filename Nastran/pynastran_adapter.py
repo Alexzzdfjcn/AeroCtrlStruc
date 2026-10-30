@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from Nastran.output_layout import open_result
+
 import sys
 from io import StringIO
 from pathlib import Path
@@ -197,7 +199,7 @@ def write_bulk_include(
         card_comments=card_comments,
         size=resolved_size,
     )
-    with output.open("w", encoding="utf-8", newline="") as bdf_file:
+    with open_result(output, "w", encoding="utf-8", newline="") as bdf_file:
         for line in prefix_lines:
             bdf_file.write(line if line.endswith("\n") else line + "\n")
         bdf_file.writelines(bulk_lines)
@@ -230,7 +232,13 @@ def write_case_control_deck(
         *[line.rstrip() + "\n" for line in bulk_lines],
         "ENDDATA\n",
     ]
-    return write_lines(output_path, lines)
+    path = write_lines(output_path, lines)
+    from Nastran.output_layout import describe_task_directory
+    describe_task_directory(Path(output_path).parent,
+        parameters={'原生求解序列': f'SOL {sol}', '原生算例标题': title},
+        inputs=[Path(output_path).name]+[line.strip() for line in lines if line.lstrip().startswith('INCLUDE ')],
+        outputs=[f'{Path(output_path).stem}.f06 / .f04 / .log / .op2'])
+    return path
 
 
 def read_bdf_no_xref(path: str | Path, punch: bool = False):

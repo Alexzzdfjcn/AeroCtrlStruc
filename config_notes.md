@@ -1,5 +1,7 @@
 # MA4.1 SOL103 配置说明
 
+> 本文保留 MA4.1 阶段字段及默认值说明。当前 MA37 默认配置、分布质量、梁壳连接和 ASE 验收状态请以 [organize.md](organize.md)、`config.py` 及专用 JSON 为准。
+
 当前默认配置 [project_config.json](/E:/Project/PanxDissertation/AeroCtrlStruc/project_config.json) 用于 MA4.1 整机自由-自由模态分析。原 MA4.1 SOL144 配置保存在 [project_config_ma4_1_sol144.json](/E:/Project/PanxDissertation/AeroCtrlStruc/project_config_ma4_1_sol144.json)。
 
 ## 当前分析路径

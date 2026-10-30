@@ -1,3 +1,5 @@
+
+from Nastran.output_layout import open_result
 import csv
 import tempfile
 import unittest
@@ -11,7 +13,9 @@ from Nastran.caero_model import (
     CaeroPatch,
     _BodySection,
     _SurfaceSection,
+    _apply_exposed_root_policy,
     _hinge_coordinate,
+    _main_wing_reference_values,
     _projected_section_intervals,
     _refine_body_breakpoints,
     _simplify_surface_sections,
@@ -65,6 +69,43 @@ class CaeroModelTest(unittest.TestCase):
         self.assertGreaterEqual(min(abs(b.lateral - a.lateral) for a, b in zip(simplified, simplified[1:])), 0.15)
         self.assertGreaterEqual(simplified[-1].chord, 0.02)
 
+    def test_exposed_planform_removes_degenerate_wing_root(self) -> None:
+        config = SimpleNamespace(
+            caero1_root_intersection_policy="exposed_planform",
+            caero1_min_valid_chord_ratio=0.15,
+            beam_component_role_map={"l_wing": "wing"},
+        )
+        sections = [
+            _SurfaceSection(0.0, 0.0, 10.0, 10.4, 0.0),
+            _SurfaceSection(0.1, -0.2, 2.0, 10.0, 0.0),
+            _SurfaceSection(1.0, -4.0, 4.0, 9.0, 0.0),
+        ]
+        exposed = _apply_exposed_root_policy(sections, "l_wing", config)
+        self.assertEqual(2, len(exposed))
+        self.assertAlmostEqual(8.0, exposed[0].chord)
+
+    def test_main_wing_reference_values_exclude_tail_and_virtual_elevator(self) -> None:
+        config = SimpleNamespace(
+            beam_component_role_map={
+                "l_wing": "wing",
+                "r_wing": "wing",
+                "l_tail": "horizontal_tail",
+            },
+            aeros_cref=None,
+            aeros_bref=None,
+            aeros_sref=None,
+        )
+        patches = [
+            CaeroPatch("l_wing", 1, 1, (0.0, -5.0, 0.0), (0.0, 0.0, 0.0), 2.0, 2.0, 1, 1, [1], 1, 1, 1, 10.0),
+            CaeroPatch("r_wing", 2, 1, (0.0, 0.0, 0.0), (0.0, 5.0, 0.0), 2.0, 2.0, 1, 1, [2], 2, 2, 2, 10.0),
+            CaeroPatch("l_tail", 3, 1, (8.0, -2.0, 0.0), (8.0, 0.0, 0.0), 1.0, 1.0, 1, 1, [3], 3, 3, 3, 2.0),
+            CaeroPatch("aft_elevator", 4, 1, (10.0, -1.5, 0.0), (10.0, 1.5, 0.0), 1.7, 1.7, 1, 1, [4], 4, 4, 4, 5.1),
+        ]
+        cref, bref, sref = _main_wing_reference_values(patches, config)
+        self.assertAlmostEqual(2.0, cref)
+        self.assertAlmostEqual(10.0, bref)
+        self.assertAlmostEqual(20.0, sref)
+
     def test_caero2_centerline_error_adds_an_adaptive_breakpoint(self) -> None:
         sections = [
             _BodySection(float(index), 0.0, 0.4 if index == 2 else 0.0, 1.0, 1.0, 0.5)
@@ -102,12 +143,28 @@ class CaeroModelTest(unittest.TestCase):
             csv_path = root / "trim_solution_summary.csv"
             f06_path.write_text(f06_text, encoding="utf-8")
             write_trim_solution_summary(f06_path, csv_path, control_limit_deg=30.0)
-            with csv_path.open(encoding="utf-8", newline="") as file:
+            with open_result(csv_path, encoding="utf-8", newline="") as file:
                 rows = list(csv.DictReader(file))
         self.assertEqual(["ANGLEA", "ELEV"], [row["label"] for row in rows])
         self.assertEqual("PASS", rows[0]["status"])
         self.assertEqual("FAIL_CONTROL_AUTHORITY", rows[1]["status"])
         self.assertEqual("NO", rows[1]["within_default_limit"])
+
+    def test_trim_summary_flags_large_angle_of_attack(self) -> None:
+        f06_text = """
+  5001 ANGLEA                  FREE        6.301000E-01 RADIANS
+  6001 ELEV                    FREE       -4.312000E-01 RADIANS
+"""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            f06_path = root / "trim.f06"
+            csv_path = root / "trim_solution_summary.csv"
+            f06_path.write_text(f06_text, encoding="utf-8")
+            write_trim_solution_summary(f06_path, csv_path, control_limit_deg=30.0)
+            with open_result(csv_path, encoding="utf-8", newline="") as file:
+                rows = list(csv.DictReader(file))
+        self.assertEqual("RISK_SMALL_DISTURBANCE", rows[0]["status"])
+        self.assertEqual("PASS", rows[1]["status"])
 
 
 if __name__ == "__main__":

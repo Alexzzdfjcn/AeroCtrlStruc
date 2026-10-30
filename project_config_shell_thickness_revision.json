@@ -1,0 +1,116 @@
+{
+  "analysis_solution": "shell_thickness_revision",
+  "output_dir": "output/MA37_thickness_revised_Ma4_AoA10",
+  "case_name": "MA37_thickness_revised_Ma4_AoA10",
+  "unit_system": "SI",
+  "aerodynamic_source": "caero_dlm",
+  "active_mass_case": "",
+  "mass_cases": {},
+  "aepress_mach": 4,
+  "rho_inf": 0.01801,
+  "v_inf": 1207.2228,
+  "q_inf": 13123.768934,
+  "caero_mesh_convergence_enabled": false,
+  "trim_case_type": "fixed_alpha_pitch_trim",
+  "trim_angle_of_attack_deg": 10,
+  "trim_variables": [
+    {
+      "label": "PITCH",
+      "value": 0
+    },
+    {
+      "label": "URDD5",
+      "value": 0
+    }
+  ],
+  "trim_aeqr": 1,
+  "trim_reference_frame": "naca",
+  "trim_control_surface": "single_component",
+  "aeros_reference_origin": "structural_cg",
+  "aeros_reference_method": "main_wing_planform",
+  "trim_acceleration_units": 0.10197162129779283,
+  "sol144_aesmeth": "ITER",
+  "sol144_aestol": 1e-8,
+  "sol144_aesmaxit": 100,
+  "sol144_iter_parameter_override": true,
+  "sol144_include_aero_outputs": true,
+  "eigrl_nd": 50,
+  "eigrl_v1": -1,
+  "bdf_field_format": "large",
+  "caero2_enabled": false,
+  "fuselage_aerodynamics_enabled": false,
+  "aestat_variables": [
+    {
+      "id": 5001,
+      "label": "ANGLEA"
+    },
+    {
+      "id": 5002,
+      "label": "PITCH"
+    },
+    {
+      "id": 5003,
+      "label": "URDD3"
+    },
+    {
+      "id": 5004,
+      "label": "URDD5"
+    }
+  ],
+  "aesurf_variables": [
+    {
+      "id": 6001,
+      "label": "ELEV",
+      "component_name_1": "elev",
+      "component_name_2": "",
+      "eff": 1,
+      "crefc": 1.7,
+      "crefs": 5.1,
+      "pllim": -0.5235987755982988,
+      "pulim": 0.5235987755982988
+    }
+  ],
+  "caero_surface_components": [
+    "l_wing",
+    "r_wing",
+    "l_m_wing",
+    "r_m_wing",
+    "l_aileron",
+    "r_aileron",
+    "l_tail",
+    "r_tail",
+    "elev"
+  ],
+  "nastran_executable": "D:\\Program Files\\MSC.Software\\MSC_Nastran\\2024.1\\bin\\nastran.EXE",
+  "nastran_command_args": [
+    "memory=16gb",
+    "smp=8"
+  ],
+  "nastran_timeout_seconds": 18000,
+  "nastran_run_mode": "in_place",
+  "nastran_cleanup_previous_results": false,
+  "shell_thickness_revision": {
+    "source_result_dir": "output/MA37_CBAERO_CAEROcontrol_Ma4_1g_reference_fix_sol144",
+    "atlas_summary": "output/MA37_struc/results_analysis/analysis_summary.json",
+    "repaired_roles": "output/MA37_shell_wingbox_stiffness_sensitivity/results_analysis/repaired_element_roles.csv",
+    "caero_bundle": "output/MA37_Ma4_AoA10_sol144/preparation/caero_analysis_bundle.pkl",
+    "normal_modes": 50,
+    "thickness_m": {
+      "fuselage_skin": 0.002,
+      "lifting_surface_skin": 0.0015,
+      "spar_web": 0.002,
+      "rib_panel": 0.0012
+    },
+    "flight_condition": {
+      "mach": 4,
+      "altitude_m": 30000,
+      "density_kg_m3": 0.01801,
+      "speed_of_sound_m_s": 301.8057,
+      "velocity_m_s": 1207.2228,
+      "dynamic_pressure_Pa": 13123.768934,
+      "angle_of_attack_deg": 10,
+      "sideslip_deg": 0
+    }
+  },
+  "caero_convergence_max_boxes": 7296
+}

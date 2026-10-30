@@ -1,0 +1,9 @@
+{
+  "analysis_solution": "sol145_benchmark",
+  "output_dir": "output/MA37_flutter_benchmark",
+  "nastran_run_mode": "in_place",
+  "nastran_command_args": ["memory=8gb"],
+  "flutter_benchmark": {
+    "reference_deck": "D:/Program Files/MSC.Software/MSC_Nastran/2024.1/msc20241/nast/demo/v14501q.dat"
+  }
+}

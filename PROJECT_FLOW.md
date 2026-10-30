@@ -1,5 +1,9 @@
 # 项目运行流程
 
+> 本文保留早期 Tecplot/外部压力路径的操作说明。当前 MA37 CAS、CAERO、SOL145 和 ASE 架构及验收进度见 [organize.md](organize.md)，不要将下述旧默认值直接套用于当前模型。
+
+内部承力盒单层化、内部板减网格及30 km、Ma4、10°配平使用独立配置`project_config_internal_plate_revision.json`，入口`internal_plate_revision`。准备／求解命令、来源保护、实际采用状态及GUI文件见[内部板修订说明](docs/internal_plate_revision.md)。原1g与既有颤振任务保持原采用关系。
+
 ## 解释器
 
 本项目固定使用：
@@ -27,6 +31,8 @@ VS Code 工作区默认解释器也已固定到该环境。
 - `q_inf`：来流动压
 - `dmij_value_mode`：`cp_per_q` 或 `actual_pressure`
 - `bdf_field_format`：默认 bulk 写出字段格式，`small` 或 `large`
+
+后续运行使用固定的`output_dir`；父级根部自动生成`任务说明.txt`，解释各任务子目录的用途、实际参数、输入输出及运行关系。准备、完成、复用和失败均更新本次说明，已有但未参与的目录单独标明。必要表格、图、报告进入`results_analysis`，其中`文件说明.txt`解释具体产物与单位。嵌套算例集中在父级任务说明中列出，不另外生成时间戳、jobs/models包装目录或说明台账；历史目录不批量补写，生成说明不启动求解器。
 
 当前规则：
 
@@ -186,3 +192,12 @@ Tecplot 当前假定原始坐标含义为：
 - 改 DMIJ 写出：`Nastran/dmij_writer.py`
 - 改样条耦合：`Nastran/spline_writer.py`
 - 改批处理：`batch_process.py`
+
+
+## CBAERO面元载荷与SOL144混合配平
+
+```text
+python main.py --config project_config_sol144_cbaero_hybrid.json --solution sol144_cbaero_hybrid --run
+```
+
+[运行说明与输出目录](docs/cbaero_hybrid.md)。本轮为Ma=4、攻角0°，设置`control_effect_source="caero"`；仅MA_elev_0的CBTPS FEM/LOD提供全表面基准压力，九个CAERO1/ZONA51升力面计算舵偏直接增量及弹性反馈。输出到固定的`output/MA37_CBAERO_CAEROcontrol_Ma4_AoA0_sol144`，原两点差分结果保持原状。

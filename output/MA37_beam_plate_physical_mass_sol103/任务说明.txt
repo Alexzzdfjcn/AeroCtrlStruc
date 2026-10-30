@@ -1,0 +1,11 @@
+最终父级任务：MA37_beam_plate_physical_mass_sol103；算例sol103；本次状态PASS。
+报告results_analysis/mass_modal_report.md；原0.30 m承力网格，50阶MASS，MSC默认Lanczos容差；不扩阶。
+入口beam_plate_concept_sol103，分支physical_box_beam_lumped_mass；配置project_config_beam_plate_physical_mass_sol103.json。
+结构继承：E:\Project\PanxDissertation\AeroCtrlStruc\output\MA37_beam_plate_physical_sol103\structure.bdf → 本次几何、刚度、连接及已知材料质量；不复用其模态结果。
+包络及闭合框几何依赖：E:\Project\PanxDissertation\AeroCtrlStruc\output\MA37_internal_plate_revised_Ma4_AoA10 → 仅外形和截面轮廓，不继承该上游任务的质量或计算结果。
+来源的results_analysis/analysis_summary.json及构件数据 → 参数及部件归属；其上游外形和闭合框记录 → 仅质量包络几何。
+顺序：读取来源 → 90 t容积预算/机身质量转移 → 写卡回读/约束检查 → --run才执行SOL103 → 原生与机身形态检查。
+根目录structure.bdf为唯一结构；sol103为主输入、F06/F04/log/OP2；results_analysis为表、图、报告及摘要。
+自由—自由，无SPC、气动、外载或预应力；原生命令mapio=no/report/timing。
+本次求解器调用0，本目录原生复用True。
+旧3.567t模型及其他历史目录本次未参与计算，保持原状；不切换静气弹或颤振采用关系。

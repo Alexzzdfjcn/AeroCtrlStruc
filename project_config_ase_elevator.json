@@ -1,0 +1,16 @@
+{
+  "analysis_solution": "ase_elevator_coupling",
+  "aerodynamic_source": "caero_dlm",
+  "output_dir": "output/MA37_ase",
+  "q_inf": 8971.365,
+  "nastran_executable": "nastran",
+  "nastran_command_args": ["memory=8gb"],
+  "nastran_timeout_seconds": 18000,
+  "nastran_run_mode": "in_place",
+  "nastran_cleanup_previous_results": true,
+  "ase_elevator": {
+    "sol144_deck": "output/MA37_analysis/main_sol144.bdf",
+    "sol145_deck": "output/MA37_flutter/aero_mesh_convergence/mach_0_60/medium/main_sol145.bdf",
+    "control_label": "ELEV"
+  }
+}

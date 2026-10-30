@@ -2,16 +2,51 @@
 
 from __future__ import annotations
 
+from Nastran.output_layout import copy_result, open_result, result_exists, result_is_file, unlink_result
+
 import shutil
 import subprocess
 import time
+import os
+from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from config import ProjectConfig
+
+
+RESULT_SUFFIXES = {'.asm', '.f04', '.f06', '.log', '.master', '.msg', '.op2', '.pch', '.plt', '.xdb'}
+
+
+@contextmanager
+def _solver_output_lock(directory: Path, stem: str):
+    lock = directory / f'.{stem}.run.lock'
+    try:
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError as exc:
+        raise RuntimeError(f'Another run owns {lock}; concurrent solver output is not allowed.') from exc
+    try:
+        with os.fdopen(fd, 'w') as file:
+            file.write(str(os.getpid()))
+        yield
+    finally:
+        unlink_result(lock, missing_ok=True)
+
+
+def _clear_solver_outputs(directory: Path, stem: str, *, include_previous: bool) -> None:
+    root = directory.resolve()
+    for path in directory.iterdir():
+        matches = path.stem == stem
+        if not matches or path.suffix.lower() not in RESULT_SUFFIXES or not result_is_file(path):
+            continue
+        if path.resolve().parent != root or path.is_symlink():
+            raise RuntimeError(f'Refusing to remove output outside the solver directory: {path}')
+        try:
+            unlink_result(path)
+        except PermissionError as exc:
+            raise RuntimeError(f'Cannot replace solver output {path}; close it in the GUI first.') from exc
 
 
 @dataclass
@@ -35,11 +70,24 @@ def run_nastran(
     *,
     bdf_filename: str = "main_sol144.bdf",
 ) -> RunResult:
+    directory = Path(bdf_dir)
+    if not result_is_file(directory / bdf_filename):
+        raise FileNotFoundError(f'BDF file not found: {directory / bdf_filename}')
+    with _solver_output_lock(directory, Path(bdf_filename).stem):
+        return _run_nastran(directory, config, bdf_filename=bdf_filename)
+
+
+def _run_nastran(
+    bdf_dir: str | Path,
+    config: ProjectConfig,
+    *,
+    bdf_filename: str = "main_sol144.bdf",
+) -> RunResult:
     """Run Nastran in ``bdf_dir`` and collect solver outputs."""
 
     bdf_dir = Path(bdf_dir)
     bdf_path = bdf_dir / bdf_filename
-    if not bdf_path.exists():
+    if not result_exists(bdf_path):
         raise FileNotFoundError(
             f"BDF file not found: {bdf_path}\n"
             "Run `python main.py` first to generate the solver deck."
@@ -52,26 +100,29 @@ def run_nastran(
             "Set `nastran_executable` to a valid command or absolute path."
         )
 
-    if config.nastran_run_mode == "snapshot":
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        run_dir = bdf_dir / config.nastran_output_subdir / timestamp
-        run_dir.mkdir(parents=True, exist_ok=True)
-    else:
-        run_dir = bdf_dir
-
+    config.nastran_run_mode = 'in_place'
+    run_dir = bdf_dir
     cmd_args = list(config.nastran_command_args)
-    run_stem = f"{bdf_path.stem}_run_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}"
+    run_stem = bdf_path.stem
+    if any(arg.lower().startswith('out=') for arg in cmd_args):
+        raise ValueError('nastran_command_args must not override the managed out= filename.')
     cmd = [executable, bdf_filename, f"out={run_stem}"] + cmd_args
 
     timed_out = False
     start_time = time.perf_counter()
     try:
+        _clear_solver_outputs(
+            bdf_dir, run_stem,
+            include_previous=config.nastran_cleanup_previous_results and config.nastran_run_mode == 'in_place'
+            and config.aerodynamic_source != 'caero_dlm',
+        )
         proc = subprocess.run(
             cmd,
             cwd=str(bdf_dir),
             timeout=config.nastran_timeout_seconds,
             capture_output=True,
             text=True,
+            errors="replace",
         )
         returncode = proc.returncode
         stdout = proc.stdout
@@ -112,13 +163,13 @@ def run_nastran(
             continue
         if config.nastran_run_mode == "snapshot":
             dest = run_dir / item.name
-            shutil.copy2(str(item), str(dest))
+            copy_result(str(item), str(dest))
             output_files[suffix.lstrip(".")] = dest
         else:
             output_files[suffix.lstrip(".")] = item
 
     f06_path = output_files.get("f06", run_dir / f"{run_stem}.f06")
-    if not f06_path.exists():
+    if not result_exists(f06_path):
         raise RuntimeError(
             f"Expected f06 output was not generated: {f06_path}\n"
             f"Return code: {returncode}\n"
@@ -131,7 +182,7 @@ def run_nastran(
     fatal_lines: list[str] = []
     completed_normally = False
     try:
-        with f06_path.open("r", encoding="utf-8", errors="replace") as fh:
+        with open_result(f06_path, "r", encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 upper_line = line.upper()
                 if "FATAL" in upper_line:

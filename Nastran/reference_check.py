@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from Nastran.output_layout import open_result
+
 import csv
 from collections import defaultdict, deque
 from pathlib import Path
@@ -303,7 +305,7 @@ def write_bdf_reference_check_csv(
             ),
         )
 
-    with output_path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(output_path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(
             file,
             fieldnames=[

@@ -1,0 +1,29 @@
+{
+  "analysis_solution": "beam_plate_concept_sol103",
+  "output_dir": "output/MA37_beam_plate_physical_mass_sol103",
+  "case_name": "MA37_beam_plate_physical_mass_sol103",
+  "unit_system": "SI",
+  "active_mass_case": "",
+  "mass_cases": {},
+  "beam_plate_concept_sol103": {
+    "model_variant": "physical_box_beam_lumped_mass",
+    "source_result_dir": "output/MA37_beam_plate_physical_sol103",
+    "normal_modes": 50,
+    "shell_target_edge_m": 0.3,
+    "modal_shift_scale_hz": 8.0,
+    "aircraft_mass": {
+      "total_mass_kg": 90000.0,
+      "distribution": "available_volume",
+      "reference_basis": "X37B_LAUNCH_MASS_ENVELOPE_SCALING_CONCEPT_ASSUMPTION",
+      "reference_mass_kg": 4990.0,
+      "reference_dimensions_m": [8.9, 4.5, 2.9],
+      "aircraft_dimensions_m": [29.96395, 15.0, 4.715147],
+      "reference_url": "https://www.dvidshub.net/news/232877/x-37b-orbital-test-vehicle-fact-sheet"
+    }
+  },
+  "nastran_executable": "D:\\Program Files\\MSC.Software\\MSC_Nastran\\2024.1\\bin\\nastran.EXE",
+  "nastran_command_args": ["memory=4gb", "smp=8", "sysfield=mapio=no,report=yes,timing=yes"],
+  "nastran_run_mode": "in_place",
+  "nastran_cleanup_previous_results": false,
+  "nastran_timeout_seconds": 18000
+}

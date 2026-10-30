@@ -602,6 +602,9 @@ def write_structure_constraints_trim(
     mesh: PreparedSurfaceMesh,
     beam_model: EquivalentBeamModel | None = None,
 ) -> Path:
+    if config.aerodynamic_source == 'caero_dlm' and config.trim_control_surface == 'single_component':
+        from Nastran.trim_support import write_trim_constraints
+        return write_trim_constraints(mesh, beam_model, config, output_path)
     model = new_bulk_model()
     prefix_lines = ["$ Structural trim constraints for SOL144\n"]
     card_names: tuple[str, ...] = ()

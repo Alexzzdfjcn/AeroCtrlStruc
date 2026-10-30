@@ -28,6 +28,7 @@ class TecplotDataset:
     zones: list[TecplotZoneData]
     variable_names: list[str]
     source_file: str | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -132,6 +133,8 @@ class Rbe3Connection:
     component_name: str
     section_beam_nid: int | None = None
     use_for_spline: bool = True
+    reference_components: str | None = None
+    independent_components: str | None = None
 
 
 @dataclass
@@ -189,6 +192,9 @@ class EquivalentBeamModel:
     fuselage_support_element_ids_by_component: dict[str, list[int]] = field(default_factory=dict)
     internal_node_owner_components: dict[int, list[str]] = field(default_factory=dict)
     internal_element_owner_components: dict[int, list[str]] = field(default_factory=dict)
+    longitudinal_box_intersection_ids: list[int] = field(default_factory=list)
+    longitudinal_box_surface: Any = None
+    beam_shell_connection_rows: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def total_mass(self) -> float:
@@ -307,3 +313,4 @@ class BuildResult:
     aerodynamic_mesh: PreparedSurfaceMesh | None = None
     external_aero_pressure_model: ExternalAeroPressureModel | None = None
     nastran_run: RunResult | None = None  # Filled when run_nastran() executes.
+    nastran_runs: dict[str, RunResult] = field(default_factory=dict)

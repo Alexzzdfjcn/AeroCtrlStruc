@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from Nastran.output_layout import result_path
+
+from Nastran.output_layout import open_result, result_exists
+
 import csv
 from collections import defaultdict, deque
 from math import atan2, pi, sqrt
@@ -28,7 +32,8 @@ def _internal_point_margin(
     if equations is None:
         return float("-inf")
     xyz = np.asarray(point, dtype=float)
-    signed_distances = equations[:, :3] @ xyz + equations[:, 3]
+    signed_distances = (equations[:, 0] * xyz[0] + equations[:, 1] * xyz[1]
+                        + equations[:, 2] * xyz[2] + equations[:, 3])
     return -float(np.max(signed_distances))
 
 
@@ -51,6 +56,7 @@ def write_internal_structure_containment_csv(
             component_envelopes[component.component_name] = ConvexHull(points, qhull_options="QJ").equations
 
     rows: list[dict[str, object]] = []
+    margin_cache: dict[tuple[object, ...], float] = {}
 
     def add_samples(
         element_type: str,
@@ -60,11 +66,27 @@ def write_internal_structure_containment_csv(
         samples: list[tuple[float, float, float]],
     ) -> None:
         for sample_index, point in enumerate(samples):
-            margins = [
-                _internal_point_margin(point, owner, component_envelopes, config)
-                for owner in owners
-            ]
-            margin = max(margins, default=float("-inf"))
+            method = 'convex_hull'
+            if config.fuselage_longitudinal_box_enabled and (
+                component.startswith('internal_fuselage_longitudinal_box')
+                or component.startswith('internal_wing_root_carrythrough')
+                or component.startswith('internal_horizontal_tail_root_carrythrough')
+                or (component == 'internal_horizontal_tail_rib_panel' and 'fuselage' in owners)
+                or (component.startswith('internal_control_surface_') and 'elev' in owners)
+            ):
+                key = ('surface', *point)
+                if key not in margin_cache:
+                    margin_cache[key] = beam_model.longitudinal_box_surface.margin(point)
+                margin = margin_cache[key]
+                method = 'triangle_surface_cross_section'
+            else:
+                margins = []
+                for owner in owners:
+                    key = (owner, *point)
+                    if key not in margin_cache:
+                        margin_cache[key] = _internal_point_margin(point, owner, component_envelopes, config)
+                    margins.append(margin_cache[key])
+                margin = max(margins, default=float('-inf'))
             rows.append(
                 {
                     "element_type": element_type,
@@ -76,6 +98,7 @@ def write_internal_structure_containment_csv(
                     "y": point[1],
                     "z": point[2],
                     "containment_margin_m": margin,
+                    "containment_method": method,
                     "status": (
                         "PASS"
                         if margin >= -config.internal_structure_containment_tolerance
@@ -120,7 +143,7 @@ def write_internal_structure_containment_csv(
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fieldnames = list(rows[0]) if rows else ["element_type", "element_id", "status"]
-    with path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(rows)
@@ -133,7 +156,7 @@ def write_internal_structure_containment_csv(
             f"({first['x']:.6g}, {first['y']:.6g}, {first['z']:.6g}); "
             f"margin={first['containment_margin_m']:.6g} m. See {path}."
         )
-    return path
+    return result_path(path)
 
 
 def write_internal_panel_quality_csv(
@@ -164,11 +187,11 @@ def write_internal_panel_quality_csv(
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fieldnames = list(rows[0]) if rows else ["element_id", "component"]
-    with path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(rows)
-    return path
+    return result_path(path)
 
 
 def _triangle_area_centroid(points: list[tuple[float, float, float]]) -> tuple[float, tuple[float, float, float]]:
@@ -309,11 +332,11 @@ def write_modal_mass_properties_csv(
 
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
-    return path
+    return result_path(path)
 
 
 def write_fuselage_structure_summary_csv(
@@ -394,11 +417,11 @@ def write_fuselage_structure_summary_csv(
         "node_ids",
         "value",
     ]
-    with path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(rows)
-    return path
+    return result_path(path)
 
 
 def write_fuselage_frame_mass_distribution_csv(
@@ -488,13 +511,13 @@ def write_fuselage_frame_mass_distribution_csv(
         "y_m",
         "z_m",
     ]
-    with path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(rows)
     if abs(total_frame_mass - expected_frame_mass) > 1.0e-6 * max(expected_frame_mass, 1.0):
         raise ValueError("Fuselage frame-node mass distribution is not closed.")
-    return path
+    return result_path(path)
 
 
 def write_distributed_nsm_summary_csv(
@@ -518,7 +541,7 @@ def write_distributed_nsm_summary_csv(
         "centroid_y_m",
         "centroid_z_m",
     ]
-    with path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(records)
@@ -532,7 +555,7 @@ def write_distributed_nsm_summary_csv(
     actual = sum(float(record["mass_kg"]) for record in records)
     if abs(actual - expected) > 1.0e-6 * max(expected, 1.0):
         raise ValueError("Distributed fuselage NSM is not closed.")
-    return path
+    return result_path(path)
 
 
 def write_skeleton_connectivity_csv(
@@ -556,6 +579,14 @@ def write_skeleton_connectivity_csv(
         for node_a, node_b in zip(element.node_ids, element.node_ids[1:] + element.node_ids[:1]):
             graph[node_a].add(node_b)
             graph[node_b].add(node_a)
+    for connection in beam_model.modal_rbe3_connections:
+        for nid in connection.independent_nids:
+            graph.setdefault(connection.refgrid, set()).add(nid)
+            graph.setdefault(nid, set()).add(connection.refgrid)
+    for connection in beam_model.modal_rbe2_connections:
+        for nid in connection.dependent_nids:
+            graph.setdefault(connection.independent_nid, set()).add(nid)
+            graph.setdefault(nid, set()).add(connection.independent_nid)
 
     rows: list[dict[str, object]] = [
         {
@@ -692,15 +723,15 @@ def write_skeleton_connectivity_csv(
             while queue:
                 node_id = queue.popleft()
                 for neighbor in graph.get(node_id, set()):
-                    if neighbor in fuselage_internal_nodes and neighbor not in visited_fuselage:
+                    if neighbor not in visited_fuselage:
                         visited_fuselage.add(neighbor)
                         queue.append(neighbor)
         rows.append(
             {
                 "check": "fuselage_internal_graph_connected",
-                "status": "PASS" if visited_fuselage == fuselage_internal_nodes else "FAIL",
+                "status": "PASS" if fuselage_internal_nodes.issubset(visited_fuselage) else "FAIL",
                 "value": len(fuselage_internal_nodes - visited_fuselage),
-                "details": "single connected component" if visited_fuselage == fuselage_internal_nodes else "isolated fuselage skeleton nodes",
+                "details": "single connected component" if fuselage_internal_nodes.issubset(visited_fuselage) else "isolated fuselage skeleton nodes",
             }
         )
 
@@ -721,6 +752,9 @@ def write_skeleton_connectivity_csv(
         }
 
         def candidate_components(node: BeamNode) -> list[str]:
+            owners = beam_model.internal_node_owner_components.get(node.nid)
+            if owners:
+                return owners
             if node.component_name.startswith("internal_fuselage_"):
                 return ["fuselage"]
             if node.component_name.startswith("internal_wing_chain_"):
@@ -761,13 +795,13 @@ def write_skeleton_connectivity_csv(
 
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=["check", "status", "value", "details"])
         writer.writeheader()
         writer.writerows(rows)
     if any(row["status"] == "FAIL" for row in rows):
         raise ValueError(f"Internal skeleton connectivity checks failed; see {path}.")
-    return path
+    return result_path(path)
 
 
 def write_modal_result_csvs(
@@ -860,15 +894,15 @@ def write_modal_result_csvs(
     summary_path = output_dir / "modal_summary.csv"
     component_path = output_dir / "modal_component_displacement.csv"
     localization_path = output_dir / "modal_localization_summary.csv"
-    with summary_path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(summary_path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=list(summary_rows[0]))
         writer.writeheader()
         writer.writerows(summary_rows)
-    with component_path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(component_path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=list(component_rows[0]))
         writer.writeheader()
         writer.writerows(component_rows)
-    with localization_path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(localization_path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=list(localization_rows[0]))
         writer.writeheader()
         writer.writerows(localization_rows)
@@ -911,8 +945,8 @@ def write_tail_internal_mode_summary_csv(
 
     energy_by_mode: dict[int, dict[str, float]] = defaultdict(dict)
     energy_path = config.diagnostics_dir_path / "wing_box_strain_energy_summary.csv"
-    if energy_path.exists():
-        with energy_path.open("r", encoding="utf-8", newline="") as file:
+    if result_exists(energy_path):
+        with open_result(energy_path, "r", encoding="utf-8", newline="") as file:
             for row in csv.DictReader(file):
                 group = row["element_group"]
                 if group.startswith("tail_"):
@@ -999,11 +1033,11 @@ def write_tail_internal_mode_summary_csv(
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fieldnames = list(rows[0]) if rows else ["mode", "component", "status"]
-    with path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(rows)
-    return path
+    return result_path(path)
 
 
 def write_pynastran_performance_summary_csv(
@@ -1028,7 +1062,7 @@ def write_pynastran_performance_summary_csv(
     deck_paths = {
         Path(filename).resolve()
         for filename in model.active_filenames
-        if Path(filename).exists()
+        if result_exists(Path(filename))
     }
     deck_paths.add(bdf_path.resolve())
     included_bdf_paths = [path for path in deck_paths if path != bdf_path.resolve()]
@@ -1049,11 +1083,11 @@ def write_pynastran_performance_summary_csv(
     }
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=list(row))
         writer.writeheader()
         writer.writerow(row)
-    return path
+    return result_path(path)
 
 
 def write_wing_skin_bulging_summary_csv(
@@ -1216,11 +1250,11 @@ def write_wing_skin_bulging_summary_csv(
         "max_residual_node",
         "nearest_station_interval",
     ]
-    with path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(rows)
-    return path
+    return result_path(path)
 
 
 def write_fuselage_skin_bulging_summary_csv(
@@ -1390,11 +1424,11 @@ def write_fuselage_skin_bulging_summary_csv(
         "max_residual_node",
         "nearest_station_interval",
     ]
-    with path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(rows)
-    return path
+    return result_path(path)
 
 
 def write_modal_effective_mass_csv(
@@ -1463,7 +1497,7 @@ def write_modal_effective_mass_csv(
         default=0.0,
     )
     if maximum_cumulative > 1.0 + 1.0e-3:
-        with path.open("w", encoding="utf-8", newline="") as file:
+        with open_result(path, "w", encoding="utf-8", newline="") as file:
             writer = csv.DictWriter(
                 file,
                 fieldnames=["status", "reason", "maximum_raw_cumulative_fraction"],
@@ -1476,12 +1510,33 @@ def write_modal_effective_mass_csv(
                     "maximum_raw_cumulative_fraction": maximum_cumulative,
                 }
             )
-        return path
-    with path.open("w", encoding="utf-8", newline="") as file:
+        return result_path(path)
+    with open_result(path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
-    return path
+    return result_path(path)
+
+
+def _modal_energy_records(result):
+    """Yield matching (mode, element, energy) rows, excluding OP2 totals."""
+    ids = np.asarray(getattr(result, "element", []), dtype=np.int64)
+    data = np.asarray(getattr(result, "data", []))
+    if data.ndim != 3 or not ids.size:
+        return
+    if ids.ndim == 1 and len(ids) == data.shape[1]:
+        ids = np.broadcast_to(ids, data.shape[:2])
+    elif ids.shape != data.shape[:2]:
+        raise ValueError(f"Unexpected modal energy ID shape {ids.shape} for data {data.shape}.")
+    modes = np.asarray(getattr(result, "modes", np.arange(1, data.shape[0] + 1)))
+    for mode_index, mode in enumerate(modes):
+        for eid, values in zip(ids[mode_index], data[mode_index]):
+            if int(eid) <= 0 or int(eid) == 100000000:
+                continue
+            value = float(values[0])
+            if not np.isfinite(value):
+                raise ValueError(f"Non-finite strain energy for mode {mode}, element {eid}.")
+            yield int(mode), int(eid), value
 
 
 def write_wing_box_strain_energy_summary_csv(
@@ -1503,6 +1558,9 @@ def write_wing_box_strain_energy_summary_csv(
         "r_m_wing": "morph_wing_skin",
         "l_ctsurf": "control_surface_skin",
         "r_ctsurf": "control_surface_skin",
+        "l_aileron": "control_surface_skin",
+        "r_aileron": "control_surface_skin",
+        "elev": "elev_skin",
         "l_tail": "tail_skin",
         "r_tail": "tail_skin",
     }
@@ -1526,9 +1584,13 @@ def write_wing_box_strain_energy_summary_csv(
             "internal_horizontal_tail_root_carrythrough_web": "tail_root_carrythrough_web",
             "internal_fuselage_bulkhead": "fuselage_bulkhead",
         }.get(element.component_name, "other_internal_shell")
+        if "elev" in beam_model.internal_element_owner_components.get(element.eid, []) and (
+            group.startswith("control_surface_")
+        ):
+            group = "elev_" + group.removeprefix("control_surface_")
         element_group[element.eid] = group
     for element in beam_model.beam_elements:
-        element_group[element.eid] = {
+        group = {
             "internal_wing_spar_cap": "spar_cap",
             "internal_control_surface_spar_cap": "control_surface_spar_cap",
             "internal_horizontal_tail_spar_cap": "tail_spar_cap",
@@ -1539,7 +1601,14 @@ def write_wing_box_strain_energy_summary_csv(
             "internal_fuselage_longeron": "fuselage_longeron",
             "internal_fuselage_secondary_frame": "fuselage_secondary_frame",
             "internal_fuselage_secondary_longeron": "fuselage_secondary_longeron",
+            "internal_fuselage_longitudinal_box_stringer": "longitudinal_box_stringer",
+            "internal_horizontal_tail_root_carrythrough_stringer": "tail_root_carrythrough_stringer",
         }.get(element.component_name, "other_beam")
+        if "elev" in beam_model.internal_element_owner_components.get(element.eid, []) and (
+            element.component_name.startswith("internal_control_surface_")
+        ):
+            group = "elev_" + element.component_name.removeprefix("internal_control_surface_")
+        element_group[element.eid] = group
 
     op2 = OP2(debug=False, log=None)
     op2.read_op2(str(op2_path), build_dataframe=False)
@@ -1548,6 +1617,7 @@ def write_wing_box_strain_energy_summary_csv(
         raise ValueError(f"No element strain-energy results were found in OP2: {op2_path}")
 
     energy_by_mode_group: dict[tuple[int, str], float] = defaultdict(float)
+    unmapped_rows = []
     found_result = False
     for attribute_name in dir(strain_energy):
         if not attribute_name.endswith("_strain_energy"):
@@ -1556,20 +1626,12 @@ def write_wing_box_strain_energy_summary_csv(
         if not isinstance(result_by_subcase, dict):
             continue
         for result in result_by_subcase.values():
-            element_ids = np.asarray(getattr(result, "element", []), dtype=np.int64)
-            data = np.asarray(getattr(result, "data", []))
-            if element_ids.ndim > 1:
-                element_ids = element_ids[:, 0]
-            if data.ndim != 3 or not len(element_ids):
-                continue
-            found_result = True
-            modes = np.asarray(getattr(result, "modes", np.arange(1, data.shape[0] + 1)))
-            for mode_index, mode_number in enumerate(modes):
-                for element_index, eid in enumerate(element_ids):
-                    group = element_group.get(int(eid))
-                    if group is None:
-                        continue
-                    energy_by_mode_group[(int(mode_number), group)] += float(data[mode_index, element_index, 0])
+            for mode, eid, value in _modal_energy_records(result):
+                found_result = True
+                group = element_group.get(eid, "unmapped_elements")
+                energy_by_mode_group[(mode, group)] += value
+                if group == "unmapped_elements":
+                    unmapped_rows.append({'mode': mode, 'eid': eid, 'table': attribute_name, 'strain_energy': value})
     if not found_result:
         raise ValueError(
             "Element strain-energy output is absent; add ESE(PLOT)=ALL to the SOL103 case control."
@@ -1595,11 +1657,15 @@ def write_wing_box_strain_energy_summary_csv(
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fieldnames = ["mode", "element_group", "strain_energy", "strain_energy_fraction"]
-    with path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(rows)
-    return path
+    with open_result(path.with_name('modal_unmapped_strain_energy.csv'), 'w', encoding='utf-8', newline='') as file:
+        writer = csv.DictWriter(file, fieldnames=['mode', 'eid', 'table', 'strain_energy'])
+        writer.writeheader()
+        writer.writerows(unmapped_rows)
+    return result_path(path)
 
 
 def _read_modal_vectors(op2_path: str | Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -1678,11 +1744,11 @@ def write_modal_comparison_csv(
 
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
-    return path
+    return result_path(path)
 
 
 def write_surface_support_coverage_csv(
@@ -1742,11 +1808,11 @@ def write_surface_support_coverage_csv(
     ]
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
-    return path
+    return result_path(path)
 
 
 def write_modal_mode_classification_csv(
@@ -1754,19 +1820,30 @@ def write_modal_mode_classification_csv(
     output_path: str | Path,
 ) -> Path:
     """Classify low modes without suppressing low-participation local shell modes."""
-    with (config.diagnostics_dir_path / "modal_summary.csv").open("r", encoding="utf-8", newline="") as file:
+    with open_result(config.diagnostics_dir_path / "modal_summary.csv", "r", encoding="utf-8", newline="") as file:
         modal_rows = list(csv.DictReader(file))
-    with (config.diagnostics_dir_path / "modal_component_displacement.csv").open(
+    with open_result(config.diagnostics_dir_path / "modal_component_displacement.csv", 
         "r", encoding="utf-8", newline=""
     ) as file:
         component_rows = list(csv.DictReader(file))
     component_by_mode: dict[int, list[dict[str, str]]] = defaultdict(list)
     for row in component_rows:
         component_by_mode[int(row["mode"])].append(row)
+    energy_by_mode = defaultdict(dict)
+    energy_path = config.diagnostics_dir_path / 'wing_box_strain_energy_summary.csv'
+    if result_exists(energy_path):
+        with open_result(energy_path, encoding='utf-8', newline='') as file:
+            for row in csv.DictReader(file):
+                energy_by_mode[int(row['mode'])][row['element_group']] = float(row['strain_energy_fraction'])
+    elevator_by_mode = {}
+    elevator_path = config.diagnostics_dir_path / 'elevator_internal_mode_summary.csv'
+    if result_exists(elevator_path):
+        with open_result(elevator_path, encoding='utf-8', newline='') as file:
+            elevator_by_mode = {int(r['mode']): r for r in csv.DictReader(file)}
     localization_by_mode: dict[int, float] = {}
     localization_path = config.diagnostics_dir_path / "modal_localization_summary.csv"
-    if localization_path.exists():
-        with localization_path.open("r", encoding="utf-8", newline="") as file:
+    if result_exists(localization_path):
+        with open_result(localization_path, "r", encoding="utf-8", newline="") as file:
             localization_by_mode = {
                 int(row["mode"]): float(row["max_to_p95_ratio"])
                 for row in csv.DictReader(file)
@@ -1774,9 +1851,9 @@ def write_modal_mode_classification_csv(
     bulging_by_mode: dict[int, float] = defaultdict(float)
     for filename in ("wing_skin_bulging_summary.csv", "fuselage_skin_bulging_summary.csv"):
         path = config.diagnostics_dir_path / filename
-        if not path.exists():
+        if not result_exists(path):
             continue
-        with path.open("r", encoding="utf-8", newline="") as file:
+        with open_result(path, "r", encoding="utf-8", newline="") as file:
             for row in csv.DictReader(file):
                 mode = int(row["mode"])
                 bulging_by_mode[mode] = max(bulging_by_mode[mode], float(row["bulging_index"]))
@@ -1791,8 +1868,16 @@ def write_modal_mode_classification_csv(
         )
         localization_ratio = localization_by_mode.get(mode, component_localization_ratio)
         bulging = bulging_by_mode.get(mode, 0.0)
+        energies = energy_by_mode.get(mode, {})
+        elevator_energy = sum(v for g, v in energies.items() if g.startswith('elev_') and g != 'elev_skin')
+        elevator_motion = elevator_by_mode.get(mode, {})
+        elevator_relative = float(elevator_motion.get('max_relative_to_skin_over_skin_p95', 0.))
+        elevator_rotation = float(elevator_motion.get('max_rotation_mismatch_times_height_over_skin_p95', 0.))
         if modal_row["classification"] == "rigid":
             classification = "rigid"
+        elif elevator_energy > .50 and (elevator_relative > .50 or elevator_rotation > .50):
+            classification = 'local_internal_structure'
+            dominant_component = 'internal_control_surface_elev'
         elif dominant_component.startswith("internal_horizontal_tail_"):
             classification = (
                 "local_internal_structure"
@@ -1827,6 +1912,10 @@ def write_modal_mode_classification_csv(
             "component_max_to_p95_ratio": component_localization_ratio,
             "global_max_to_p95_ratio": localization_ratio,
             "maximum_bulging_index": bulging,
+            'elevator_internal_energy_fraction': elevator_energy,
+            'elevator_relative_motion': elevator_relative,
+            'elevator_scaled_rotation_mismatch': elevator_rotation,
+            'unmapped_energy_fraction': energies.get('unmapped_elements', 0.),
             "classification": classification,
             "status": (
                 "FAIL"
@@ -1837,11 +1926,11 @@ def write_modal_mode_classification_csv(
         })
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
-    return path
+    return result_path(path)
 
 
 def write_modal_acceptance_csv(
@@ -1849,7 +1938,7 @@ def write_modal_acceptance_csv(
     config: ProjectConfig,
     output_path: str | Path,
 ) -> Path:
-    with Path(modal_summary_path).open("r", encoding="utf-8", newline="") as file:
+    with open_result(Path(modal_summary_path), "r", encoding="utf-8", newline="") as file:
         modal_rows = list(csv.DictReader(file))
     rigid_rows = [row for row in modal_rows if row["classification"] == "rigid"]
     elastic_rows = [row for row in modal_rows if row["classification"] == "elastic"]
@@ -1857,8 +1946,8 @@ def write_modal_acceptance_csv(
     mass_path = config.diagnostics_dir_path / "modal_mass_properties.csv"
     total_mass = 0.0
     cg_y = 0.0
-    if mass_path.exists():
-        with mass_path.open("r", encoding="utf-8", newline="") as file:
+    if result_exists(mass_path):
+        with open_result(mass_path, "r", encoding="utf-8", newline="") as file:
             total_row = next(row for row in csv.DictReader(file) if row["component"] == "TOTAL")
         total_mass = float(total_row["total_mass_kg"])
         cg_y = float(total_row["cg_y_m"])
@@ -1870,8 +1959,8 @@ def write_modal_acceptance_csv(
     mass_error = abs(total_mass - target_mass) / target_mass if target_mass > 0.0 else 0.0
     classification_path = config.diagnostics_dir_path / "modal_mode_classification.csv"
     local_modes: list[int] = []
-    if classification_path.exists():
-        with classification_path.open("r", encoding="utf-8", newline="") as file:
+    if result_exists(classification_path):
+        with open_result(classification_path, "r", encoding="utf-8", newline="") as file:
             local_modes = [
                 int(row["mode"])
                 for row in csv.DictReader(file)
@@ -1881,8 +1970,8 @@ def write_modal_acceptance_csv(
     local_mode_set = set(local_modes)
     bulging_path = config.diagnostics_dir_path / "wing_skin_bulging_summary.csv"
     max_low_mode_bulging = 0.0
-    if bulging_path.exists():
-        with bulging_path.open("r", encoding="utf-8", newline="") as file:
+    if result_exists(bulging_path):
+        with open_result(bulging_path, "r", encoding="utf-8", newline="") as file:
             bulging_rows = list(csv.DictReader(file))
         max_low_mode_bulging = max(
             (
@@ -1895,8 +1984,8 @@ def write_modal_acceptance_csv(
         )
     fuselage_bulging_path = config.diagnostics_dir_path / "fuselage_skin_bulging_summary.csv"
     max_fuselage_bulging = 0.0
-    if fuselage_bulging_path.exists():
-        with fuselage_bulging_path.open("r", encoding="utf-8", newline="") as file:
+    if result_exists(fuselage_bulging_path):
+        with open_result(fuselage_bulging_path, "r", encoding="utf-8", newline="") as file:
             fuselage_bulging_rows = list(csv.DictReader(file))
         max_fuselage_bulging = max(
             (
@@ -1909,8 +1998,8 @@ def write_modal_acceptance_csv(
         )
     fuselage_skin_low_frequency_energy = 0.0
     energy_path = config.diagnostics_dir_path / "wing_box_strain_energy_summary.csv"
-    if energy_path.exists():
-        with energy_path.open("r", encoding="utf-8", newline="") as file:
+    if result_exists(energy_path):
+        with open_result(energy_path, "r", encoding="utf-8", newline="") as file:
             energy_rows = list(csv.DictReader(file))
         frequencies_by_mode = {
             int(row["mode"]): float(row["frequency_hz"])
@@ -1929,8 +2018,8 @@ def write_modal_acceptance_csv(
     tail_internal_localization = 0.0
     tail_internal_relative_motion = 0.0
     tail_internal_path = config.diagnostics_dir_path / "tail_internal_mode_summary.csv"
-    if tail_internal_path.exists():
-        with tail_internal_path.open("r", encoding="utf-8", newline="") as file:
+    if result_exists(tail_internal_path):
+        with open_result(tail_internal_path, "r", encoding="utf-8", newline="") as file:
             tail_rows = [
                 row for row in csv.DictReader(file) if 7 <= int(row["mode"]) <= 20
             ]
@@ -2008,10 +2097,23 @@ def write_modal_acceptance_csv(
             "limit": config.tail_internal_relative_motion_limit,
         },
     ]
+    elevator_path = config.diagnostics_dir_path / 'elevator_internal_mode_summary.csv'
+    if result_exists(elevator_path):
+        with open_result(elevator_path, encoding='utf-8', newline='') as file:
+            elevator_rows = [r for r in csv.DictReader(file) if 7 <= int(r['mode']) <= 20]
+        if elevator_rows:
+            relative = max(float(r['max_relative_to_skin_over_skin_p95']) for r in elevator_rows)
+            localization = max(float(r['internal_max_to_p95_ratio']) for r in elevator_rows)
+            rows.extend([
+                {'check': 'elevator_internal_relative_to_skin_modes_7_20', 'value': relative,
+                 'limit': .50, 'status': 'PASS' if relative <= .50 else 'FAIL'},
+                {'check': 'elevator_internal_max_to_p95_modes_7_20', 'value': localization,
+                 'limit': 5., 'status': 'PASS' if localization <= 5. else 'FAIL'},
+            ])
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
-    return path
+    return result_path(path)

@@ -11,7 +11,7 @@ def _param_post_line(config: ProjectConfig) -> str:
 
 
 def _eigrl_line(config: ProjectConfig) -> str:
-    return f"EIGRL,{config.eigrl_id},{config.eigrl_v1},,{config.eigrl_nd}"
+    return f"EIGRL,{config.eigrl_id},{float(config.eigrl_v1)},,{config.eigrl_nd}"
 
 
 def _sol103_eigrl_line(config: ProjectConfig) -> str:
@@ -26,7 +26,7 @@ def _sol103_eigrl_line(config: ProjectConfig) -> str:
         if config.sol103_boundary_mode == "free_free" and config.sol103_extract_elastic_only
         else config.eigrl_v1
     )
-    return f"EIGRL,{config.eigrl_id},{v1},,{config.eigrl_nd}"
+    return f"EIGRL,{config.eigrl_id},{float(v1)},,{config.eigrl_nd}"
 
 
 def _filtered_sol144_extra_case_control_lines(config: ProjectConfig) -> list[str]:
@@ -181,7 +181,7 @@ def write_main_sol144_caero(
     config: ProjectConfig,
     output_path: str | Path,
     structure_filename: str,
-    surface_beam_trim_coupling_filename: str,
+    surface_beam_trim_coupling_filename: str | None,
     structure_constraints_filename: str,
     caero_filename: str,
     trim_filename: str,
@@ -198,27 +198,52 @@ def write_main_sol144_caero(
         "  FORCE = ALL",
         "  AEROF = ALL",
         "  APRES = ALL",
+        "  MONITOR = ALL",
     ]
     if config.active_mass_case and config.fuselage_frame_mass_distribution == "distributed_element_nsm":
         case_control_lines.append(f"  NSM = {config.modal_nsm_set_id}")
+    if config.sol144_cbaero_hybrid.get('trim_reference_method') == 'fuselage_area_mean':
+        case_control_lines.remove(f"  SPC = {config.spc_id}")
+    if (config.trim_control_surface == 'single_component' or
+            config.sol144_cbaero_hybrid.get('trim_reference_method') == 'fuselage_area_mean'):
+        case_control_lines.append(f"  MPC = {config.spc_id}")
     case_control_lines.extend(config.extra_case_control_lines_sol144)
     bulk_lines = [
         _param_post_line(config),
         _eigrl_line(config),
         f"{'PARAM':<8}{'K6ROT':<8}{100.0:>8.1f}",
-        f"{'PARAM':<8}{'BAILOUT':<8}{-1:>8}",
         "MDLPRM,MLTSPLIN,1",
         f"INCLUDE '{structure_filename}'",
-        f"INCLUDE '{surface_beam_trim_coupling_filename}'",
+        *([f"INCLUDE '{surface_beam_trim_coupling_filename}'"] if surface_beam_trim_coupling_filename else []),
         f"INCLUDE '{structure_constraints_filename}'",
         f"INCLUDE '{caero_filename}'",
         f"INCLUDE '{trim_filename}'",
     ]
+    for name in ('AESMETH', 'AESTOL', 'AESMAXIT'):
+        value = getattr(config, 'sol144_' + name.lower())
+        if value is not None:
+            bulk_lines.insert(3, f'PARAM,{name},{value}')
+    executive_lines = list(config.executive_lines_sol144)
+    if config.sol144_iter_parameter_override:
+        # MSC 2024.1 AEFBS declares these as local N parameters, ignoring PARAM.
+        # Override only iteration controls in this job, never the solver installation.
+        executive_lines.extend([
+            'COMPILE AEFBS SOUIN=MSCSOU NOLIST',
+            "ALTER 'PARAML.*NZWDSP'",
+            f'AESMAXIT={config.sol144_aesmaxit} $',
+            f'AESTOL={config.sol144_aestol:.12E} $',
+            "MESSAGE //'MA37 ITER SETTINGS: MAXIT'/AESMAXIT/' TOL'/AESTOL $",
+            'ENDALTER',
+        ])
+    if config.sol144_iter_parameter_override or (
+            config.sol144_aesmeth == 'ITER' and config.sol144_aestol is not None and config.sol144_aestol <= 1e-9):
+        if 'DIAG 50' not in executive_lines:
+            executive_lines.append('DIAG 50')
     return write_case_control_deck(
         output_path,
         sol=144,
         title=f"{config.resolved_case_name} CAERO static aeroelastic trim",
-        executive_lines=config.executive_lines_sol144,
+        executive_lines=executive_lines,
         case_control_lines=case_control_lines,
         bulk_lines=bulk_lines,
     )

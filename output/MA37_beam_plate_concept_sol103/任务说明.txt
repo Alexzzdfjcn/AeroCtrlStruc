@@ -1,0 +1,8 @@
+最终任务：MA37_beam_plate_concept_sol103；算例：sol103；0.30 m单层板网格；50阶MASS；COUPMASS=1。
+Lanczos采用MSC默认收敛容差；SHFSCL=0.08 Hz为数值估计；V1、V2均空。
+本次状态：PASS；数值状态：PASS；报告：results_analysis/concept_modal_report.md。
+来源：E:\Project\PanxDissertation\AeroCtrlStruc\output\MA37_internal_plate_revised_Ma4_AoA10\structure.bdf → 本任务；仅引用外形、材料及截面站位，不复用旧模态结果。
+顺序：读取来源 → 新梁板结构生成／回读检查 → 仅--run执行SOL103 → 读取F06/OP2及报告。
+根目录structure.bdf为唯一求解结构输入；sol103为自由—自由结构自重模态，依赖../structure.bdf；results_analysis存必要表、图和报告。
+新设计单层板不是原翼盒的严格等效；机身单室梁不叠加旧框梁质量，连接补丁不计为金属材料。
+发动机、设备、燃油、外载、气动、预应力、SOL101/144/145、ASE、控制优化本次未参与。其他历史目录本次未参与。

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from math import isfinite
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,12 @@ class MaterialProperties:
     density: float = 2700.0
     shear_modulus: float | None = None
 
+    def __post_init__(self):
+        for name in ('youngs_modulus', 'poisson_ratio', 'density', 'shear_modulus'):
+            value = getattr(self, name)
+            if value is not None:
+                setattr(self, name, _normalize_float(value, field_name=name))
+
 
 @dataclass
 class ConcentratedMassItem:
@@ -61,8 +68,34 @@ class MassCase:
 
 @dataclass
 class ProjectConfig:
-    input_dat: str
+    input_dat: str = ""
+    input_mesh: str = ""
+    input_format: str = "auto"
     analysis_solution: str = ""
+    ase_elevator: dict[str, Any] = field(default_factory=dict)
+    ase_state_space: dict[str, Any] = field(default_factory=dict)
+    ase_ma4_1g_trim: dict[str, Any] = field(default_factory=dict)
+    ase_rfa_validation: dict[str, Any] = field(default_factory=dict)
+    ase_rfa_refinement: dict[str, Any] = field(default_factory=dict)
+    ase_rfa_weighted: dict[str, Any] = field(default_factory=dict)
+    ase_elastic_state_space: dict[str, Any] = field(default_factory=dict)
+    ase_minimum_state: dict[str, Any] = field(default_factory=dict)
+    ase_stability_evaluation: dict[str, Any] = field(default_factory=dict)
+    flutter_speed: dict[str, Any] = field(default_factory=dict)
+    sol145_current_flutter: dict[str, Any] = field(default_factory=dict)
+    stage1_wide_mach_pathfinding: dict[str, Any] = field(default_factory=dict)
+    shell_thickness_revision: dict[str, Any] = field(default_factory=dict)
+    internal_plate_revision: dict[str, Any] = field(default_factory=dict)
+    skinless_mass_retained_sol103: dict[str, Any] = field(default_factory=dict)
+    beam_plate_concept_sol103: dict[str, Any] = field(default_factory=dict)
+    equivalent_plate_structure: dict[str, Any] = field(default_factory=dict)
+    sol144_load_epsilon_limit: float = 1e-6
+    structure_stiffness_verification: dict[str, Any] = field(default_factory=dict)
+    sol103_shell_wingbox: dict[str, Any] = field(default_factory=dict)
+    sol144_shell_wingbox: dict[str, Any] = field(default_factory=dict)
+    sol101_shell_wingbox_stiffness: dict[str, Any] = field(default_factory=dict)
+    shell_wingbox_stiffness_sensitivity: dict[str, Any] = field(default_factory=dict)
+    sol144_cbaero_hybrid: dict[str, Any] = field(default_factory=dict)
     aerodynamic_source: str = "external_pressure"
     structure_input_dat: str = ""
     aero_aoa_cases: list[dict[str, Any]] = field(default_factory=list)
@@ -96,6 +129,10 @@ class ProjectConfig:
     sol101_enabled: bool = True
     sol144_enabled: bool = True
     sol103_enabled: bool = True
+    sol145_enabled: bool = False
+    flutter: dict[str, Any] = field(default_factory=dict)
+    flutter_soft_verification: dict[str, Any] = field(default_factory=dict)
+    flutter_benchmark: dict[str, Any] = field(default_factory=dict)
     param_post: int = -1
     sol103_internal_coupling: str = "rigid_section_spider"
     sol103_internal_coupling_card: str = "RBE3"
@@ -237,6 +274,12 @@ class ProjectConfig:
     wing_root_carrythrough_enabled: bool = False
     wing_root_carrythrough_web_thickness: float = 0.004
     wing_root_carrythrough_cap_area: float = 0.008
+    fuselage_longitudinal_box_enabled: bool = False
+    fuselage_longitudinal_box_thickness: float = 0.004
+    fuselage_longitudinal_box_target_edge: float = 0.30
+    fuselage_longitudinal_box_stringer_spacing: float = 0.0
+    fuselage_aft_bulkhead_enabled: bool = True
+    fuselage_aft_bulkhead_comparison_enabled: bool = False
     tail_root_carrythrough_enabled: bool = False
     tail_root_carrythrough_web_thickness: float = 0.004
     tail_root_carrythrough_cap_scale: float = 1.0
@@ -388,6 +431,11 @@ class ProjectConfig:
     extra_case_control_lines_sol103: list[str] = field(default_factory=list)
     sol144_include_aero_outputs: bool = False
     trim_case_type: str = ""
+    trim_angle_of_attack_deg: float | None = None
+    sol144_aesmeth: str | None = None
+    sol144_aestol: float | None = None
+    sol144_aesmaxit: int | None = None
+    sol144_iter_parameter_override: bool = False
     trim_acceleration_units: float = 1.0
     caero1_target_chord_length: float = 0.75
     caero1_target_span_length: float = 0.75
@@ -396,6 +444,19 @@ class ProjectConfig:
     caero1_max_chord_panels: int = 16
     caero1_max_span_panels: int = 16
     caero1_geometry_method: str = "projected_triangle_intersection"
+    caero_surface_components: list[str] = field(default_factory=list)
+    trim_reference_frame: str = 'aircraft'
+    caero_mesh_convergence_enabled: bool = False
+    caero_refined_target_length: float = 0.50
+    caero_convergence_max_levels: int = 4
+    caero_convergence_max_boxes: int = 6000
+    caero_spline_sampling_length: float = 0.50
+    caero1_boundary_simplification_ratio: float = 0.0025
+    caero1_boundary_simplification_max_ratio: float = 0.005
+    caero1_max_box_aspect_ratio: float = 3.0
+    sol103_reference_first_elastic_hz: float = 0.0
+    caero1_root_intersection_policy: str = "legacy"
+    caero1_min_valid_chord_ratio: float = 0.15
     caero1_preserve_boundary_corners: bool = True
     caero1_boundary_corner_angle_deg: float = 8.0
     caero1_boundary_fit_tolerance_ratio: float = 0.01
@@ -406,6 +467,8 @@ class ProjectConfig:
     caero2_segment_method: str = "radius_slope_breakpoints"
     caero2_min_radius: float = 0.02
     caero2_centerline_fit_tolerance: float = 0.05
+    caero2_enabled: bool = True
+    fuselage_aerodynamics_enabled: bool = True
     control_surface_aero_extension_enabled: bool = False
     control_surface_extension_study_enabled: bool = False
     control_surface_area_scale: float = 1.0
@@ -416,6 +479,10 @@ class ProjectConfig:
     control_surface_extension_mode: str = "aft_trailing_edge"
     control_surface_max_spline_extrapolation_ratio: float = 1.0
     caero_spline_type: str = "component_surface_spline"
+    trim_control_surface: str = "component_pair"
+    aft_elevator: dict[str, Any] = field(default_factory=dict)
+    aeros_reference_method: str = "legacy_mesh_extents"
+    aeros_reference_origin: str = "global_origin"
     caero_id_offset: int = 21000001
     caero_property_id_offset: int = 22000001
     caero_aelist_id_offset: int = 23000001
@@ -430,6 +497,7 @@ class ProjectConfig:
     nastran_timeout_seconds: int = 18000  # 5 小时
     nastran_run_mode: str = "snapshot"
     nastran_output_subdir: str = "nastran_run"
+    nastran_cleanup_previous_results: bool = False
     # ──────────────────────
     config_path: Path | None = None
 
@@ -439,8 +507,9 @@ class ProjectConfig:
         analysis_solution = str(payload.get("analysis_solution", "")).strip().lower()
         if analysis_solution:
             payload["sol101_enabled"] = analysis_solution == "sol101"
-            payload["sol103_enabled"] = analysis_solution == "sol103"
-            payload["sol144_enabled"] = analysis_solution == "sol144"
+            payload["sol103_enabled"] = analysis_solution in {"sol103", "sol103_then_sol144", "sol103_then_sol145", "sol145_soft_verification", "sol145_rigid_elastic_validation", "sol145_aero_mesh_convergence"}
+            payload["sol144_enabled"] = analysis_solution in {"sol144", "sol103_then_sol144"}
+            payload["sol145_enabled"] = analysis_solution in {"sol145", "sol103_then_sol145", "sol145_soft_verification", "sol145_rigid_elastic_validation", "sol145_aero_mesh_convergence"}
         use_structured_uxvec = "uxvec_intercpt_value" in payload or "uxvec_extra_fields" in payload
         if "aeparm_variables" not in payload:
             payload["aeparm_variables"] = [
@@ -459,7 +528,11 @@ class ProjectConfig:
                     for label, value in zip(payload.get("trim_labels", []), payload.get("trim_values", []))
                 ]
             else:
-                payload["trim_variables"] = [{"label": "ANGLEA", "value": 0.0}]
+                payload["trim_variables"] = (
+                    [{"label": "PITCH", "value": 0.0}, {"label": "URDD5", "value": 0.0}]
+                    if payload.get("trim_case_type") == "fixed_alpha_pitch_trim"
+                    else [{"label": "ANGLEA", "value": 0.0}]
+                )
         if "reference_point" in payload:
             payload["reference_point"] = _to_xyz(payload["reference_point"])
         payload.setdefault("sol144_support_mode", payload.get("support_mode", "cg_spc_suport"))
@@ -528,13 +601,18 @@ class ProjectConfig:
         return _resolve(self.base_dir, self.input_dat)
 
     @property
+    def input_mesh_path(self) -> Path:
+        mesh_input = str(self.input_mesh).strip()
+        return _resolve(self.base_dir, mesh_input or self.input_dat)
+
+    @property
     def uses_dual_grid_inputs(self) -> bool:
         return bool(str(self.structure_input_dat).strip() or self.aero_aoa_cases)
 
     @property
     def structure_input_dat_path(self) -> Path:
         structure_input = str(self.structure_input_dat).strip()
-        return _resolve(self.base_dir, structure_input or self.input_dat)
+        return _resolve(self.base_dir, structure_input or str(self.input_mesh).strip() or self.input_dat)
 
     @property
     def aero_aoa_case_paths(self) -> list[tuple[float, Path]]:
@@ -547,7 +625,7 @@ class ProjectConfig:
     def aero_reference_input_dat_path(self) -> Path:
         if self.aero_aoa_cases:
             return next(path for angle_deg, path in self.aero_aoa_case_paths if angle_deg == 0.0)
-        return self.input_dat_path
+        return self.input_mesh_path
 
     @property
     def output_dir_path(self) -> Path:
@@ -555,34 +633,239 @@ class ProjectConfig:
 
     @property
     def diagnostics_dir_path(self) -> Path:
-        return self.output_dir_path / "diagnostics"
+        return self.output_dir_path / "results_analysis"
 
     @property
     def resolved_case_name(self) -> str:
         if self.case_name:
             return self.case_name
-        return self.aero_reference_input_dat_path.stem if self.uses_dual_grid_inputs else self.input_dat_path.stem
+        return self.aero_reference_input_dat_path.stem if self.uses_dual_grid_inputs else self.input_mesh_path.stem
+
+    @property
+    def resolved_trim_variables(self) -> list[dict[str, Any]]:
+        if self.trim_case_type == "fixed_alpha_pitch_trim":
+            from math import radians
+            return [{"label": "ANGLEA", "value": radians(self.trim_angle_of_attack_deg)},
+                    *self.trim_variables]
+        return self.trim_variables
 
     def validate(self) -> None:
-        if not str(self.input_dat).strip():
-            raise ValueError("input_dat must be provided.")
+        if self.nastran_run_mode not in {"in_place", "snapshot"}:
+            raise ValueError("nastran_run_mode must be either 'in_place' or 'snapshot'.")
+        # Fixed case outputs supersede historical timestamp snapshots.
+        self.nastran_run_mode = "in_place"
+        if not isfinite(self.sol144_load_epsilon_limit) or self.sol144_load_epsilon_limit <= 0:
+            raise ValueError('sol144_load_epsilon_limit must be finite and positive.')
+        if self.analysis_solution == 'equivalent_plate_structure':
+            from Nastran.equivalent_plate_structure import settings
+            settings(self)
+            return
+        if self.analysis_solution == 'beam_plate_concept_sol103':
+            from Nastran.beam_plate_concept import settings
+            settings(self)
+            return
+        if self.analysis_solution == 'ase_ma4_1g_rigid_root_diagnostic':
+            from Nastran.ase_ma4_1g_rigid_root_diagnostic import settings
+            settings(self)
+            return
+        if self.analysis_solution == 'ase_ma4_1g_pole_repair':
+            from Nastran.ase_ma4_1g_pole_repair import settings
+            settings(self)
+            return
+        if self.analysis_solution == 'ase_ma4_1g_trim':
+            from Nastran.ase_ma4_1g_trim import settings
+            settings(self)
+            return
+        if self.analysis_solution == 'skinless_mass_retained_sol103':
+            from Nastran.skinless_sol103 import settings
+            settings(self)
+            return
+        if self.analysis_solution == 'stage1_wide_mach_pathfinding':
+            from Nastran.stage1_wide_mach_pathfinding import settings
+            settings(self)
+            return
+        if self.analysis_solution == 'internal_plate_revision':
+            from Nastran.internal_plate_revision import settings
+            settings(self)
+            return
+        if self.analysis_solution == 'shell_thickness_revision':
+            from Nastran.shell_thickness_revision import settings
+            settings(self)
+            return
+        if self.analysis_solution == 'sol145_current_flutter':
+            from Nastran.current_flutter import settings
+            settings(self)
+            return
+        if self.analysis_solution in {'sol145_flutter_speed', 'sol145_flutter_sensitivity'}:
+            from Nastran.flutter_speed import speed_paths
+            if not self.output_dir:
+                self.output_dir = ('output/MA37_flutter_sensitivity' if self.analysis_solution.endswith('sensitivity')
+                                   else 'output/MA37_flutter_speed')
+            speed_paths(self)
+            return
+        if self.analysis_solution == 'ase_stability_evaluation':
+            from Nastran.ase_stability import evaluation_paths
+            if not self.output_dir:
+                self.output_dir = 'output/MA37_ase_stability_evaluation'
+            evaluation_paths(self)
+            return
+        if self.analysis_solution == 'ase_elastic_minimum_state':
+            from Nastran.ase_minimum_state import ms_settings
+            from Nastran.ase_actuator import actuator_parameters
+            from Nastran.rfa_conversion import conversion_settings
+            ms_settings(self.ase_minimum_state)
+            actuator_parameters(self.ase_elevator)
+            conversion_settings(self.ase_rfa_validation)
+            if abs(float(self.q_inf)-8971.365) > 1e-6 or not self.output_dir:
+                raise ValueError('Minimum-State validation requires q=8971.365 Pa and isolated output.')
+            if not self.ase_elevator.get('coupling_result_dir'):
+                raise ValueError('Frozen ASE evidence is required.')
+            return
+        if self.analysis_solution == 'ase_elastic_state_space':
+            from Nastran.ase_elastic import elastic_settings
+            from Nastran.ase_actuator import actuator_parameters
+            from Nastran.rfa_conversion import conversion_settings
+            elastic_settings(self.ase_elastic_state_space)
+            actuator_parameters(self.ase_elevator)
+            conversion_settings(self.ase_rfa_validation)
+            if abs(float(self.q_inf)-8971.365) > 1e-6 or not self.output_dir:
+                raise ValueError('Elastic ASE validation requires q=8971.365 Pa and isolated output.')
+            if not self.ase_elevator.get('coupling_result_dir'):
+                raise ValueError('Frozen ASE evidence is required.')
+            return
+        if self.analysis_solution == 'ase_native_low_k_validation':
+            if not self.output_dir or not self.ase_elevator.get('coupling_result_dir'):
+                raise ValueError('Low-k audit requires frozen evidence and an isolated output directory.')
+            if self.nastran_run_mode != 'in_place' or abs(float(self.q_inf)-8971.365) > 1e-6:
+                raise ValueError('Low-k audit uses the fixed ASE flight state and in-place results.')
+            from Nastran.rfa_conversion import conversion_settings
+            conversion_settings(self.ase_rfa_validation)
+            return
+        if self.analysis_solution in {'ase_elevator_coupling', 'ase_elevator_actuator', 'ase_longitudinal_feedback', 'ase_single_point_validation', 'ase_state_space', 'ase_rfa_validation', 'ase_rfa_refinement', 'ase_rfa_weighted_validation'}:
+            if not self.output_dir or not all(self.ase_elevator.get(k) for k in ('sol144_deck', 'sol145_deck')):
+                raise ValueError('ASE coupling requires output_dir and frozen SOL144/SOL145 decks.')
+            if self.nastran_run_mode != 'in_place':
+                raise ValueError('ASE coupling uses fixed in-place result names.')
+            if abs(float(self.q_inf) - 8971.365) > 1e-6:
+                raise ValueError('ASE coupling is restricted to q=8971.365 Pa.')
+            if self.analysis_solution in {'ase_elevator_actuator', 'ase_longitudinal_feedback', 'ase_single_point_validation', 'ase_state_space', 'ase_rfa_validation', 'ase_rfa_refinement', 'ase_rfa_weighted_validation'}:
+                from Nastran.ase_actuator import actuator_parameters
+                actuator_parameters(self.ase_elevator)
+                if not self.ase_elevator.get('coupling_result_dir'):
+                    raise ValueError('Actuator verification requires accepted stage2 results.')
+                if self.analysis_solution in {'ase_longitudinal_feedback', 'ase_single_point_validation', 'ase_state_space', 'ase_rfa_validation', 'ase_rfa_refinement', 'ase_rfa_weighted_validation'}:
+                    from Nastran.ase_feedback import feedback_parameters
+                    feedback_parameters(self.ase_elevator)
+            if self.analysis_solution == 'ase_state_space':
+                from Nastran.roger_rfa import settings_from_dict
+                settings_from_dict(self.ase_state_space)
+                if not self.ase_elevator.get('actuator_parameter_source'):
+                    raise ValueError('State-space models require actuator_parameter_source.')
+            if self.analysis_solution in {'ase_rfa_validation', 'ase_rfa_refinement', 'ase_rfa_weighted_validation'}:
+                from Nastran.rfa_conversion import conversion_settings
+                conversion_settings(self.ase_rfa_validation)
+            if self.analysis_solution == 'ase_rfa_refinement':
+                from Nastran.ase_rfa_refinement import refinement_settings
+                refinement_settings(self.ase_rfa_refinement)
+            if self.analysis_solution == 'ase_rfa_weighted_validation':
+                from Nastran.weighted_roger import weighted_settings
+                weighted_settings(self.ase_rfa_weighted)
+            return
+        if self.analysis_solution == 'sol145_benchmark':
+            if not self.output_dir or not self.flutter_benchmark.get('reference_deck'):
+                raise ValueError('Benchmark requires output_dir and flutter_benchmark.reference_deck.')
+            if self.nastran_run_mode != 'in_place':
+                raise ValueError('Benchmark uses fixed in-place result names.')
+            return
+        for name in ('fuselage_longitudinal_box_thickness', 'fuselage_longitudinal_box_target_edge'):
+            value = _normalize_float(getattr(self, name), field_name=name)
+            if not value > 0:
+                raise ValueError(f'{name} must be positive.')
+            setattr(self, name, value)
+        self.fuselage_longitudinal_box_stringer_spacing = float(self.fuselage_longitudinal_box_stringer_spacing)
+        if not isfinite(self.fuselage_longitudinal_box_stringer_spacing) or self.fuselage_longitudinal_box_stringer_spacing < 0:
+            raise ValueError('fuselage_longitudinal_box_stringer_spacing must be finite and nonnegative.')
+        if self.fuselage_longitudinal_box_enabled and not self.wing_root_carrythrough_enabled:
+            raise ValueError('fuselage_longitudinal_box_enabled requires wing_root_carrythrough_enabled.')
+        if self.fuselage_aft_bulkhead_comparison_enabled and not self.fuselage_longitudinal_box_enabled:
+            raise ValueError('Aft bulkhead comparison requires the longitudinal fuselage box.')
+        if not str(self.input_mesh).strip() and not str(self.input_dat).strip():
+            raise ValueError("input_mesh or input_dat must be provided.")
+        self.input_format = str(self.input_format).strip().lower() or "auto"
+        if self.input_format not in {"auto", "tecplot_dat", "fluent_ascii_case", "cbaero_fem"}:
+            raise ValueError(
+                "input_format must be 'auto', 'tecplot_dat', 'fluent_ascii_case' or 'cbaero_fem'."
+            )
         if not str(self.output_dir).strip():
             raise ValueError("output_dir must be provided.")
         self.analysis_solution = str(self.analysis_solution).strip().lower()
-        if self.analysis_solution not in {"", "sol101", "sol103", "sol144"}:
-            raise ValueError("analysis_solution must be empty, 'sol101', 'sol103' or 'sol144'.")
+        if self.analysis_solution not in {"", "sol101", "sol103", "sol144", "sol145", "sol103_then_sol144", "sol103_then_sol145", "sol145_soft_verification", "sol145_benchmark", "sol145_rigid_elastic_validation", "sol145_aero_mesh_convergence", "structural_stiffness_verification", "sol103_shell_wingbox", "sol144_shell_wingbox", "sol101_shell_wingbox_stiffness", "shell_wingbox_stiffness_sensitivity", "sol144_cbaero_hybrid"}:
+            raise ValueError("Unsupported analysis_solution.")
+        if self.sol145_enabled:
+            from Nastran.flutter import FlutterSettings
+            FlutterSettings.from_dict(self.flutter)
+            if self.aerodynamic_source != 'caero_dlm' or self.modal_structural_strategy != 'shell_internal_skeleton':
+                raise ValueError('SOL145 requires CAERO/DLM and shell_internal_skeleton.')
+            if self.sol103_boundary_mode != 'free_free' or self.sol103_extract_elastic_only:
+                raise ValueError('SOL145 requires all six free-free rigid modes.')
+            if self.caero2_enabled or self.fuselage_aerodynamics_enabled:
+                raise ValueError('This SOL145 path intentionally omits fuselage aerodynamics.')
+            if self.analysis_solution == 'sol145_soft_verification':
+                from Nastran.flutter_verification import validate_soft_settings
+                validate_soft_settings(self)
+        self.caero_surface_components = [str(name).strip().lower() for name in self.caero_surface_components]
+        if self.trim_reference_frame not in {'aircraft', 'naca'}:
+            raise ValueError('trim_reference_frame must be aircraft or naca.')
+        if len(self.caero_surface_components) != len(set(self.caero_surface_components)):
+            raise ValueError('caero_surface_components must be unique.')
+        self.caero_refined_target_length = float(self.caero_refined_target_length)
+        self.sol103_reference_first_elastic_hz = float(self.sol103_reference_first_elastic_hz)
+        if not isfinite(self.caero_refined_target_length) or self.caero_refined_target_length <= 0:
+            raise ValueError('caero_refined_target_length must be finite and positive.')
+        if not isfinite(self.sol103_reference_first_elastic_hz) or self.sol103_reference_first_elastic_hz < 0:
+            raise ValueError('sol103_reference_first_elastic_hz must be finite and nonnegative.')
         self.aerodynamic_source = str(self.aerodynamic_source).strip().lower()
         if self.aerodynamic_source not in {"external_pressure", "caero_dlm"}:
             raise ValueError("aerodynamic_source must be 'external_pressure' or 'caero_dlm'.")
         self.trim_case_type = str(self.trim_case_type).strip().lower()
-        if self.trim_case_type not in {"", "symmetric_level_flight_1g"}:
-            raise ValueError("trim_case_type must be empty or 'symmetric_level_flight_1g'.")
+        if self.trim_case_type not in {"", "symmetric_level_flight_1g", "fixed_alpha_pitch_trim"}:
+            raise ValueError("Unsupported trim_case_type.")
+        if self.trim_angle_of_attack_deg is not None:
+            self.trim_angle_of_attack_deg = _normalize_float(
+                self.trim_angle_of_attack_deg, field_name="trim_angle_of_attack_deg")
+            if not isfinite(self.trim_angle_of_attack_deg):
+                raise ValueError("trim_angle_of_attack_deg must be finite.")
+        if self.trim_case_type == "fixed_alpha_pitch_trim":
+            if self.trim_angle_of_attack_deg is None:
+                raise ValueError("Fixed-alpha trim requires trim_angle_of_attack_deg.")
+            if self.aerodynamic_source != "caero_dlm" or self.trim_reference_frame != "naca":
+                raise ValueError("Fixed-alpha trim requires CAERO and the NACA reference frame.")
+        if self.sol144_aesmeth is not None:
+            self.sol144_aesmeth = str(self.sol144_aesmeth).strip().upper()
+            if self.sol144_aesmeth not in {"SELECT", "AUTO", "ITER", "DIRECT", "RITZ", "MODAL"}:
+                raise ValueError("Unsupported sol144_aesmeth.")
+        if self.sol144_aestol is not None:
+            self.sol144_aestol = _normalize_float(self.sol144_aestol, field_name="sol144_aestol")
+            if not isfinite(self.sol144_aestol) or self.sol144_aestol <= 0:
+                raise ValueError("sol144_aestol must be positive.")
+        if self.sol144_aesmaxit is not None:
+            value = _normalize_float(self.sol144_aesmaxit, field_name="sol144_aesmaxit")
+            if not isfinite(value) or value < 1 or value != int(value):
+                raise ValueError("sol144_aesmaxit must be a positive integer.")
+            self.sol144_aesmaxit = int(value)
+        if self.sol144_iter_parameter_override and (
+                self.sol144_aesmeth != 'ITER' or self.sol144_aestol is None
+                or self.sol144_aesmaxit is None):
+            raise ValueError('ITER parameter override requires ITER, AESTOL and AESMAXIT.')
         self.trim_acceleration_units = _normalize_float(
             self.trim_acceleration_units,
             field_name="trim_acceleration_units",
         )
         if self.trim_acceleration_units <= 0.0:
             raise ValueError("trim_acceleration_units must be positive.")
+        if self.trim_case_type == "fixed_alpha_pitch_trim" and abs(
+                self.trim_acceleration_units - 1.0 / 9.80665) > 1e-12:
+            raise ValueError("Fixed-alpha load-factor reporting requires AUNITS=1/9.80665.")
         for field_name in ("caero1_target_chord_length", "caero1_target_span_length"):
             value = _normalize_float(getattr(self, field_name), field_name=field_name)
             if value <= 0.0:
@@ -598,6 +881,25 @@ class ProjectConfig:
                 raise ValueError(f"{minimum_name}/{maximum_name} define an invalid panel range.")
             setattr(self, minimum_name, minimum)
             setattr(self, maximum_name, maximum)
+        for name in ('caero_convergence_max_levels', 'caero_convergence_max_boxes'):
+            value = getattr(self, name)
+            if int(value) != value or value < (3 if name.endswith('levels') else 1):
+                raise ValueError(f'{name} must be a positive integer (at least 3 levels).')
+            setattr(self, name, int(value))
+        for name in ('caero_spline_sampling_length', 'caero1_boundary_simplification_ratio',
+                     'caero1_boundary_simplification_max_ratio', 'caero1_max_box_aspect_ratio'):
+            value = _normalize_float(getattr(self, name), field_name=name)
+            if value <= 0.0:
+                raise ValueError(f'{name} must be positive.')
+            setattr(self, name, value)
+        if self.caero1_boundary_simplification_ratio > self.caero1_boundary_simplification_max_ratio:
+            raise ValueError('CAERO boundary simplification ratios are out of order.')
+        if self.caero1_boundary_simplification_max_ratio > .005:
+            raise ValueError('CAERO boundary simplification must not exceed 0.5% of mean chord.')
+        if self.caero_convergence_max_levels > 4:
+            raise ValueError('CAERO convergence is limited to four levels.')
+        if not 1.0 <= self.caero1_max_box_aspect_ratio <= 3.0:
+            raise ValueError('CAERO box aspect ratio must be between one and three.')
         self.caero2_axial_station_count = int(self.caero2_axial_station_count)
         if self.caero2_axial_station_count < 3:
             raise ValueError("caero2_axial_station_count must be at least 3.")
@@ -605,8 +907,22 @@ class ProjectConfig:
         if self.caero2_cross_section_method != "area_equivalent_radius":
             raise ValueError("Only caero2_cross_section_method='area_equivalent_radius' is supported.")
         self.caero1_geometry_method = str(self.caero1_geometry_method).strip().lower()
-        if self.caero1_geometry_method != "projected_triangle_intersection":
-            raise ValueError("Only caero1_geometry_method='projected_triangle_intersection' is supported.")
+        if self.caero1_geometry_method not in {"projected_triangle_intersection", "projected_zone_boundary"}:
+            raise ValueError(
+                "caero1_geometry_method must be 'projected_triangle_intersection' or "
+                "'projected_zone_boundary'."
+            )
+        self.caero1_root_intersection_policy = str(self.caero1_root_intersection_policy).strip().lower()
+        if self.caero1_root_intersection_policy not in {"legacy", "exposed_planform"}:
+            raise ValueError(
+                "caero1_root_intersection_policy must be 'legacy' or 'exposed_planform'."
+            )
+        self.caero1_min_valid_chord_ratio = _normalize_float(
+            self.caero1_min_valid_chord_ratio,
+            field_name="caero1_min_valid_chord_ratio",
+        )
+        if not 0.0 < self.caero1_min_valid_chord_ratio < 1.0:
+            raise ValueError("caero1_min_valid_chord_ratio must be in (0, 1).")
         self.caero1_boundary_corner_angle_deg = _normalize_float(
             self.caero1_boundary_corner_angle_deg,
             field_name="caero1_boundary_corner_angle_deg",
@@ -637,6 +953,10 @@ class ProjectConfig:
         )
         if self.caero2_min_radius <= 0.0 or self.caero2_centerline_fit_tolerance <= 0.0:
             raise ValueError("CAERO2 minimum radius and centerline tolerance must be positive.")
+        if self.caero2_enabled != self.fuselage_aerodynamics_enabled:
+            raise ValueError(
+                "caero2_enabled and fuselage_aerodynamics_enabled must have the same value."
+            )
         self.control_surface_area_scale = _normalize_float(
             self.control_surface_area_scale,
             field_name="control_surface_area_scale",
@@ -667,6 +987,46 @@ class ProjectConfig:
         self.caero_spline_type = str(self.caero_spline_type).strip().lower()
         if self.caero_spline_type != "component_surface_spline":
             raise ValueError("Only caero_spline_type='component_surface_spline' is supported.")
+        self.trim_control_surface = str(self.trim_control_surface).strip().lower()
+        if self.trim_control_surface not in {"component_pair", "aft_elevator", "single_component"}:
+            raise ValueError("trim_control_surface must be 'component_pair' or 'aft_elevator'.")
+        self.aeros_reference_method = str(self.aeros_reference_method).strip().lower()
+        if self.aeros_reference_method not in {"legacy_mesh_extents", "main_wing_planform"}:
+            raise ValueError(
+                "aeros_reference_method must be 'legacy_mesh_extents' or 'main_wing_planform'."
+            )
+        self.aeros_reference_origin = str(self.aeros_reference_origin).strip().lower()
+        if self.aeros_reference_origin not in {"global_origin", "structural_cg"}:
+            raise ValueError("aeros_reference_origin must be 'global_origin' or 'structural_cg'.")
+        if self.trim_control_surface == "aft_elevator":
+            required = {
+                "enabled", "label", "chord", "span", "longitudinal_placement",
+                "leading_edge_x", "center_y", "z_definition", "structural_coupling",
+                "target_chord_length", "target_span_length",
+            }
+            missing = required.difference(self.aft_elevator)
+            if missing:
+                raise ValueError(f"aft_elevator is missing required fields: {sorted(missing)}")
+            if not bool(self.aft_elevator["enabled"]):
+                raise ValueError("aft_elevator.enabled must be true when trim_control_surface='aft_elevator'.")
+            for name in ("chord", "span", "target_chord_length", "target_span_length"):
+                value = _normalize_float(self.aft_elevator[name], field_name=f"aft_elevator.{name}")
+                if value <= 0.0:
+                    raise ValueError(f"aft_elevator.{name} must be positive.")
+                self.aft_elevator[name] = value
+            self.aft_elevator["center_y"] = _normalize_float(
+                self.aft_elevator["center_y"], field_name="aft_elevator.center_y"
+            )
+            if str(self.aft_elevator["longitudinal_placement"]).strip().lower() != "aft_of_fuselage":
+                raise ValueError("Only aft_elevator.longitudinal_placement='aft_of_fuselage' is supported.")
+            if str(self.aft_elevator["leading_edge_x"]).strip().lower() != "fuselage_aft_end":
+                raise ValueError("Only aft_elevator.leading_edge_x='fuselage_aft_end' is supported.")
+            if str(self.aft_elevator["z_definition"]).strip().lower() != "tail_root_mean_plane":
+                raise ValueError("Only aft_elevator.z_definition='tail_root_mean_plane' is supported.")
+            if str(self.aft_elevator["structural_coupling"]).strip().lower() != "existing_aft_structure":
+                raise ValueError(
+                    "Only aft_elevator.structural_coupling='existing_aft_structure' is supported."
+                )
         self.structure_input_dat = str(self.structure_input_dat).strip()
         if self.uses_dual_grid_inputs and (not self.structure_input_dat or not self.aero_aoa_cases):
             raise ValueError(
@@ -1331,9 +1691,10 @@ class ProjectConfig:
                 raise ValueError(
                     "fuselage_structure_refinement_enabled requires exactly 12 longeron angles."
                 )
-            if len(self.fuselage_bulkhead_x_fractions) != 5:
+            if not 5 <= len(self.fuselage_bulkhead_x_fractions) <= len(self.fuselage_frame_x_fractions):
                 raise ValueError(
-                    "fuselage_structure_refinement_enabled requires exactly 5 bulkhead stations."
+                    "fuselage_structure_refinement_enabled requires at least 5 bulkhead stations "
+                    "and no more bulkheads than frame stations."
                 )
             frame_fraction_set = set(self.fuselage_frame_x_fractions)
             if any(
@@ -1719,11 +2080,18 @@ class ProjectConfig:
             component_name_2 = str(
                 item.get("component_name_2", item.get("right_component", ""))
             ).strip()
-            if not component_name_1 or not component_name_2:
+            single_caero_surface = (
+                self.aerodynamic_source == "caero_dlm"
+                and self.trim_control_surface in {"aft_elevator", "single_component"}
+                and (self.trim_control_surface == "single_component" or component_name_1 == "aft_elevator")
+                and not component_name_2
+            )
+            if not component_name_1 or (not component_name_2 and not single_caero_surface):
                 raise ValueError(
-                    f"aesurf_variables[{index}].component_name_1 and component_name_2 must be non-empty."
+                    f"aesurf_variables[{index}].component_name_1 and component_name_2 must be non-empty "
+                    "unless the configured CAERO control is the single aft_elevator surface."
                 )
-            if component_name_1 == component_name_2:
+            if component_name_1 == component_name_2 and not single_caero_surface:
                 raise ValueError(
                     f"aesurf_variables[{index}] must reference two different component names."
                 )
@@ -1864,11 +2232,23 @@ class ProjectConfig:
                 raise ValueError(
                     f"trim_variables[{index}].label must be a defined AEPARM/AESTAT/AESURF label. Got: {label}"
                 )
-            value = float(item["value"])
+            if label in trim_labels:
+                raise ValueError(f"Duplicate TRIM label: {label}")
+            value = _normalize_float(item["value"], field_name=f"trim_variables[{index}].value")
+            if not isfinite(value):
+                raise ValueError("TRIM values must be finite.")
             normalized_trim_variables.append({"label": label, "value": value})
             trim_labels.append(label)
             trim_values.append(value)
         self.trim_variables = normalized_trim_variables
+        if self.trim_case_type == "fixed_alpha_pitch_trim":
+            if set(trim_labels) != {"PITCH", "URDD5"} or any(trim_values):
+                raise ValueError("Fixed-alpha trim requires only PITCH=0 and URDD5=0; "
+                                 "ANGLEA comes from degrees and URDD3/ELEV must remain free.")
+            if aestat_labels != {"ANGLEA", "PITCH", "URDD3", "URDD5"}:
+                raise ValueError("Fixed-alpha trim requires ANGLEA/PITCH/URDD3/URDD5 AESTAT variables.")
+            if aesurf_labels != {"ELEV"}:
+                raise ValueError("Fixed-alpha trim requires ELEV as the sole control variable.")
         self.trim_labels = trim_labels
         self.trim_values = trim_values
         if self.uses_dual_grid_inputs and self.sol144_enabled and self.sol144_support_mode == "free_trim":

@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import argparse
-import csv
 from pathlib import Path
 
 from config import ProjectConfig
 from interpreter import ensure_project_interpreter
 from main import run_case_from_config
+from Nastran.output_layout import finish_results, write_table
 
 
 # MODIFY HERE: list the case config files for each deformed-wing model.
@@ -65,11 +65,11 @@ def run_batch(case_config_paths: list[str | Path], summary_path: str | Path | No
             )
 
     summary_target = Path(summary_path) if summary_path is not None else Path("output") / "batch_summary.csv"
-    summary_target.parent.mkdir(parents=True, exist_ok=True)
-    with summary_target.open("w", encoding="utf-8", newline="") as file:
-        writer = csv.DictWriter(file, fieldnames=["config", "case_name", "output_dir", "status", "message"])
-        writer.writeheader()
-        writer.writerows(results)
+    root = summary_target.parent
+    summary_target = write_table(summary_target, results,
+        ["config", "case_name", "output_dir", "status", "message"])
+    finish_results(root, {'status': 'FAIL' if any(r['status'] == 'failed' for r in results)
+                         else 'PREPARED_NOT_RUN'}, files=[summary_target])
     return summary_target
 
 

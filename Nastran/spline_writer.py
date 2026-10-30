@@ -632,9 +632,9 @@ def write_surface_beam_modal_coupling(
                     connection.eid,
                     None,
                     connection.refgrid,
-                    coupling_components,
+                    connection.reference_components or coupling_components,
                     1.0,
-                    coupling_components,
+                    connection.independent_components or coupling_components,
                     *connection.independent_nids,
                 ],
             )

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from Nastran.output_layout import open_result, output_entry, read_result_text, result_exists
+
 import argparse
 import csv
 from copy import deepcopy
@@ -21,7 +23,6 @@ from Nastran.caero_model import (
 )
 from Nastran.anglea_pressure import build_anglea_pressure_model
 from Nastran.case_control import (
-    write_main_gui,
     write_main_sol101,
     write_main_sol103,
     write_main_sol144,
@@ -78,17 +79,16 @@ from Nastran.structural_model import (
     write_structure_constraints_spc,
     write_structure_constraints_trim,
     write_structural_model,
-    write_structural_model_gui,
     write_structural_model_modal,
     write_structural_model_trim,
 )
 from Nastran.validation import build_validation_report, write_mesh_quality_csv, write_validation_csvs
 from project_io.tecplot_reader import (
-    read_tecplot_surface,
     save_parsed_dataset,
     validate_surface_dataset_compatibility,
     validate_zone_name_alignment,
 )
+from project_io.surface_reader import read_surface_mesh, write_surface_import_summary_csv
 
 
 def _load_input_datasets(
@@ -99,10 +99,10 @@ def _load_input_datasets(
     dict[float, object],
 ]:
     if config.uses_dual_grid_inputs:
-        structural_dataset = read_tecplot_surface(config.structure_input_dat_path)
+        structural_dataset = read_surface_mesh(config.structure_input_dat_path, "auto")
         aerodynamic_case_paths = dict(config.aero_aoa_case_paths)
         aerodynamic_datasets_by_angle = {
-            angle_deg: read_tecplot_surface(path)
+            angle_deg: read_surface_mesh(path, "auto")
             for angle_deg, path in aerodynamic_case_paths.items()
         }
         aerodynamic_reference_dataset = aerodynamic_datasets_by_angle[0.0]
@@ -121,14 +121,155 @@ def _load_input_datasets(
             )
         return structural_dataset, aerodynamic_reference_dataset, aerodynamic_datasets_by_angle
 
-    dataset = read_tecplot_surface(config.input_dat_path)
+    dataset = read_surface_mesh(config.input_mesh_path, config.input_format)
     return dataset, dataset, {0.0: dataset}
 
 
+@output_entry
 def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> BuildResult:
-    """Run the Tecplot-to-Nastran preprocessing workflow for one case."""
+    if config.analysis_solution == 'equivalent_plate_structure':
+        from Nastran.equivalent_plate_structure import run_equivalent
+        return run_equivalent(config, run_requested=run_sol144)
+    if config.analysis_solution == 'beam_plate_concept_sol103':
+        from Nastran.beam_plate_concept import run_concept
+        return run_concept(config, run_requested=run_sol144)
+    if config.analysis_solution == 'ase_ma4_1g_rigid_root_diagnostic':
+        from Nastran.ase_ma4_1g_rigid_root_diagnostic import run_diagnostic
+        return run_diagnostic(config, run_requested=run_sol144)
+    if config.analysis_solution == 'ase_ma4_1g_pole_repair':
+        from Nastran.ase_ma4_1g_pole_repair import run_repair
+        return run_repair(config, run_requested=run_sol144)
+    if config.analysis_solution == 'ase_ma4_1g_trim':
+        from Nastran.ase_ma4_1g_trim import run_ase
+        return run_ase(config, run_requested=run_sol144)
+    if config.analysis_solution == 'skinless_mass_retained_sol103':
+        from Nastran.skinless_sol103 import run_diagnostic
+        return run_diagnostic(config, run_requested=run_sol144)
+    if config.analysis_solution == 'stage1_wide_mach_pathfinding':
+        from Nastran.stage1_wide_mach_pathfinding import run_pathfinding
+        return run_pathfinding(config, run_requested=run_sol144)
+    if config.analysis_solution == 'internal_plate_revision':
+        from Nastran.internal_plate_revision import run_revision
+        return run_revision(config, run_requested=run_sol144)
+    if config.analysis_solution == 'shell_thickness_revision':
+        from Nastran.shell_thickness_revision import run_revision
+        return run_revision(config, run_requested=run_sol144)
+    if config.analysis_solution == 'sol145_current_flutter':
+        from Nastran.current_flutter import run_current_flutter
+        return run_current_flutter(config, run_requested=run_sol144)
+    if config.analysis_solution == 'sol144_cbaero_hybrid':
+        from Nastran.cbaero_hybrid import run_hybrid
+        return run_hybrid(config, run_requested=run_sol144)
+    if config.analysis_solution == 'shell_wingbox_stiffness_sensitivity':
+        from Nastran.shell_wingbox_sensitivity import run_sensitivity
+        return run_sensitivity(config, run_requested=run_sol144)
+    if config.analysis_solution == 'sol101_shell_wingbox_stiffness':
+        from Nastran.wingbox_stiffness import run_stiffness
+        return run_stiffness(config, run_requested=run_sol144)
+    if config.analysis_solution == 'sol144_shell_wingbox':
+        from Nastran.sol144_shell_wingbox import run_trim
+        return run_trim(config, run_requested=run_sol144)
+    if config.analysis_solution == 'sol103_shell_wingbox':
+        from Nastran.sol103_shell_wingbox import run_screening
+        return run_screening(config, run_requested=run_sol144)
+    if config.analysis_solution == 'structural_stiffness_verification':
+        from Nastran.structure_verification import run_verification
+        return run_verification(config, run_requested=run_sol144)
+    if config.analysis_solution in {'sol145_flutter_speed', 'sol145_flutter_sensitivity'}:
+        from Nastran.flutter_speed import run_speed_search
+        return run_speed_search(config, run_requested=run_sol144)
+    if config.analysis_solution == 'ase_stability_evaluation':
+        from Nastran.ase_stability import run_stability_evaluation
+        return run_stability_evaluation(config)
+    if config.analysis_solution == 'ase_elastic_minimum_state':
+        from Nastran.ase_minimum_state import run_minimum_state
+        return run_minimum_state(config, run_requested=run_sol144)
+    if config.analysis_solution == 'ase_elastic_state_space':
+        from Nastran.ase_elastic import run_elastic_state_space
+        return run_elastic_state_space(config)
+    if config.analysis_solution == 'ase_native_low_k_validation':
+        from Nastran.native_low_k import run_low_k_validation
+        return run_low_k_validation(config, run_requested=run_sol144)
+    if config.analysis_solution == 'ase_rfa_weighted_validation':
+        from Nastran.ase_rfa_weighted import run_weighted_validation
+        return run_weighted_validation(config)
+    if config.analysis_solution == 'ase_rfa_refinement':
+        from Nastran.ase_rfa_refinement import run_refinement
+        return run_refinement(config, run_requested=run_sol144)
+    if config.analysis_solution == 'ase_rfa_validation':
+        from Nastran.ase_rfa_validation import run_rfa_validation
+        return run_rfa_validation(config)
+    if config.analysis_solution == 'ase_state_space':
+        from Nastran.ase_state_space import run_state_space
+        return run_state_space(config)
+    if config.analysis_solution == 'ase_single_point_validation':
+        from Nastran.ase_validation import run_validation
+        return run_validation(config)
+    from Nastran.runner.runner import _solver_output_lock
+    validation_directory = {'sol145_rigid_elastic_validation': 'rigid_elastic_validation',
+                            'sol145_aero_mesh_convergence': 'aero_mesh_convergence'}.get(config.analysis_solution)
+    if validation_directory and config.output_dir_path.name != validation_directory:
+        variant = deepcopy(config)
+        variant.output_dir = str(config.output_dir_path / validation_directory)
+        return run_case_from_config(variant, run_sol144=run_sol144)
+    config.output_dir_path.mkdir(parents=True, exist_ok=True)
+    with _solver_output_lock(config.output_dir_path, 'model_build'):
+        from Nastran.analysis_sequence import remove_obsolete_gui_files
+        remove_obsolete_gui_files(config.output_dir_path)
+        from Nastran.analysis_sequence import (prepare_latest_diagnostics, register_diagnostics,
+                                               record_pipeline_failure)
+        if config.aerodynamic_source == 'caero_dlm':
+            prepare_latest_diagnostics(config)
+        try:
+            if config.analysis_solution == 'ase_longitudinal_feedback':
+                from Nastran.ase_feedback import run_feedback
+                return run_feedback(config, run_requested=run_sol144)
+            if config.analysis_solution == 'ase_elevator_actuator':
+                from Nastran.ase_actuator import run_actuator
+                return run_actuator(config, run_requested=run_sol144)
+            if config.analysis_solution == 'ase_elevator_coupling':
+                from Nastran.ase_elevator import run_elevator_coupling
+                return run_elevator_coupling(config, run_requested=run_sol144)
+            if config.analysis_solution == 'sol145_benchmark':
+                from Nastran.flutter_benchmark import run_benchmark
+                return run_benchmark(config, run_requested=run_sol144)
+            if config.analysis_solution == 'sol145_soft_verification':
+                from Nastran.flutter_verification import run_soft_verification
+                result = run_soft_verification(config, run_case_from_config, run_requested=run_sol144)
+            elif config.sol145_enabled:
+                from Nastran.flutter import run_flutter_analysis
+                result = run_flutter_analysis(config, _run_case_from_config, run_requested=run_sol144)
+            else:
+                result = _run_case_from_config(config, run_sol144=run_sol144)
+            if config.aerodynamic_source == 'caero_dlm':
+                register_diagnostics(config, result.generated_files)
+            return result
+        except Exception as error:
+            if config.aerodynamic_source == 'caero_dlm':
+                record_pipeline_failure(config, error)
+            raise
+
+
+def _run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> BuildResult:
+    """Run the surface-mesh-to-Nastran preprocessing workflow for one case."""
+
+    if run_sol144 and config.fuselage_aft_bulkhead_comparison_enabled:
+        from Nastran.fuselage_box_study import run_aft_bulkhead_comparison
+        return run_aft_bulkhead_comparison(config, run_case_from_config)
 
     config.output_dir_path.mkdir(parents=True, exist_ok=True)
+    if run_sol144 and config.nastran_run_mode == 'in_place':
+        if config.sol103_enabled and config.fuselage_longitudinal_box_enabled and config.aerodynamic_source != 'caero_dlm':
+            from Nastran.elevator_repair_study import preserve_repair_baseline
+
+            preserve_repair_baseline(config)
+        from Nastran.runner.runner import _clear_solver_outputs, _solver_output_lock
+        for solution in ('sol101','sol103','sol144'):
+            if getattr(config,solution+'_enabled'):
+                with _solver_output_lock(config.output_dir_path,'main_'+solution):
+                    _clear_solver_outputs(config.output_dir_path,'main_'+solution,
+                                          include_previous=config.nastran_cleanup_previous_results
+                                          and config.aerodynamic_source != 'caero_dlm')
     require_pynastran()
 
     structural_dataset, aerodynamic_dataset, aerodynamic_datasets_by_angle = _load_input_datasets(config)
@@ -140,9 +281,9 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
     }
     aerodynamic_mesh = aerodynamic_meshes_by_angle[0.0]
     internal_skeleton_only = (
-        config.sol103_enabled
+        (config.sol103_enabled or (config.sol144_enabled and config.aerodynamic_source == 'caero_dlm'))
         and not config.sol101_enabled
-        and not config.sol144_enabled
+        and (not config.sol144_enabled or config.aerodynamic_source == 'caero_dlm')
         and config.modal_structural_strategy == "shell_internal_skeleton"
     )
     equivalent_beam_model = None if internal_skeleton_only else build_equivalent_beam_model(structural_mesh, config)
@@ -162,24 +303,20 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
     needs_sol103 = config.sol103_enabled
     needs_sol144 = config.sol144_enabled
     generated_files: dict[str, Path] = {}
+    if equivalent_beam_model is not None and config.fuselage_longitudinal_box_enabled:
+        from Nastran.fuselage_box_study import write_box_diagnostics
+        generated_files.update(write_box_diagnostics(equivalent_beam_model, config))
+        from Nastran.beam_shell_connections import write_moment_connection_summary
+
+        generated_files['beam_shell_moment_connections_csv'] = write_moment_connection_summary(
+            equivalent_beam_model, config.diagnostics_dir_path / 'beam_shell_moment_connections.csv')
     use_caero = needs_sol144 and config.aerodynamic_source == "caero_dlm"
     caero_model = None
 
-    if config.uses_dual_grid_inputs:
-        generated_files["parsed_structure_dataset"] = save_parsed_dataset(
-            structural_dataset,
-            config.output_dir_path / "parsed_structure_dataset.pkl",
-        )
-        generated_files["parsed_aero_reference_dataset"] = save_parsed_dataset(
-            aerodynamic_dataset,
-            config.output_dir_path / "parsed_aero_reference_dataset.pkl",
-        )
-    else:
-        generated_files["parsed_dataset"] = save_parsed_dataset(
-            aerodynamic_dataset,
-            config.output_dir_path / "parsed_dataset.pkl",
-        )
-
+    if aerodynamic_dataset.metadata:
+        generated_files["surface_import_summary_csv"] = write_surface_import_summary_csv(
+            aerodynamic_dataset, config.diagnostics_dir_path / "surface_import_summary.csv")
+    
     if needs_sol101 or (needs_sol144 and not use_caero):
         generated_files["structure_model"] = write_structural_model(
             structural_mesh,
@@ -187,21 +324,7 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
             config.output_dir_path / "structure_model.bdf",
             equivalent_beam_model,
         )
-    if use_caero:
-        generated_files["structure_model_trim"] = write_structural_model_trim(
-            structural_mesh,
-            config,
-            config.output_dir_path / "structure_model_trim.bdf",
-            equivalent_beam_model,
-        )
-    if needs_sol144:
-        generated_files["structure_model_gui"] = write_structural_model_gui(
-            structural_mesh,
-            config,
-            config.output_dir_path / "structure_model_gui.bdf",
-            equivalent_beam_model,
-        )
-    if needs_sol103:
+    if needs_sol103 or use_caero:
         generated_files["structure_model_modal"] = write_structural_model_modal(
             structural_mesh,
             config,
@@ -262,18 +385,19 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
                 equivalent_beam_model,
                 structural_mesh=structural_mesh,
             )
-        generated_files["surface_beam_trim_coupling"] = write_surface_beam_trim_coupling(
-            config,
-            config.output_dir_path / "surface_beam_trim_coupling.bdf",
-            equivalent_beam_model,
-        )
+        if not use_caero:
+            generated_files["surface_beam_trim_coupling"] = write_surface_beam_trim_coupling(
+                config,
+                config.output_dir_path / "surface_beam_trim_coupling.bdf",
+                equivalent_beam_model,
+            )
     if needs_sol101:
         generated_files["surface_beam_rbe3"] = write_surface_beam_rbe3(
             config,
             config.output_dir_path / "surface_beam_rbe3.bdf",
             equivalent_beam_model,
         )
-    if needs_sol103:
+    if needs_sol103 or use_caero:
         generated_files["surface_beam_modal_coupling"] = write_surface_beam_modal_coupling(
             config,
             config.output_dir_path / "surface_beam_modal_coupling.bdf",
@@ -309,8 +433,8 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
             generated_files["main_sol144"] = write_main_sol144_caero(
                 config,
                 config.output_dir_path / "main_sol144.bdf",
-                "structure_model_trim.bdf",
-                "surface_beam_trim_coupling.bdf",
+                "structure_model_modal.bdf",
+                "surface_beam_modal_coupling.bdf",
                 "structure_constraints_trim.bdf",
                 "caero_aerodynamic_model.bdf",
                 "caero_trim.bdf",
@@ -327,20 +451,14 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
                 "aero_pressure_dmij.bdf",
                 "spline_coupling.bdf",
             )
-        generated_files["main_sol144_gui"] = write_main_gui(
-            config,
-            config.output_dir_path / "main_sol144_gui.bdf",
-            "structure_model_gui.bdf",
-        )
 
     if config.export_csv:
-        generated_files.update(
-            write_validation_csvs(
+        if not use_caero:
+            generated_files.update(write_validation_csvs(
                 validation,
                 external_aero_pressure_model or pressure_mapping,
                 config.diagnostics_dir_path,
-            )
-        )
+            ))
         generated_files["structural_element_quality_csv"] = write_mesh_quality_csv(
             structural_mesh,
             config,
@@ -348,6 +466,9 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
         )
         if use_caero and caero_model is not None:
             generated_files.update(write_caero_diagnostics(caero_model, config.diagnostics_dir_path))
+            from Nastran.caero_preview import write_caero_preview
+            generated_files['caero_planform_png'] = write_caero_preview(
+                structural_mesh, caero_model, config.diagnostics_dir_path/'caero_planform.png')
         if needs_sol144 and not use_caero:
             generated_files["bdf_reference_check_csv"] = write_bdf_reference_check_csv(
                 structural_mesh=structural_mesh,
@@ -479,150 +600,182 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
     if run_sol144 and (needs_sol101 or needs_sol103 or needs_sol144):
         from Nastran.runner import run_nastran
 
-        if needs_sol144:
-            solution = 144
-        elif needs_sol103:
-            solution = 103
-        else:
-            solution = 101
-        bdf_filename = f"main_sol{solution}.bdf"
+        from Nastran.analysis_sequence import SolverStages, solution_order
+        stages = SolverStages(config, run_nastran)
+        if use_caero:
+            from Nastran.analysis_sequence import register_diagnostics
+            register_diagnostics(config, generated_files)
+            if needs_sol103:
+                from Nastran.analysis_sequence import write_shared_structure_check
+                generated_files['shared_structure_check_csv'] = write_shared_structure_check(config, generated_files)
+        generated_files['analysis_pipeline_summary_csv'] = stages.path
+        for solution in solution_order(config):
+            bdf_filename = f"main_sol{solution}.bdf"
 
-        print(f"\n{'=' * 60}")
-        print(f" Running Nastran SOL {solution}")
-        print(f" BDF directory: {config.output_dir_path}")
-        print(f"{'=' * 60}\n")
-        run_result = run_nastran(config.output_dir_path, config, bdf_filename=bdf_filename)
-        result.nastran_run = run_result
-        op2_path = run_result.output_files.get("op2")
-        if solution == 144 and config.aerodynamic_source == "caero_dlm":
-            f06_path = run_result.output_files.get("f06")
-            if f06_path is not None and f06_path.exists():
-                generated_files["trim_solution_summary_csv"] = write_trim_solution_summary(
-                    f06_path,
-                    config.diagnostics_dir_path / "trim_solution_summary.csv",
-                    control_limit_deg=config.control_surface_trim_angle_limit_deg,
-                )
-                if (
-                    config.control_surface_aero_extension_enabled
-                    and config.control_surface_extension_study_enabled
-                    and abs(config.control_surface_area_scale - 1.0) <= 1.0e-12
-                ):
-                    generated_files["control_surface_extension_study_csv"] = (
-                        _run_control_surface_extension_study(
-                            config,
-                            generated_files["trim_solution_summary_csv"],
-                            f06_path,
-                        )
+            print(f"\n{'=' * 60}")
+            print(f" Running Nastran SOL {solution}")
+            print(f" BDF directory: {config.output_dir_path}")
+            print(f"{'=' * 60}\n")
+            run_result = stages.run(solution)
+            if solution == 144 and use_caero and config.caero_mesh_convergence_enabled:
+                from Nastran.caero_convergence import refine_caero
+                caero_model, run_result = refine_caero(
+                    structural_mesh, equivalent_beam_model, config, stages, run_result, generated_files,
+                    baseline_model=caero_model)
+            if solution == 144 and use_caero and config.sol144_aesmeth == 'ITER' and config.sol144_aestol:
+                from Nastran.caero_convergence import verify_solver_tolerance
+                run_result = verify_solver_tolerance(config, stages, run_result, generated_files)
+            result.nastran_run = run_result
+            result.nastran_runs[f"sol{solution}"] = run_result
+            op2_path = run_result.output_files.get("op2")
+            if solution == 144 and config.aerodynamic_source == "caero_dlm":
+                f06_path = run_result.output_files.get("f06")
+                if f06_path is not None and result_exists(f06_path):
+                    generated_files["trim_solution_summary_csv"] = write_trim_solution_summary(
+                        f06_path,
+                        config.diagnostics_dir_path / "trim_solution_summary.csv",
+                        control_limit_deg=config.control_surface_trim_angle_limit_deg,
                     )
-        if solution == 144 and op2_path is not None and op2_path.exists():
-            generated_files["displacement_summary_csv"] = write_displacement_summary(
-                op2_path,
-                structural_mesh,
-                equivalent_beam_model,
-                config,
-                config.diagnostics_dir_path / "displacement_summary.csv",
-            )
-        elif solution == 103 and op2_path is not None and op2_path.exists():
-            modal_summary, modal_components = write_modal_result_csvs(
-                op2_path,
-                structural_mesh,
-                equivalent_beam_model,
-                config,
-                config.diagnostics_dir_path,
-            )
-            generated_files["modal_summary_csv"] = modal_summary
-            generated_files["modal_component_displacement_csv"] = modal_components
-            generated_files["modal_localization_summary_csv"] = (
-                config.diagnostics_dir_path / "modal_localization_summary.csv"
-            )
-            if config.wing_box_enabled:
-                generated_files["wing_skin_bulging_summary_csv"] = write_wing_skin_bulging_summary_csv(
+                    if config.trim_control_surface == 'single_component':
+                        from Nastran.trim_diagnostics import write_trim_audit
+                        generated_files.update(write_trim_audit(f06_path, caero_model, config))
+                        stages.record_checks('trim_physical_acceptance', generated_files['trim_acceptance_csv'])
+                        if 'caero_mesh_convergence_csv' in generated_files:
+                            stages.record_checks('caero_mesh_convergence', generated_files['caero_mesh_convergence_csv'])
+                        if 'trim_solver_tolerance_csv' in generated_files:
+                            stages.record_checks('trim_solver_tolerance', generated_files['trim_solver_tolerance_csv'])
+                    if (
+                        config.control_surface_aero_extension_enabled
+                        and config.control_surface_extension_study_enabled
+                        and abs(config.control_surface_area_scale - 1.0) <= 1.0e-12
+                    ):
+                        generated_files["control_surface_extension_study_csv"] = (
+                            _run_control_surface_extension_study(
+                                config,
+                                generated_files["trim_solution_summary_csv"],
+                                f06_path,
+                            )
+                        )
+            if solution == 144 and op2_path is not None and result_exists(op2_path):
+                generated_files["displacement_summary_csv"] = write_displacement_summary(
                     op2_path,
                     structural_mesh,
                     equivalent_beam_model,
                     config,
-                    config.diagnostics_dir_path / "wing_skin_bulging_summary.csv",
+                    config.diagnostics_dir_path / "displacement_summary.csv",
                 )
-                generated_files["wing_box_strain_energy_summary_csv"] = (
-                    write_wing_box_strain_energy_summary_csv(
-                        op2_path,
-                        structural_mesh,
-                        equivalent_beam_model,
-                        config.diagnostics_dir_path / "wing_box_strain_energy_summary.csv",
-                    )
+            elif solution == 103 and op2_path is not None and result_exists(op2_path):
+                modal_summary, modal_components = write_modal_result_csvs(
+                    op2_path,
+                    structural_mesh,
+                    equivalent_beam_model,
+                    config,
+                    config.diagnostics_dir_path,
                 )
-            if equivalent_beam_model is not None:
-                generated_files["tail_internal_mode_summary_csv"] = (
-                    write_tail_internal_mode_summary_csv(
+                generated_files["modal_summary_csv"] = modal_summary
+                generated_files["modal_component_displacement_csv"] = modal_components
+                generated_files["modal_localization_summary_csv"] = (
+                    config.diagnostics_dir_path / "modal_localization_summary.csv"
+                )
+                if config.wing_box_enabled:
+                    generated_files["wing_skin_bulging_summary_csv"] = write_wing_skin_bulging_summary_csv(
                         op2_path,
                         structural_mesh,
                         equivalent_beam_model,
                         config,
-                        config.diagnostics_dir_path / "tail_internal_mode_summary.csv",
+                        config.diagnostics_dir_path / "wing_skin_bulging_summary.csv",
                     )
-                )
-            if equivalent_beam_model is not None and equivalent_beam_model.fuselage_frame_nodes_by_component:
-                generated_files["fuselage_skin_bulging_summary_csv"] = write_fuselage_skin_bulging_summary_csv(
+                    generated_files["wing_box_strain_energy_summary_csv"] = (
+                        write_wing_box_strain_energy_summary_csv(
+                            op2_path,
+                            structural_mesh,
+                            equivalent_beam_model,
+                            config.diagnostics_dir_path / "wing_box_strain_energy_summary.csv",
+                        )
+                    )
+                if equivalent_beam_model is not None:
+                    from Nastran.elevator_diagnostics import write_elevator_internal_mode_summary
+
+                    generated_files['elevator_internal_mode_summary_csv'] = write_elevator_internal_mode_summary(
+                        op2_path, structural_mesh, equivalent_beam_model, config,
+                        config.diagnostics_dir_path / 'elevator_internal_mode_summary.csv')
+                    generated_files["tail_internal_mode_summary_csv"] = (
+                        write_tail_internal_mode_summary_csv(
+                            op2_path,
+                            structural_mesh,
+                            equivalent_beam_model,
+                            config,
+                            config.diagnostics_dir_path / "tail_internal_mode_summary.csv",
+                        )
+                    )
+                if equivalent_beam_model is not None and equivalent_beam_model.fuselage_frame_nodes_by_component:
+                    generated_files["fuselage_skin_bulging_summary_csv"] = write_fuselage_skin_bulging_summary_csv(
+                        op2_path,
+                        structural_mesh,
+                        equivalent_beam_model,
+                        config,
+                        config.diagnostics_dir_path / "fuselage_skin_bulging_summary.csv",
+                    )
+                generated_files["modal_effective_mass_csv"] = write_modal_effective_mass_csv(
                     op2_path,
                     structural_mesh,
                     equivalent_beam_model,
                     config,
-                    config.diagnostics_dir_path / "fuselage_skin_bulging_summary.csv",
+                    config.diagnostics_dir_path / "modal_effective_mass.csv",
                 )
-            generated_files["modal_effective_mass_csv"] = write_modal_effective_mass_csv(
-                op2_path,
-                structural_mesh,
-                equivalent_beam_model,
-                config,
-                config.diagnostics_dir_path / "modal_effective_mass.csv",
-            )
-            generated_files["modal_mode_classification_csv"] = write_modal_mode_classification_csv(
-                config,
-                config.diagnostics_dir_path / "modal_mode_classification.csv",
-            )
-            generated_files["modal_acceptance_csv"] = write_modal_acceptance_csv(
-                modal_summary,
-                config,
-                config.diagnostics_dir_path / "modal_acceptance.csv",
-            )
-            generated_files["pynastran_performance_summary_csv"] = (
-                write_pynastran_performance_summary_csv(
-                    generated_files["main_sol103"],
-                    op2_path,
-                    config.diagnostics_dir_path / "pynastran_performance_summary.csv",
-                )
-            )
-            if config.modal_comparison_reference_op2:
-                reference_op2 = Path(config.modal_comparison_reference_op2)
-                if not reference_op2.is_absolute():
-                    reference_op2 = config.base_dir / reference_op2
-                generated_files["modal_comparison_csv"] = write_modal_comparison_csv(
-                    reference_op2,
-                    op2_path,
-                    config.diagnostics_dir_path / "modal_comparison.csv",
-                    comparison_node_ids={node.structural_nid for node in structural_mesh.nodes},
-                )
-            if config.wing_box_enabled and config.wing_box_auto_compare_middeck and not config.wing_box_middeck_enabled:
-                generated_files["wing_box_middeck_comparison_csv"] = _run_wing_box_middeck_comparison(
+                generated_files["modal_mode_classification_csv"] = write_modal_mode_classification_csv(
                     config,
-                    op2_path,
-                    modal_summary,
-                    generated_files["wing_skin_bulging_summary_csv"],
+                    config.diagnostics_dir_path / "modal_mode_classification.csv",
                 )
-            if config.modal_sensitivity_enabled:
-                generated_files["modal_sensitivity_summary_csv"] = _run_modal_sensitivity_cases(
+                generated_files["modal_acceptance_csv"] = write_modal_acceptance_csv(
+                    modal_summary,
                     config,
-                    op2_path,
-                    modal_summary,
+                    config.diagnostics_dir_path / "modal_acceptance.csv",
                 )
-        elif op2_path is None or not op2_path.exists():
-            print(f"Warning: SOL {solution} did not produce an OP2; result diagnostics were skipped.")
-        print(f"\n{'=' * 60}")
-        print(f" Nastran SOL {solution} finished")
-        print(f" Output directory: {run_result.run_dir}")
-        print(f" Elapsed: {run_result.elapsed_seconds:.1f}s")
-        print(f" Return code: {run_result.returncode}")
-        print(f"{'=' * 60}")
+                if config.fuselage_longitudinal_box_enabled and config.aerodynamic_source != 'caero_dlm':
+                    from Nastran.elevator_repair_study import write_repair_comparison
+
+                    generated_files.update(write_repair_comparison(
+                        structural_mesh, equivalent_beam_model, config, op2_path))
+                generated_files["pynastran_performance_summary_csv"] = (
+                    write_pynastran_performance_summary_csv(
+                        generated_files["main_sol103"],
+                        op2_path,
+                        config.diagnostics_dir_path / "pynastran_performance_summary.csv",
+                    )
+                )
+                if config.modal_comparison_reference_op2:
+                    reference_op2 = Path(config.modal_comparison_reference_op2)
+                    if not reference_op2.is_absolute():
+                        reference_op2 = config.base_dir / reference_op2
+                    generated_files["modal_comparison_csv"] = write_modal_comparison_csv(
+                        reference_op2,
+                        op2_path,
+                        config.diagnostics_dir_path / "modal_comparison.csv",
+                        comparison_node_ids={node.structural_nid for node in structural_mesh.nodes},
+                    )
+                if config.wing_box_enabled and config.wing_box_auto_compare_middeck and not config.wing_box_middeck_enabled:
+                    generated_files["wing_box_middeck_comparison_csv"] = _run_wing_box_middeck_comparison(
+                        config,
+                        op2_path,
+                        modal_summary,
+                        generated_files["wing_skin_bulging_summary_csv"],
+                    )
+                if config.modal_sensitivity_enabled:
+                    generated_files["modal_sensitivity_summary_csv"] = _run_modal_sensitivity_cases(
+                        config,
+                        op2_path,
+                        modal_summary,
+                    )
+            elif op2_path is None or not result_exists(op2_path):
+                print(f"Warning: SOL {solution} did not produce an OP2; result diagnostics were skipped.")
+            print(f"\n{'=' * 60}")
+            print(f" Nastran SOL {solution} finished")
+            print(f" Output directory: {run_result.run_dir}")
+            print(f" Elapsed: {run_result.elapsed_seconds:.1f}s")
+            print(f" Return code: {run_result.returncode}")
+            print(f"{'=' * 60}")
+        stages.assert_accepted()
     elif run_sol144:
         print("Warning: --run was requested but no structural solution is enabled, skipping Nastran.")
 
@@ -630,7 +783,7 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
 
 
 def _first_elastic_frequency(modal_summary_path: str | Path) -> float:
-    with Path(modal_summary_path).open("r", encoding="utf-8", newline="") as file:
+    with open_result(Path(modal_summary_path), "r", encoding="utf-8", newline="") as file:
         for row in csv.DictReader(file):
             if row["classification"] == "elastic":
                 return float(row["frequency_hz"])
@@ -638,7 +791,7 @@ def _first_elastic_frequency(modal_summary_path: str | Path) -> float:
 
 
 def _maximum_low_mode_bulging(path: str | Path) -> float:
-    with Path(path).open("r", encoding="utf-8", newline="") as file:
+    with open_result(Path(path), "r", encoding="utf-8", newline="") as file:
         return max(
             (
                 float(row["bulging_index"])
@@ -657,7 +810,7 @@ def _run_wing_box_middeck_comparison(
     base_bulging_path: str | Path,
 ) -> Path:
     variant = deepcopy(config)
-    variant.output_dir = str((config.diagnostics_dir_path / "wing_box_middeck").resolve())
+    variant.output_dir = str((config.output_dir_path / "wing_box_middeck").resolve())
     variant.wing_box_middeck_enabled = True
     variant.wing_box_auto_compare_middeck = False
     variant.modal_sensitivity_enabled = False
@@ -680,7 +833,7 @@ def _run_wing_box_middeck_comparison(
     )
     base_bulging = _maximum_low_mode_bulging(base_bulging_path)
     candidate_bulging_value = _maximum_low_mode_bulging(candidate_bulging)
-    with Path(comparison_path).open("r", encoding="utf-8", newline="") as file:
+    with open_result(Path(comparison_path), "r", encoding="utf-8", newline="") as file:
         comparison_rows = list(csv.DictReader(file))[:4]
     minimum_mac = min((float(row["mac"]) for row in comparison_rows), default=0.0)
     use_middeck = (
@@ -701,7 +854,7 @@ def _run_wing_box_middeck_comparison(
     }
     output_path = config.diagnostics_dir_path / "wing_box_middeck_comparison.csv"
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    with output_path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(output_path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=list(row))
         writer.writeheader()
         writer.writerow(row)
@@ -724,7 +877,7 @@ def _run_modal_sensitivity_cases(
         "fuselage_bulkhead": ("fuselage_bulkhead_thickness",),
     }
     base_frequency = _first_elastic_frequency(base_modal_summary_path)
-    sensitivity_root = config.diagnostics_dir_path / "modal_sensitivity"
+    sensitivity_root = config.output_dir_path / "modal_sensitivity"
     rows: list[dict[str, object]] = []
     for group_name, field_names in groups.items():
         for sign_name, factor in (
@@ -760,7 +913,7 @@ def _run_modal_sensitivity_cases(
             )
     output_path = config.diagnostics_dir_path / "modal_sensitivity_summary.csv"
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    with output_path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(output_path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
@@ -768,14 +921,14 @@ def _run_modal_sensitivity_cases(
 
 
 def _read_trim_values(path: str | Path) -> dict[str, float]:
-    with Path(path).open("r", encoding="utf-8", newline="") as file:
+    with open_result(Path(path), "r", encoding="utf-8", newline="") as file:
         return {row["label"]: float(row["value_deg"]) for row in csv.DictReader(file)}
 
 
 def _trim_derivatives(f06_path: str | Path) -> tuple[float | None, float | None, int, int]:
     import re
 
-    text = Path(f06_path).read_text(encoding="utf-8", errors="replace")
+    text = read_result_text(Path(f06_path), encoding="utf-8", errors="replace")
     elev_start = re.search(r"^\s*ELEV\s+CX\s+.+$", text, re.MULTILINE)
     block = text[elev_start.start():elev_start.start() + 1200] if elev_start else ""
     cz_match = re.search(r"^\s*CZ\s+(.+)$", block, re.MULTILINE)
@@ -789,7 +942,7 @@ def _trim_derivatives(f06_path: str | Path) -> tuple[float | None, float | None,
 
 
 def _control_area(path: str | Path) -> float:
-    with Path(path).open("r", encoding="utf-8", newline="") as file:
+    with open_result(Path(path), "r", encoding="utf-8", newline="") as file:
         rows = list(csv.DictReader(file))
     return sum(float(row["left_area"]) + float(row["right_area"]) for row in rows)
 
@@ -871,7 +1024,7 @@ def _run_control_surface_extension_study(
     ]
     output_path = config.diagnostics_dir_path / "control_surface_extension_study.csv"
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    with output_path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(output_path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=fieldnames, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
@@ -884,8 +1037,9 @@ def _apply_solution_override(config: ProjectConfig, solution: str | None) -> Non
     normalized = solution.lower()
     config.analysis_solution = normalized
     config.sol101_enabled = normalized == "sol101"
-    config.sol103_enabled = normalized == "sol103"
-    config.sol144_enabled = normalized == "sol144"
+    config.sol103_enabled = normalized in {"sol103", "sol103_then_sol144", "sol103_then_sol145", "sol145_soft_verification", "sol145_rigid_elastic_validation", "sol145_aero_mesh_convergence"}
+    config.sol144_enabled = normalized in {"sol144", "sol103_then_sol144"}
+    config.sol145_enabled = normalized in {"sol145", "sol103_then_sol145", "sol145_soft_verification", "sol145_rigid_elastic_validation", "sol145_aero_mesh_convergence"}
     config.validate()
 
 
@@ -894,15 +1048,73 @@ def run_case(
     *,
     run_sol144: bool = False,
     solution: str | None = None,
+    postprocess_only: bool = False,
 ) -> BuildResult:
     config = ProjectConfig.from_json(config_path)
     _apply_solution_override(config, solution)
+    if postprocess_only:
+        if config.analysis_solution == 'ase_ma4_1g_rigid_root_diagnostic':
+            if run_sol144:
+                raise ValueError('--postprocess-only and --run are mutually exclusive.')
+            from Nastran.ase_ma4_1g_rigid_root_diagnostic import run_diagnostic
+            return run_diagnostic(config, postprocess_only=True)
+        if config.analysis_solution == 'ase_ma4_1g_pole_repair':
+            if run_sol144:
+                raise ValueError('--postprocess-only and --run are mutually exclusive.')
+            from Nastran.ase_ma4_1g_pole_repair import run_repair
+            return run_repair(config, postprocess_only=True)
+        if config.analysis_solution == 'ase_ma4_1g_trim':
+            if run_sol144:
+                raise ValueError('--postprocess-only and --run are mutually exclusive.')
+            from Nastran.ase_ma4_1g_trim import run_ase
+            return run_ase(config, postprocess_only=True)
+        if (config.analysis_solution == 'sol145_current_flutter' and
+                config.sol145_current_flutter.get('flight_path_mode') == 'fixed_mach_qscan'):
+            if run_sol144:
+                raise ValueError('--postprocess-only and --run are mutually exclusive.')
+            from Nastran.pressure_flutter import run_pressure_scan
+            return run_pressure_scan(config, postprocess_only=True)
+        if config.analysis_solution == 'stage1_wide_mach_pathfinding':
+            if run_sol144:
+                raise ValueError('--postprocess-only and --run are mutually exclusive.')
+            from Nastran.stage1_wide_mach_pathfinding import run_pathfinding
+            return run_pathfinding(config, postprocess_only=True)
+        if run_sol144 or config.analysis_solution != 'sol144_cbaero_hybrid':
+            raise ValueError('--postprocess-only requires sol144_cbaero_hybrid without --run.')
+        from Nastran.cbaero_hybrid_postprocess import load_previous, postprocess_hybrid
+        previous = load_previous(config)
+        return postprocess_hybrid(config, previous, run_requested=False)
     return run_case_from_config(config, run_sol144=run_sol144)
 
 
 def print_case_summary(config_path: str | Path, result: BuildResult) -> None:
     config = ProjectConfig.from_json(config_path)
     print(f"Config: {Path(config_path).resolve()}")
+    if isinstance(result, dict):
+        if result.get('label') in ('ASE_MA4_1G_TRIM', 'ASE_MA4_1G_POLE_REPAIR', 'ASE_MA4_1G_RIGID_ROOT_DIAGNOSTIC'):
+            for name in ('status', 'trim_numerical_status', 'ASE_STATE_SPACE_VALIDATED', 'solver_calls',
+                         'reused_native', 'final_case', 'final_directory', 'error'):
+                if name in result:
+                    print(f'  {name}: {result[name]}')
+            if result.get('ase'):
+                print(f'  ase_status: {result["ase"].get("status")}')
+                print(f'  rfa_fit_status: {result["ase"].get("rfa_fit_status")}')
+            return
+        if result.get('label') in ('STAGE1_WIDE_MACH_PATHFINDING', 'CURRENT_MA4_PRESSURE_SCAN', 'CURRENT_MA3_PRESSURE_SCAN'):
+            for name in ('status', 'audit_status', 'source_numerical_status', 'solver_calls',
+                         'reused_native_cases', 'reused_pressure_points', 'gate1_status', 'numerical_status',
+                         'elastic_flutter_status', 'coupled_flutter_status', 'final_case', 'final_directory', 'error'):
+                if name in result:
+                    print(f'  {name}: {result[name]}')
+            return
+        if result.get('label') in ('SHELL_THICKNESS_REVISION', 'INTERNAL_PLATE_REVISION', 'SKINLESS_MASS_RETAINED_SOL103', 'BEAM_PLATE_CONCEPT_SOL103', 'EQUIVALENT_PLATE_STRUCTURE'):
+            for name in ('status', 'numerical_status', 'elevator_status', 'final_case', 'final_directory', 'error'):
+                if name in result:
+                    print(f'  {name}: {result[name]}')
+            return
+        for name, value in result.items():
+            print(f"  {name}: {value}")
+        return
     if config.uses_dual_grid_inputs:
         print(f"Structural input: {config.structure_input_dat_path}")
         print(f"Aerodynamic reference input: {config.aero_reference_input_dat_path}")
@@ -910,7 +1122,7 @@ def print_case_summary(config_path: str | Path, result: BuildResult) -> None:
         for angle_deg, path in config.aero_aoa_case_paths:
             print(f"  {angle_deg:g} deg: {path}")
     else:
-        print(f"Input: {config.input_dat_path}")
+        print(f"Input: {config.input_mesh_path}")
     print(f"Output directory: {result.output_dir}")
     if config.uses_dual_grid_inputs and result.structural_dataset is not None and result.aerodynamic_dataset is not None:
         assert result.structural_mesh is not None
@@ -941,7 +1153,7 @@ def print_case_summary(config_path: str | Path, result: BuildResult) -> None:
 
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Build structural and aerodynamic Nastran files from Tecplot surface meshes."
+        description="Build structural and aerodynamic Nastran files from surface meshes."
     )
     parser.add_argument(
         "--config",
@@ -949,15 +1161,18 @@ def _parse_args() -> argparse.Namespace:
         default="project_config.json",
         help="Path to a project JSON configuration file.",
     )
-    parser.add_argument(
+    execution = parser.add_mutually_exclusive_group()
+    execution.add_argument(
         "--run",
         action="store_true",
         default=False,
         help="Generate BDF files and run the enabled Nastran structural solution.",
     )
+    execution.add_argument('--postprocess-only', action='store_true',
+        help='Read existing hybrid, Stage-1 or fixed-Mach pressure-scan results without generating native inputs or running solvers.')
     parser.add_argument(
         "--solution",
-        choices=("sol101", "sol103", "sol144"),
+        choices=("equivalent_plate_structure", "beam_plate_concept_sol103", "ase_ma4_1g_rigid_root_diagnostic", "ase_ma4_1g_pole_repair", "ase_ma4_1g_trim", "skinless_mass_retained_sol103", "stage1_wide_mach_pathfinding", "internal_plate_revision", "shell_thickness_revision", "sol145_current_flutter", "sol145_flutter_speed", "sol145_flutter_sensitivity", "sol101", "sol103", "sol144", "sol145", "sol103_then_sol144", "sol103_then_sol145", "sol145_soft_verification", "sol145_benchmark", "sol145_rigid_elastic_validation", "sol145_aero_mesh_convergence", "ase_elevator_coupling", "ase_elevator_actuator", "ase_longitudinal_feedback", "ase_single_point_validation", "ase_state_space", "ase_rfa_validation", "ase_rfa_refinement", "ase_rfa_weighted_validation", "ase_native_low_k_validation", "ase_elastic_state_space", "ase_elastic_minimum_state", "ase_stability_evaluation", "structural_stiffness_verification", "sol103_shell_wingbox", "sol144_shell_wingbox", "sol101_shell_wingbox_stiffness", "shell_wingbox_stiffness_sensitivity", "sol144_cbaero_hybrid"),
         default=None,
         help="Override the structural solution enabled by the configuration file.",
     )
@@ -966,8 +1181,24 @@ def _parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = _parse_args()
-    result = run_case(args.config, run_sol144=args.run, solution=args.solution)
+    result = run_case(args.config, run_sol144=args.run, solution=args.solution,
+                      postprocess_only=args.postprocess_only)
     print_case_summary(args.config, result)
+    if (isinstance(result, dict) and result.get('label') in {'BEAM_PLATE_CONCEPT_SOL103', 'EQUIVALENT_PLATE_STRUCTURE'}
+            and result.get('status') not in {'PASS', 'PREPARED_NOT_RUN', 'PREPARED_REFERENCE_NOT_RUN'}):
+        raise SystemExit(2)
+    if (isinstance(result, dict) and result.get('label') in ('ASE_MA4_1G_TRIM', 'ASE_MA4_1G_POLE_REPAIR', 'ASE_MA4_1G_RIGID_ROOT_DIAGNOSTIC')
+            and result.get('status') not in {'PASS', 'PREPARED_NOT_RUN'}):
+        raise SystemExit(2)
+    if isinstance(result, dict) and result.get('label') in ('CURRENT_MA4_PRESSURE_SCAN', 'CURRENT_MA3_PRESSURE_SCAN') and result.get('status') == 'FAIL':
+        raise SystemExit(2)
+    if (isinstance(result, dict) and result.get('label') in ('SHELL_THICKNESS_REVISION', 'INTERNAL_PLATE_REVISION')
+            and result.get('numerical_status') == 'FAIL'):
+        raise SystemExit(2)
+    if (isinstance(result, dict)
+            and result.get("label") in {"CURRENT_MA4_FLUTTER", "PRELIMINARY_STRUCTURE_VERIFICATION", "PRELIMINARY_MODAL_SCREENING", "CONCEPT_DESIGN_SHELL_WINGBOX_TRIM", "SHELL_WINGBOX_STIFFNESS_DIAGNOSIS", "SHELL_WINGBOX_STIFFNESS_SENSITIVITY", "CBAERO_HYBRID_TRIM"}
+            and result.get("status") not in {"PASS", "PREPARED_NOT_RUN"}):
+        raise SystemExit(2)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,10 @@
+最终父级任务：MA37_beam_plate_physical_sol103；算例：sol103；本次状态：PASS。
+入口beam_plate_concept_sol103，分支physical_box_beam；配置project_config_beam_plate_physical_sol103.json。
+0.30 m网格，50阶MASS，V1/V2空，SHFSCL=8 Hz仅数值估计，MSC默认Lanczos收敛容差。
+来源：E:\Project\PanxDissertation\AeroCtrlStruc\output\MA37_internal_plate_revised_Ma4_AoA10\structure.bdf → 仅几何/截面站位及机身闭合框轮廓；不使用其质量、刚度识别或模态结果。
+部件角色依赖：E:\Project\PanxDissertation\AeroCtrlStruc\output\MA37_internal_plate_revised_Ma4_AoA10\results_analysis\revised_element_roles.csv → 几何构件及闭合框识别。
+梁站位依赖：E:\Project\PanxDissertation\AeroCtrlStruc\output\MA37_analysis\diagnostics\wing_skeleton_summary.csv → 前后梁线与主要截面安装位置；未复用该任务计算结果。
+顺序：新结构生成/写卡回读 → 仅--run执行SOL103 → 原生/质量/刚体/能量/形态/量级核对。
+根目录structure.bdf为唯一公共结构；sol103为原生输入输出；results_analysis为必要表图与报告。
+报告results_analysis/physical_modal_report.md。结构自重口径，无设备/燃油/配重；无SPC、气动、载荷或预应力。
+来源结构、原4.96t首版、等效模型及其他历史任务本次未参与、不改写、不切换采用关系。

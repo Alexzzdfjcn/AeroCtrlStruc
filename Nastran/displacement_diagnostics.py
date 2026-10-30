@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from Nastran.output_layout import open_result
+
 import csv
 from collections import defaultdict
 from pathlib import Path
@@ -136,7 +138,7 @@ def write_displacement_summary(
 
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
-    with output.open("w", encoding="utf-8", newline="") as file:
+    with open_result(output, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=_CSV_FIELDS)
         writer.writeheader()
         writer.writerows(rows)

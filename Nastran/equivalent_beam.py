@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from Nastran.output_layout import open_result
+
 import csv
 from collections import deque
 from dataclasses import dataclass, field
@@ -1327,7 +1329,7 @@ def build_equivalent_beam_model(mesh: PreparedSurfaceMesh, config: ProjectConfig
 def write_mass_summary_csv(beam_model: EquivalentBeamModel, output_path: str | Path) -> Path:
     target = Path(output_path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    with target.open("w", encoding="utf-8", newline="") as file:
+    with open_result(target, "w", encoding="utf-8", newline="") as file:
         writer = csv.writer(file)
         writer.writerow(["zone_name", "component_name", "area_m2", "thickness_m", "density_kg_m3", "mass_kg"])
         for item in beam_model.mass_estimates:

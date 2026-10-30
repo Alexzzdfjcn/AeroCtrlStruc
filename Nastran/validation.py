@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from Nastran.output_layout import open_result
+
 import csv
 from math import sqrt
 from pathlib import Path
@@ -70,7 +72,7 @@ def write_validation_csvs(
     files: dict[str, Path] = {}
 
     element_csv = target_dir / "element_quality.csv"
-    with element_csv.open("w", encoding="utf-8", newline="") as file:
+    with open_result(element_csv, "w", encoding="utf-8", newline="") as file:
         writer = csv.writer(file)
         writer.writerow(["element_ref", "zone_name", "element_type", "area", "aspect_ratio", "normal_dot"])
         for row in report.mesh_rows:
@@ -78,7 +80,7 @@ def write_validation_csvs(
     files["element_quality_csv"] = element_csv
 
     nodal_csv = target_dir / "nodal_pressure.csv"
-    with nodal_csv.open("w", encoding="utf-8", newline="") as file:
+    with open_result(nodal_csv, "w", encoding="utf-8", newline="") as file:
         writer = csv.writer(file)
         writer.writerow(
             [
@@ -116,7 +118,7 @@ def write_validation_csvs(
     files["nodal_pressure_csv"] = nodal_csv
 
     summary_csv = target_dir / "load_summary.csv"
-    with summary_csv.open("w", encoding="utf-8", newline="") as file:
+    with open_result(summary_csv, "w", encoding="utf-8", newline="") as file:
         writer = csv.writer(file)
         writer.writerow(["quantity", "x", "y", "z"])
         writer.writerow(["direct_force", *report.direct_result.force])
@@ -133,7 +135,7 @@ def write_validation_csvs(
 
     if pressure_model is not None and pressure_model.linearization_rows:
         anglea_csv = target_dir / "anglea_linearization_summary.csv"
-        with anglea_csv.open("w", encoding="utf-8", newline="") as file:
+        with open_result(anglea_csv, "w", encoding="utf-8", newline="") as file:
             writer = csv.writer(file)
             writer.writerow(
                 [
@@ -184,7 +186,7 @@ def write_mesh_quality_csv(
     )
     target_path = Path(output_path)
     target_path.parent.mkdir(parents=True, exist_ok=True)
-    with target_path.open("w", encoding="utf-8", newline="") as file:
+    with open_result(target_path, "w", encoding="utf-8", newline="") as file:
         writer = csv.writer(file)
         writer.writerow(
             [

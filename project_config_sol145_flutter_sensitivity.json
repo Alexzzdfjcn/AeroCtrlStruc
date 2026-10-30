@@ -1,0 +1,20 @@
+{
+  "unit_system": "SI",
+  "aerodynamic_source": "caero_dlm",
+  "q_inf": 8971.365,
+  "rho_inf": 0.52517,
+  "v_inf": 184.8393,
+  "nastran_executable": "nastran",
+  "nastran_run_mode": "in_place",
+  "nastran_cleanup_previous_results": false,
+  "nastran_timeout_seconds": 18000,
+  "nastran_command_args": [
+    "memory=16gb",
+    "smp=8"
+  ],
+  "flutter_speed": {
+    "source_dir": "output/MA37_ase/stage1/sol145"
+  },
+  "analysis_solution": "sol145_flutter_sensitivity",
+  "output_dir": "output/MA37_flutter_sensitivity"
+}

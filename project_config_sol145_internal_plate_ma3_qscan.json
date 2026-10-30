@@ -1,0 +1,32 @@
+{
+  "analysis_solution": "sol145_current_flutter",
+  "unit_system": "SI",
+  "output_dir": "output/MA37_internal_plate_Ma3_qscan_sol145",
+  "nastran_executable": "D:/Program Files/MSC.Software/MSC_Nastran/2024.1/bin/nastran.EXE",
+  "nastran_command_args": [
+    "memory=16gb",
+    "smp=8",
+    "sdir=D:/SCRATCH/MA37_Ma3_qscan",
+    "sysfield=mapio=no,report=yes,timing=yes",
+    "sysfield=SCR*(BUFFIO=YES,RAW=YES)"
+  ],
+  "nastran_timeout_seconds": 18000,
+  "nastran_run_mode": "in_place",
+  "nastran_cleanup_previous_results": false,
+  "sol145_current_flutter": {
+    "flight_path_mode": "fixed_mach_qscan",
+    "pressure_path_mode": "fixed_velocity_density",
+    "scan_strategy": "coarse",
+    "source_result_dir": "output/MA37_internal_plate_revised_Ma4_AoA10",
+    "k_reference_dir": "output/MA37_internal_plate_Ma4_qscan_sol145/mach_4p00/pilot_q_400kpa_buffered_io",
+    "mach": 3,
+    "atmosphere_model": null,
+    "fixed_velocity_m_s": 905.4171,
+    "reference_density_kg_m3": 0.01801,
+    "normal_modes": 50,
+    "modal_shift_scale_hz": 8,
+    "epsilon": 0.00001,
+    "pressure_levels_pa": [1000, 5000, 10000, 20000, 40000, 60000, 80000, 100000, 150000, 200000, 250000, 300000, 325000, 350000, 400000],
+    "pilot_case_name": "pilot_q_400kpa"
+  }
+}

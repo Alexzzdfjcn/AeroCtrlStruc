@@ -1,0 +1,444 @@
+{
+  "label": "BEAM_PLATE_CONCEPT_SOL103",
+  "status": "PASS",
+  "model_variant": "physical_box_beam_lumped_mass",
+  "run_requested": true,
+  "solver_calls": 0,
+  "native_status": "PASS",
+  "numerical_status": "PASS",
+  "engineering_status": "REVIEWED_90T_CONCEPT_MASS_ASSUMPTION",
+  "body_bending_status": "NOT_IDENTIFIED_WITHIN_50_MODES",
+  "input_status": "PASS",
+  "source_structure": "E:\\Project\\PanxDissertation\\AeroCtrlStruc\\output\\MA37_beam_plate_physical_sol103\\structure.bdf",
+  "final_case": "sol103",
+  "final_directory": "E:\\Project\\PanxDissertation\\AeroCtrlStruc\\output\\MA37_beam_plate_physical_mass_sol103\\sol103",
+  "mass_case": "90T_CONCEPT_AVAILABLE_VOLUME_BUDGET",
+  "normal_modes": 50,
+  "normalization": "MASS",
+  "mesh_convergence_status": "NOT_RUN",
+  "modal_count_convergence_status": "NOT_RUN",
+  "tolerance_convergence_status": "NOT_RUN",
+  "mass_reference": {
+    "total_mass_kg": 90000.0,
+    "distribution": "available_volume",
+    "reference_basis": "X37B_LAUNCH_MASS_ENVELOPE_SCALING_CONCEPT_ASSUMPTION",
+    "reference_mass_kg": 4990.0,
+    "reference_dimensions_m": [
+      8.9,
+      4.5,
+      2.9
+    ],
+    "aircraft_dimensions_m": [
+      29.96395,
+      15.0,
+      4.715147
+    ],
+    "reference_url": "https://www.dvidshub.net/news/232877/x-37b-orbital-test-vehicle-fact-sheet"
+  },
+  "precheck": {
+    "status": "PASS",
+    "stiffness_preservation": "PASS",
+    "source_rigid_motion": {
+      "status": "PASS",
+      "material_components": 6,
+      "constraint_rank": 30,
+      "expected_constraint_rank": 30,
+      "admissible_rigid_motions": 6,
+      "global_rigid_motion_residual": 2.9547574846662926e-18
+    },
+    "mass_interpolation_rank": 6,
+    "admissible_global_rigid_motions": 6,
+    "dependency": {
+      "status": "PASS",
+      "dependent_dofs": 21480
+    },
+    "maximum_mass_interpolation_condition": 642.8212156314531,
+    "maximum_mass_rigid_motion_residual": 8.156382196234039e-14,
+    "mass_moment_errors": {
+      "mass_kg": 8.084397349092724e-16,
+      "cg_m": 1.0276290586847035e-15,
+      "inertia_cg_kg_m2": 2.6904249636733757e-15
+    },
+    "mass_groups": 3553,
+    "original_grids": 3704,
+    "grids": 7257,
+    "material_elements": 5894,
+    "positive_CONM2": 3553
+  },
+  "mass_properties": {
+    "mass_kg": 89999.9999999996,
+    "cg_m": [
+      15.559312104878524,
+      -0.000751139087038357,
+      0.4430313163152977
+    ],
+    "inertia_cg_kg_m2": [
+      [
+        301900.7959074061,
+        40.5852432220383,
+        -49715.74233699889
+      ],
+      [
+        40.5852432220383,
+        5136730.683626722,
+        266.5653479980257
+      ],
+      [
+        -49715.74233699889,
+        266.5653479980257,
+        5266230.930693542
+      ]
+    ],
+    "material_mass_kg": 1686.1479631200982,
+    "concentrated_mass_kg": 88313.85203687986
+  },
+  "mass_budget": {
+    "total_mass_kg": 90000.0,
+    "source_material_mass_kg": 3567.301882047797,
+    "added_mass_kg": 86432.6981179522,
+    "available_volume_m3": {
+      "body": 318.4245188372045,
+      "l_wing": 8.310501533575222,
+      "r_wing": 8.310426270429286,
+      "l_m_wing": 2.7722922349999934,
+      "r_m_wing": 2.7722922349999926,
+      "l_aileron": 0.7079588430000001,
+      "r_aileron": 0.7079588430000001,
+      "elev": 1.5299999999999971,
+      "l_tail": 0.9478733780840116,
+      "r_tail": 0.9477866153864122
+    },
+    "equivalent_bulk_density_kg_m3": 250.21652888264683
+  },
+  "frequency_estimates": [
+    {
+      "family": "main_bending",
+      "frequency_hz": 1.3433969649069868,
+      "generalized_mass": 408.3592003986583,
+      "generalized_stiffness": 29094.493900333753,
+      "span_m": 5.53705,
+      "reference": "SPAR_CANTILEVER_RAYLEIGH_ALL_MASS_AND_INTRINSIC_INERTIA"
+    },
+    {
+      "family": "main_torsion",
+      "frequency_hz": 0.8852711371472948,
+      "generalized_mass": 4159.0194622998715,
+      "generalized_stiffness": 128677.70286173535,
+      "span_m": 5.53705,
+      "reference": "SPAR_TORSION_SINE_TRIAL_ALL_MASS_AND_INTRINSIC_INERTIA"
+    },
+    {
+      "family": "tail_bending",
+      "frequency_hz": 2.0146588617497403,
+      "generalized_mass": 65.94301252921451,
+      "generalized_stiffness": 10566.509726503667,
+      "span_m": 2.1024,
+      "reference": "SPAR_CANTILEVER_RAYLEIGH_ALL_MASS_AND_INTRINSIC_INERTIA"
+    },
+    {
+      "family": "tail_torsion",
+      "frequency_hz": 2.949818010022027,
+      "generalized_mass": 58.27737782705489,
+      "generalized_stiffness": 20019.359799734786,
+      "span_m": 2.1024,
+      "reference": "SPAR_TORSION_SINE_TRIAL_ALL_MASS_AND_INTRINSIC_INERTIA"
+    },
+    {
+      "family": "body_vertical_bending",
+      "frequency_hz": 5.648624324795158,
+      "generalized_mass": 450.830587554272,
+      "generalized_stiffness": 567882.5117227093,
+      "span_m": 27.964259,
+      "reference": "FREE_FREE_QUADRATIC_TRIAL_RIGID_TRANSLATION_PITCH_REMOVED_ACTUAL_MASS_POINTS"
+    },
+    {
+      "family": "body_lateral_bending",
+      "frequency_hz": 5.920058564454261,
+      "generalized_mass": 458.52956792668215,
+      "generalized_stiffness": 634423.2477001894,
+      "span_m": 27.964259,
+      "reference": "FREE_FREE_QUADRATIC_TRIAL_RIGID_TRANSLATION_PITCH_REMOVED_ACTUAL_MASS_POINTS"
+    },
+    {
+      "family": "plate_local",
+      "frequency_hz": 1.5080918605094982,
+      "areal_mass_kg_m2": 85.37037188686021,
+      "span_m": 0.7300000000000004,
+      "chord_m": 9.65593,
+      "reference": "EXPOSED_FIXED_WING_SIMPLY_SUPPORTED_PLATE_WITH_ADDED_MASS"
+    }
+  ],
+  "reused_native": true,
+  "modal": {
+    "status": "PASS",
+    "modal_check": {
+      "status": "PASS",
+      "mode_counts": {
+        "RIGID_BODY": 6,
+        "ELASTIC": 44
+      },
+      "rigid_motion_rank": 6,
+      "rigid_to_elastic_frequency_ratio": 1.1323811697201792e-05
+    },
+    "native_warning_status": "4698_REVIEWED_WITH_SIX_PHYSICAL_RIGID_MODES_AND_SPECTRAL_SEPARATION",
+    "native_mass_properties": {
+      "mass_kg": 90000.0,
+      "cg_m": [
+        15.55931111111111,
+        -0.000751139111111111,
+        0.44303133333333333
+      ],
+      "inertia_cg_kg_m2": [
+        [
+          301900.8406127443,
+          40.58535942488902,
+          -49715.788742666715
+        ],
+        [
+          40.58535942488902,
+          5136730.48868053,
+          266.56536542770664
+        ],
+        [
+          -49715.788742666715,
+          266.56536542770664,
+          5266235.346509993
+        ]
+      ],
+      "source": "NATIVE_F06_MO_PRINTED_MATRIX",
+      "source_f06": "E:\\Project\\PanxDissertation\\AeroCtrlStruc\\output\\MA37_beam_plate_physical_mass_sol103\\sol103\\main_sol103.f06"
+    },
+    "mass_checks": [
+      {
+        "variant": "beam_plate_concept",
+        "quantity": "mass_kg",
+        "ledger": 89999.9999999996,
+        "native": 90000.0,
+        "relative_difference": 4.365574568510075e-15,
+        "metric": "RELATIVE_EUCLIDEAN_NORM",
+        "limit": 0.001,
+        "status": "PASS"
+      },
+      {
+        "variant": "beam_plate_concept",
+        "quantity": "cg_m",
+        "ledger": [
+          15.559312104878524,
+          -0.000751139087038357,
+          0.4430313163152977
+        ],
+        "native": [
+          15.55931111111111,
+          -0.000751139111111111,
+          0.44303133333333333
+        ],
+        "relative_difference": 6.385310907216962e-08,
+        "metric": "RELATIVE_EUCLIDEAN_NORM",
+        "limit": 0.001,
+        "status": "PASS"
+      },
+      {
+        "variant": "beam_plate_concept",
+        "quantity": "inertia_cg_kg_m2",
+        "ledger": [
+          [
+            301900.7959074061,
+            40.5852432220383,
+            -49715.74233699889
+          ],
+          [
+            40.5852432220383,
+            5136730.683626722,
+            266.5653479980257
+          ],
+          [
+            -49715.74233699889,
+            266.5653479980257,
+            5266230.930693542
+          ]
+        ],
+        "native": [
+          [
+            301900.8406127443,
+            40.58535942488902,
+            -49715.788742666715
+          ],
+          [
+            40.58535942488902,
+            5136730.48868053,
+            266.56536542770664
+          ],
+          [
+            -49715.788742666715,
+            266.56536542770664,
+            5266235.346509993
+          ]
+        ],
+        "relative_difference": 6.004032637042735e-07,
+        "metric": "RELATIVE_FROBENIUS_NORM",
+        "limit": 0.001,
+        "status": "PASS"
+      }
+    ]
+  },
+  "modal_energy_max_relative_error": 1.5665727909067832e-07,
+  "body_candidate_modes": [
+    19,
+    13,
+    20,
+    22
+  ],
+  "body_bending_check": {
+    "reviewed_elastic_modes": 44,
+    "confirmed_modes": [],
+    "maximum_body_strain_energy_fraction": 0.009803754353677281,
+    "highest_extracted_frequency_hz": 3.492972
+  },
+  "frequency_scale_checks": [
+    {
+      "family": "main_bending",
+      "mode": 7,
+      "native_frequency_hz": 0.6209297,
+      "estimate_frequency_hz": 1.3433969649069868,
+      "native_to_estimate_ratio": 0.46220865181349546,
+      "status": "PASS_ORDER_OF_MAGNITUDE"
+    },
+    {
+      "family": "main_bending",
+      "mode": 8,
+      "native_frequency_hz": 0.7547904,
+      "estimate_frequency_hz": 1.3433969649069868,
+      "native_to_estimate_ratio": 0.5618520956329983,
+      "status": "PASS_ORDER_OF_MAGNITUDE"
+    },
+    {
+      "family": "main_torsion",
+      "mode": 11,
+      "native_frequency_hz": 1.446005,
+      "estimate_frequency_hz": 0.8852711371472948,
+      "native_to_estimate_ratio": 1.6334035295216094,
+      "status": "PASS_ORDER_OF_MAGNITUDE"
+    },
+    {
+      "family": "main_torsion",
+      "mode": 12,
+      "native_frequency_hz": 1.450158,
+      "estimate_frequency_hz": 0.8852711371472948,
+      "native_to_estimate_ratio": 1.63809474764195,
+      "status": "PASS_ORDER_OF_MAGNITUDE"
+    },
+    {
+      "family": "tail_bending",
+      "mode": 9,
+      "native_frequency_hz": 0.9056107,
+      "estimate_frequency_hz": 2.0146588617497403,
+      "native_to_estimate_ratio": 0.4495106924521569,
+      "status": "PASS_ORDER_OF_MAGNITUDE"
+    },
+    {
+      "family": "tail_bending",
+      "mode": 10,
+      "native_frequency_hz": 0.9365933,
+      "estimate_frequency_hz": 2.0146588617497403,
+      "native_to_estimate_ratio": 0.4648892761857283,
+      "status": "PASS_ORDER_OF_MAGNITUDE"
+    },
+    {
+      "family": "tail_torsion",
+      "mode": 19,
+      "native_frequency_hz": 2.688014,
+      "estimate_frequency_hz": 2.949818010022027,
+      "native_to_estimate_ratio": 0.9112474026761834,
+      "status": "PASS_ORDER_OF_MAGNITUDE"
+    },
+    {
+      "family": "tail_torsion",
+      "mode": 20,
+      "native_frequency_hz": 2.688931,
+      "estimate_frequency_hz": 2.949818010022027,
+      "native_to_estimate_ratio": 0.9115582693116453,
+      "status": "PASS_ORDER_OF_MAGNITUDE"
+    },
+    {
+      "family": "plate_local",
+      "mode": 15,
+      "native_frequency_hz": 2.239684,
+      "estimate_frequency_hz": 1.5080918605094982,
+      "native_to_estimate_ratio": 1.4851111252887066,
+      "status": "PASS_ORDER_OF_MAGNITUDE"
+    },
+    {
+      "family": "plate_local",
+      "mode": 16,
+      "native_frequency_hz": 2.24059,
+      "estimate_frequency_hz": 1.5080918605094982,
+      "native_to_estimate_ratio": 1.485711884449156,
+      "status": "PASS_ORDER_OF_MAGNITUDE"
+    },
+    {
+      "family": "plate_local",
+      "mode": 17,
+      "native_frequency_hz": 2.493613,
+      "estimate_frequency_hz": 1.5080918605094982,
+      "native_to_estimate_ratio": 1.6534887995201766,
+      "status": "PASS_ORDER_OF_MAGNITUDE"
+    },
+    {
+      "family": "plate_local",
+      "mode": 18,
+      "native_frequency_hz": 2.493749,
+      "estimate_frequency_hz": 1.5080918605094982,
+      "native_to_estimate_ratio": 1.6535789797032023,
+      "status": "PASS_ORDER_OF_MAGNITUDE"
+    },
+    {
+      "family": "plate_local",
+      "mode": 21,
+      "native_frequency_hz": 2.694922,
+      "estimate_frequency_hz": 1.5080918605094982,
+      "native_to_estimate_ratio": 1.7869746999957548,
+      "status": "PASS_ORDER_OF_MAGNITUDE"
+    },
+    {
+      "family": "plate_local",
+      "mode": 22,
+      "native_frequency_hz": 2.697001,
+      "estimate_frequency_hz": 1.5080918605094982,
+      "native_to_estimate_ratio": 1.788353263234799,
+      "status": "PASS_ORDER_OF_MAGNITUDE"
+    },
+    {
+      "family": "plate_local",
+      "mode": 23,
+      "native_frequency_hz": 2.833122,
+      "estimate_frequency_hz": 1.5080918605094982,
+      "native_to_estimate_ratio": 1.8786136800995994,
+      "status": "PASS_ORDER_OF_MAGNITUDE"
+    },
+    {
+      "family": "plate_local",
+      "mode": 24,
+      "native_frequency_hz": 2.833424,
+      "estimate_frequency_hz": 1.5080918605094982,
+      "native_to_estimate_ratio": 1.8788139331530824,
+      "status": "PASS_ORDER_OF_MAGNITUDE"
+    },
+    {
+      "family": "plate_local",
+      "mode": 25,
+      "native_frequency_hz": 2.883735,
+      "estimate_frequency_hz": 1.5080918605094982,
+      "native_to_estimate_ratio": 1.9121746330662845,
+      "status": "PASS_ORDER_OF_MAGNITUDE"
+    },
+    {
+      "family": "plate_local",
+      "mode": 26,
+      "native_frequency_hz": 2.883824,
+      "estimate_frequency_hz": 1.5080918605094982,
+      "native_to_estimate_ratio": 1.9122336480389999,
+      "status": "PASS_ORDER_OF_MAGNITUDE"
+    }
+  ],
+  "source_preservation_status": "PASS"
+}

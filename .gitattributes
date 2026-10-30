@@ -1,0 +1,2 @@
+# Preserve fixed-width solver input bytes; review generated models through reports.
+*.bdf -text -diff
