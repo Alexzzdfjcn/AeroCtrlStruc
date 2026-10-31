@@ -44,11 +44,11 @@
         ]
       ],
       "source": "NATIVE_F06_MO_PRINTED_MATRIX",
-      "source_f06": "E:\\Project\\PanxDissertation\\AeroCtrlStruc\\output\\MA37_skin_geometry_low_modes_sol103\\local_bending_refined\\main_sol103.f06"
+      "source_f06": "E:\\Project\\PanxDissertation\\AeroCtrlStruc\\output\\MA37_skin_geometry_low_modes_sol103\\before_body_bulge_fix\\main_sol103.f06"
     },
     "mass_checks": [
       {
-        "variant": "local_bending_refined",
+        "variant": "before_body_bulge_fix",
         "quantity": "mass_kg",
         "ledger": 23373.610792997108,
         "native": 23373.61,
@@ -58,7 +58,7 @@
         "status": "PASS"
       },
       {
-        "variant": "local_bending_refined",
+        "variant": "before_body_bulge_fix",
         "quantity": "cg_m",
         "ledger": [
           16.157271682029876,
@@ -76,7 +76,7 @@
         "status": "PASS"
       },
       {
-        "variant": "local_bending_refined",
+        "variant": "before_body_bulge_fix",
         "quantity": "inertia_cg_kg_m2",
         "ledger": [
           [
@@ -176,5 +176,6 @@
     84.21604,
     84.4644
   ],
-  "role": "DIAGNOSTIC_NOT_ADOPTED"
+  "role": "DIAGNOSTIC_NOT_ADOPTED",
+  "original_case_name": "local_bending_refined"
 }
