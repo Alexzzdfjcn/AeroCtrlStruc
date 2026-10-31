@@ -114,7 +114,8 @@ def read_trim_rows(text):
     return rows, values
 
 
-def read_one_g(config, source, directory, analysis):
+def read_one_g(config, source, directory, analysis, *, flight=None, reference_model=None,
+               symmetry_diagnostic_only=False):
     text = (directory/'main_sol144.f06').read_text(errors='replace')
     checks = native_mass_check(text, source['mass']['mass_kg'], source['mass']['cg_m'])
     require(all(r['status'] == 'PASS' for r in checks), 'SOL144质量或质心不一致。')
@@ -134,12 +135,14 @@ def read_one_g(config, source, directory, analysis):
         aeros_reference_origin=source['mass']['cg_m'])
     checked = write_trim_audit(directory/'main_sol144.f06', metadata, config,
         actual_mass_kg=source['mass']['mass_kg'], save_details=False)
-    numerical = [r for r in checked['checks'] if r['check'] not in ('control_authority', 'small_disturbance_range')]
+    symmetry = [r for r in checked['checks'] if r['check'].startswith('symmetric_load_')]
+    numerical = [r for r in checked['checks'] if r['check'] not in ('control_authority', 'small_disturbance_range')
+        and not (symmetry_diagnostic_only and r in symmetry)]
     require(numerical and all(r['status'] == 'PASS' for r in numerical),
         'SOL144数值或平衡检查失败：'+str([r for r in numerical if r['status'] != 'PASS']))
     alpha_print = next(row['raw_value'] for row in rows if row['label'] == 'ANGLEA')
     _, _, extraction = extract_aerodynamic_results(directory/'main_sol144.f06',
-        directory/'caero_aerodynamic_model.bdf', FLIGHT, analysis, native_alpha_rad=values['ANGLEA'],
+        directory/'caero_aerodynamic_model.bdf', FLIGHT if flight is None else flight, analysis, native_alpha_rad=values['ANGLEA'],
         native_alpha_half_width_rad=print_half_width(alpha_print))
     output = _op2(directory/'main_sol144.op2', ['displacements'])
     require(len(output.displacements) == 1, '原生静配平位移不唯一。')
@@ -147,7 +150,7 @@ def read_one_g(config, source, directory, analysis):
     require(table.data.shape == (1, len(table.node_gridtype), 6) and np.isfinite(table.data).all()
         and {int(n) for n, kind in table.node_gridtype if int(kind) == 1} == set(source['model'].nodes),
         '原生静配平位移不完整或非有限。')
-    reference = displacement_reference(source['model'], source['mass']['cg_m'], table,
+    reference = displacement_reference(source['model'] if reference_model is None else reference_model, source['mass']['cg_m'], table,
         constraints=directory/'constraints.bdf')
     require(reference['status'] == 'PASS', '机身平均参考MPC残差未通过。')
     np.savez_compressed(analysis/'trim_displacement.npz', node_gridtype=table.node_gridtype,
@@ -157,7 +160,9 @@ def read_one_g(config, source, directory, analysis):
         elevator_deg=elevator_deg, normal_load_factor=-values['URDD3'],
         elevator_status='WITHIN_ELEVATOR_LIMIT' if abs(elevator_deg) <= 30.+1e-6 else 'OUTSIDE_ELEVATOR_LIMIT',
         elevator_delta_min_deg=-30.-elevator_deg, elevator_delta_max_deg=30.-elevator_deg,
-        balance=checked['balance'], numerical_checks=numerical, extraction_checks=len(extraction),
+        balance=checked['balance'], numerical_checks=numerical, symmetry_checks=symmetry,
+        symmetry_status='PASS' if all(r['status']=='PASS' for r in symmetry) else 'UNRESOLVED_ASYMMETRY',
+        extraction_checks=len(extraction),
         physical_warnings=[r for r in checked['checks'] if r['check'] == 'small_disturbance_range' and r['status'] != 'PASS'],
         reference=reference, max_translation_m=float(np.max(np.linalg.norm(table.data[0, :, :3], axis=1))))
 

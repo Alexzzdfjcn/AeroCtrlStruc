@@ -1,0 +1,48 @@
+{
+  "analysis_solution": "current_structure_15km_ase",
+  "case_name": "MA37_current_structure_Ma4_15km_1g_ase",
+  "output_dir": "output/MA37_current_structure_Ma4_15km_1g_ase",
+  "unit_system": "SI",
+  "active_mass_case": "",
+  "mass_cases": {},
+  "aerodynamic_source": "caero_dlm",
+  "aepress_mach": 4,
+  "rho_inf": 0.19475489234355559,
+  "v_inf": 1180.277974036286,
+  "q_inf": 135652.24500203948,
+  "trim_case_type": "fixed_load_factor_trim",
+  "control_surface_trim_angle_limit_deg": 30,
+  "sol144_aesmeth": "ITER",
+  "sol144_aestol": 1e-8,
+  "sol144_aesmaxit": 100,
+  "sol144_iter_parameter_override": true,
+  "sol144_load_epsilon_limit": 0.00001,
+  "nastran_executable": "D:/Program Files/MSC.Software/MSC_Nastran/2024.1/bin/nastran.EXE",
+  "nastran_command_args": [
+    "memory=16gb",
+    "smp=8",
+    "sysfield=mapio=no,report=yes,timing=yes"
+  ],
+  "nastran_run_mode": "in_place",
+  "nastran_cleanup_previous_results": false,
+  "nastran_timeout_seconds": 21600,
+  "current_structure_15km_ase": {
+    "source_result_dir": "output/MA37_skin_geometry_low_modes_sol103",
+    "source_case": "local_bending_refined",
+    "normal_modes": 50,
+    "target_upward_load_factor": 1,
+    "geometric_altitude_m": 15000,
+    "analysis_stage": "all",
+    "time_unit_seconds": 100,
+    "actuator_natural_frequency_hz": 20,
+    "actuator_damping_ratio": 0.7,
+    "actuator_dc_gain": 1,
+    "actuator_parameter_status": "VERIFICATION_ONLY",
+    "lag_count_candidates": [
+      6,
+      8,
+      10,
+      12
+    ]
+  }
+}
