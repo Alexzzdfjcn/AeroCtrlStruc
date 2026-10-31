@@ -127,6 +127,9 @@ def _load_input_datasets(
 
 @output_entry
 def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> BuildResult:
+    if config.analysis_solution == 'skin_bending_regularization_sol103':
+        from Nastran.skin_bending_regularization import run_regularization
+        return run_regularization(config, run_requested=run_sol144)
     if config.analysis_solution == 'skin_flange_connection_revision':
         from Nastran.skin_flange_sol103 import run_revision
         return run_revision(config, run_requested=run_sol144)
@@ -1175,7 +1178,7 @@ def _parse_args() -> argparse.Namespace:
         help='Read existing hybrid, Stage-1 or fixed-Mach pressure-scan results without generating native inputs or running solvers.')
     parser.add_argument(
         "--solution",
-        choices=("skin_flange_connection_revision", "equivalent_plate_structure", "beam_plate_concept_sol103", "ase_ma4_1g_rigid_root_diagnostic", "ase_ma4_1g_pole_repair", "ase_ma4_1g_trim", "skinless_mass_retained_sol103", "stage1_wide_mach_pathfinding", "internal_plate_revision", "shell_thickness_revision", "sol145_current_flutter", "sol145_flutter_speed", "sol145_flutter_sensitivity", "sol101", "sol103", "sol144", "sol145", "sol103_then_sol144", "sol103_then_sol145", "sol145_soft_verification", "sol145_benchmark", "sol145_rigid_elastic_validation", "sol145_aero_mesh_convergence", "ase_elevator_coupling", "ase_elevator_actuator", "ase_longitudinal_feedback", "ase_single_point_validation", "ase_state_space", "ase_rfa_validation", "ase_rfa_refinement", "ase_rfa_weighted_validation", "ase_native_low_k_validation", "ase_elastic_state_space", "ase_elastic_minimum_state", "ase_stability_evaluation", "structural_stiffness_verification", "sol103_shell_wingbox", "sol144_shell_wingbox", "sol101_shell_wingbox_stiffness", "shell_wingbox_stiffness_sensitivity", "sol144_cbaero_hybrid"),
+        choices=("skin_bending_regularization_sol103", "skin_flange_connection_revision", "equivalent_plate_structure", "beam_plate_concept_sol103", "ase_ma4_1g_rigid_root_diagnostic", "ase_ma4_1g_pole_repair", "ase_ma4_1g_trim", "skinless_mass_retained_sol103", "stage1_wide_mach_pathfinding", "internal_plate_revision", "shell_thickness_revision", "sol145_current_flutter", "sol145_flutter_speed", "sol145_flutter_sensitivity", "sol101", "sol103", "sol144", "sol145", "sol103_then_sol144", "sol103_then_sol145", "sol145_soft_verification", "sol145_benchmark", "sol145_rigid_elastic_validation", "sol145_aero_mesh_convergence", "ase_elevator_coupling", "ase_elevator_actuator", "ase_longitudinal_feedback", "ase_single_point_validation", "ase_state_space", "ase_rfa_validation", "ase_rfa_refinement", "ase_rfa_weighted_validation", "ase_native_low_k_validation", "ase_elastic_state_space", "ase_elastic_minimum_state", "ase_stability_evaluation", "structural_stiffness_verification", "sol103_shell_wingbox", "sol144_shell_wingbox", "sol101_shell_wingbox_stiffness", "shell_wingbox_stiffness_sensitivity", "sol144_cbaero_hybrid"),
         default=None,
         help="Override the structural solution enabled by the configuration file.",
     )

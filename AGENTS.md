@@ -67,6 +67,16 @@
 - 数值评价尺度用于相应计算的数值判断，不等同于求解误差界。
 - 后续 SOL101/103/144/145、ASE、频域模型或控制设计范围以用户明确授权为准。已完成的前序任务包括九组壳面局部修正、四档刚度SOL103及Ma=4 SOL144和展向扭转分析；不开展新的SOL101、颤振求解或控制设计。原始结构和历史结果保留，输出到固定的 `output/MA37_shell_wingbox_stiffness_sensitivity`。
 
+## 2026-10-31：16 GB与局部蒙皮弯曲刚度独立对照
+
+已完成`skin_bending_regularization_sol103`及专用配置，固定输出`output/MA37_skin_bending_regularization_sol103`。默认配置、三维连接修订配置和新对照配置均为`memory=16gb`、8线程；原三维基准的已有原生结果实际为4 GB，只读复用，没有因内存修改重算。当前默认分析入口及三维基准采用关系保持。
+
+尾端366个三角形与16阶确认主翼局部候选的95%能量完整板区（左右补齐）组成23区、3,932个三角形；只拆分PSHELL并把12I/T³乘10或100。基准MODE33/36为混合能量候选，不据其扩大选区。节点、网格、材料、膜厚、面内/横剪属性、梁、MPC和23,489.480352 kg材料质量矩保持。
+
+本轮仅串行调用2次SOL103，两档均以16 GB正常结束、50阶完整、6刚体＋44弹性、质量与能量检查通过，80项测试通过。在0～31.40379 Hz内，联合指标局部模态数由基准34降为10倍3、100倍0；完整50阶仍分别有18、14阶局部模态。8阶参考身份均经截面曲线与能量确认，10倍最大频差4.077%、100倍4.947%，两档均`COMPLETED_WITH_TARGET_NOT_MET`，不得记为全部满足1%目标。
+
+结果仅作为独立工程化对照，不替换当前三维基准及已有配平/颤振/ASE成果；不追加倍率或扩选区。报告`results_analysis/skin_bending_report.md`，具体状态和GUI路径见`analysis_summary.json`及任务说明。
+
 ## 2026-10-30：当前三维蒙皮缘条连接修订
 
 用户已授权Git本地/远程提交及本轮50阶自由—自由SOL103。简化梁板模型和90 t版本保存为独立研究成果，检查点`ba758b0`已推送`origin/codex/skin-flange-rbe3`。当前结构开发入口为`skin_flange_connection_revision`，专用配置`project_config_skin_flange_connection_revision.json`；默认`project_config.json`已改为同一入口，旧79 t预算留存但不激活。输出`output/MA37_skin_flange_connection_sol103`，只读继承下节23.489 t三维结构。

@@ -640,7 +640,7 @@
   ],
   "nastran_executable": "D:/Program Files/MSC.Software/MSC_Nastran/2024.1/bin/nastran.EXE",
   "nastran_command_args": [
-    "memory=4gb",
+    "memory=16gb",
     "smp=8",
     "sysfield=mapio=no,report=yes,timing=yes"
   ],

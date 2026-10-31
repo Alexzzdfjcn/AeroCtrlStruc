@@ -1,0 +1,1025 @@
+{
+  "status": "COMPLETED_WITH_TARGET_NOT_MET",
+  "native_status": "PASS",
+  "numerical_status": "PASS",
+  "target_status": "NOT_MET",
+  "source": "E:\\Project\\PanxDissertation\\AeroCtrlStruc\\output\\MA37_skin_flange_connection_sol103\\structure.bdf",
+  "run_requested": true,
+  "cases": {
+    "bending_x10": {
+      "factor": 10,
+      "status": "COMPLETED_WITH_TARGET_NOT_MET",
+      "native_status": "PASS",
+      "numerical_status": "PASS",
+      "target_status": "NOT_MET",
+      "input_checks": {
+        "status": "PASS",
+        "selected_elements": 3932,
+        "new_properties": 23,
+        "geometry_connections_and_membrane_properties": "UNCHANGED",
+        "component_motion_matrix": "IDENTICAL_TO_VALIDATED_SOURCE",
+        "component_motion": {
+          "status": "PASS",
+          "global_rigid_motion_residual": 4.854101585637977e-13,
+          "material_components": 24,
+          "constraint_rank": 138,
+          "expected_constraint_rank": 138,
+          "admissible_rigid_motions": 6,
+          "verification": "SOURCE_AUDIT_PLUS_IDENTICAL_TOPOLOGY_AND_CONSTRAINTS"
+        }
+      },
+      "solver_calls": 1,
+      "native_memory": "memory=16gb",
+      "gui": {
+        "bdf": "E:\\Project\\PanxDissertation\\AeroCtrlStruc\\output\\MA37_skin_bending_regularization_sol103\\bending_x10\\main_sol103.bdf",
+        "op2": "E:\\Project\\PanxDissertation\\AeroCtrlStruc\\output\\MA37_skin_bending_regularization_sol103\\bending_x10\\main_sol103.op2"
+      },
+      "reused_native": false,
+      "elapsed_seconds": 36.54190289997496,
+      "modal": {
+        "status": "PASS",
+        "modal_check": {
+          "status": "PASS",
+          "mode_counts": {
+            "RIGID_BODY": 6,
+            "ELASTIC": 44
+          },
+          "rigid_motion_rank": 6,
+          "rigid_to_elastic_frequency_ratio": 3.3406795160341405e-05
+        },
+        "native_warning_status": "NO_UNRESOLVED_MESSAGES",
+        "native_mass_properties": {
+          "mass_kg": 23489.48,
+          "cg_m": [
+            16.116257150009282,
+            1.971948293448812e-05,
+            0.3810208229386091
+          ],
+          "inertia_cg_kg_m2": [
+            [
+              88175.05086496078,
+              104.20817675838717,
+              -16472.204716302746
+            ],
+            [
+              104.20817675838717,
+              1604631.273523706,
+              48.314628997593495
+            ],
+            [
+              -16472.204716302746,
+              48.314628997593495,
+              1626308.4026404768
+            ]
+          ],
+          "source": "NATIVE_F06_MO_PRINTED_MATRIX",
+          "source_f06": "E:\\Project\\PanxDissertation\\AeroCtrlStruc\\output\\MA37_skin_bending_regularization_sol103\\bending_x10\\main_sol103.f06"
+        },
+        "mass_checks": [
+          {
+            "variant": "bending_x10",
+            "quantity": "mass_kg",
+            "ledger": 23489.480352496765,
+            "native": 23489.48,
+            "relative_difference": 1.5006579959523282e-08,
+            "metric": "RELATIVE_EUCLIDEAN_NORM",
+            "limit": 0.001,
+            "status": "PASS"
+          },
+          {
+            "variant": "bending_x10",
+            "quantity": "cg_m",
+            "ledger": [
+              16.116257799314393,
+              1.9719483921594354e-05,
+              0.38102081575081886
+            ],
+            "native": [
+              16.116257150009282,
+              1.971948293448812e-05,
+              0.3810208229386091
+            ],
+            "relative_difference": 4.0280039214625447e-08,
+            "metric": "RELATIVE_EUCLIDEAN_NORM",
+            "limit": 0.001,
+            "status": "PASS"
+          },
+          {
+            "variant": "bending_x10",
+            "quantity": "inertia_cg_kg_m2",
+            "ledger": [
+              [
+                88267.20095526124,
+                104.2315301162261,
+                -16473.658144500165
+              ],
+              [
+                104.2315301162261,
+                1604808.4981037797,
+                48.5479953681388
+              ],
+              [
+                -16473.658144500165,
+                48.5479953681388,
+                1626460.2213491471
+              ]
+            ],
+            "native": [
+              [
+                88175.05086496078,
+                104.20817675838717,
+                -16472.204716302746
+              ],
+              [
+                104.20817675838717,
+                1604631.273523706,
+                48.314628997593495
+              ],
+              [
+                -16472.204716302746,
+                48.314628997593495,
+                1626308.4026404768
+              ]
+            ],
+            "relative_difference": 0.00010972246923544239,
+            "metric": "RELATIVE_FROBENIUS_NORM",
+            "limit": 0.001,
+            "status": "PASS"
+          }
+        ]
+      },
+      "band_counts": {
+        "band_upper_hz": 31.40379,
+        "band_coverage": "COMPLETE",
+        "local_modes_in_band": 3,
+        "local_modes_in_all_50": 18,
+        "local_modes_by_peak_component": {
+          "fuselage": 3
+        },
+        "local_mode_ids": [
+          11,
+          13,
+          17
+        ],
+        "indicator_definition": "active_GRID_fraction_below_0.01_AND_native_skin_energy_fraction_at_least_0.90"
+      },
+      "reference_comparison": [
+        {
+          "reference_mode": 10,
+          "reference_frequency_hz": 8.467632,
+          "candidate_mode": 7,
+          "candidate_frequency_hz": 8.524155,
+          "section_curve_relative_residual": 0.007272338548818529,
+          "section_scale": 0.9966208948249631,
+          "alternative_section_residual": 0.8931821226332354,
+          "component_energy_total_variation": 0.004679634979605297,
+          "identity_status": "CONFIRMED",
+          "frequency_change_fraction": 0.006675183805814999,
+          "target_limit": 0.01,
+          "target_status": "PASS"
+        },
+        {
+          "reference_mode": 11,
+          "reference_frequency_hz": 9.212759,
+          "candidate_mode": 8,
+          "candidate_frequency_hz": 9.270755,
+          "section_curve_relative_residual": 0.011042960681104814,
+          "section_scale": 0.9949064643994228,
+          "alternative_section_residual": 0.8820175221555688,
+          "component_energy_total_variation": 0.004292065102055692,
+          "identity_status": "CONFIRMED",
+          "frequency_change_fraction": 0.006295182583197834,
+          "target_limit": 0.01,
+          "target_status": "PASS"
+        },
+        {
+          "reference_mode": 15,
+          "reference_frequency_hz": 15.11427,
+          "candidate_mode": 9,
+          "candidate_frequency_hz": 15.1146,
+          "section_curve_relative_residual": 0.001314326067786565,
+          "section_scale": -0.9999285403417699,
+          "alternative_section_residual": 0.8314725542853371,
+          "component_energy_total_variation": 0.0003131084852010172,
+          "identity_status": "CONFIRMED",
+          "frequency_change_fraction": 2.183367109354073e-05,
+          "target_limit": 0.01,
+          "target_status": "PASS"
+        },
+        {
+          "reference_mode": 17,
+          "reference_frequency_hz": 15.3467,
+          "candidate_mode": 10,
+          "candidate_frequency_hz": 15.34723,
+          "section_curve_relative_residual": 0.001134889388519268,
+          "section_scale": 1.0000903395658616,
+          "alternative_section_residual": 0.9104259407377926,
+          "component_energy_total_variation": 0.0003020305095617567,
+          "identity_status": "CONFIRMED",
+          "frequency_change_fraction": 3.453511178297397e-05,
+          "target_limit": 0.01,
+          "target_status": "PASS"
+        },
+        {
+          "reference_mode": 19,
+          "reference_frequency_hz": 18.07091,
+          "candidate_mode": 12,
+          "candidate_frequency_hz": 18.08232,
+          "section_curve_relative_residual": 0.02270288611717728,
+          "section_scale": -1.002747444865902,
+          "alternative_section_residual": 0.8313753803024811,
+          "component_energy_total_variation": 0.0035788566090392735,
+          "identity_status": "CONFIRMED",
+          "frequency_change_fraction": 0.0006314015176878129,
+          "target_limit": 0.01,
+          "target_status": "PASS"
+        },
+        {
+          "reference_mode": 21,
+          "reference_frequency_hz": 21.04058,
+          "candidate_mode": 14,
+          "candidate_frequency_hz": 21.05333,
+          "section_curve_relative_residual": 0.06005582512299188,
+          "section_scale": -1.0090574042928544,
+          "alternative_section_residual": 0.7920105957100089,
+          "component_energy_total_variation": 0.005047565379099601,
+          "identity_status": "CONFIRMED",
+          "frequency_change_fraction": 0.0006059718886075594,
+          "target_limit": 0.01,
+          "target_status": "PASS"
+        },
+        {
+          "reference_mode": 27,
+          "reference_frequency_hz": 23.50174,
+          "candidate_mode": 15,
+          "candidate_frequency_hz": 24.28299,
+          "section_curve_relative_residual": 0.04436488218478729,
+          "section_scale": 0.9297870536116278,
+          "alternative_section_residual": 0.5747675291508627,
+          "component_energy_total_variation": 0.11960751811716863,
+          "identity_status": "CONFIRMED",
+          "frequency_change_fraction": 0.033242219512257476,
+          "target_limit": 0.01,
+          "target_status": "NOT_MET"
+        },
+        {
+          "reference_mode": 28,
+          "reference_frequency_hz": 23.83696,
+          "candidate_mode": 16,
+          "candidate_frequency_hz": 24.80882,
+          "section_curve_relative_residual": 0.052575193350208896,
+          "section_scale": -0.8932672958117639,
+          "alternative_section_residual": 0.7626594213848451,
+          "component_energy_total_variation": 0.07024674000860195,
+          "identity_status": "CONFIRMED",
+          "frequency_change_fraction": 0.04077113860156656,
+          "target_limit": 0.01,
+          "target_status": "NOT_MET"
+        }
+      ],
+      "local_reduction_status": "REDUCED",
+      "elastic_frequency_range_hz": [
+        8.524155,
+        52.41622
+      ],
+      "maximum_modal_energy_relative_error": 4.35631525145e-07,
+      "shape_review_status": "VISUAL_REVIEWED_FIRST_20; local skin shapes retained; no extra near-zero component motion.",
+      "reference_identity_review": "SECTION_CURVES_AND_NATIVE_COMPONENT_ENERGY_REVIEWED; 8 identities confirmed."
+    },
+    "bending_x100": {
+      "factor": 100,
+      "status": "COMPLETED_WITH_TARGET_NOT_MET",
+      "native_status": "PASS",
+      "numerical_status": "PASS",
+      "target_status": "NOT_MET",
+      "input_checks": {
+        "status": "PASS",
+        "selected_elements": 3932,
+        "new_properties": 23,
+        "geometry_connections_and_membrane_properties": "UNCHANGED",
+        "component_motion_matrix": "IDENTICAL_TO_VALIDATED_SOURCE",
+        "component_motion": {
+          "status": "PASS",
+          "global_rigid_motion_residual": 4.854101585637977e-13,
+          "material_components": 24,
+          "constraint_rank": 138,
+          "expected_constraint_rank": 138,
+          "admissible_rigid_motions": 6,
+          "verification": "SOURCE_AUDIT_PLUS_IDENTICAL_TOPOLOGY_AND_CONSTRAINTS"
+        }
+      },
+      "solver_calls": 1,
+      "native_memory": "memory=16gb",
+      "gui": {
+        "bdf": "E:\\Project\\PanxDissertation\\AeroCtrlStruc\\output\\MA37_skin_bending_regularization_sol103\\bending_x100\\main_sol103.bdf",
+        "op2": "E:\\Project\\PanxDissertation\\AeroCtrlStruc\\output\\MA37_skin_bending_regularization_sol103\\bending_x100\\main_sol103.op2"
+      },
+      "reused_native": false,
+      "elapsed_seconds": 37.59153430000879,
+      "modal": {
+        "status": "PASS",
+        "modal_check": {
+          "status": "PASS",
+          "mode_counts": {
+            "RIGID_BODY": 6,
+            "ELASTIC": 44
+          },
+          "rigid_motion_rank": 6,
+          "rigid_to_elastic_frequency_ratio": 3.795049260890863e-05
+        },
+        "native_warning_status": "NO_UNRESOLVED_MESSAGES",
+        "native_mass_properties": {
+          "mass_kg": 23489.48,
+          "cg_m": [
+            16.116257150009282,
+            1.971948293448812e-05,
+            0.3810208229386091
+          ],
+          "inertia_cg_kg_m2": [
+            [
+              88175.05086496078,
+              104.20817675838717,
+              -16472.204716302746
+            ],
+            [
+              104.20817675838717,
+              1604631.273523706,
+              48.314628997593495
+            ],
+            [
+              -16472.204716302746,
+              48.314628997593495,
+              1626308.4026404768
+            ]
+          ],
+          "source": "NATIVE_F06_MO_PRINTED_MATRIX",
+          "source_f06": "E:\\Project\\PanxDissertation\\AeroCtrlStruc\\output\\MA37_skin_bending_regularization_sol103\\bending_x100\\main_sol103.f06"
+        },
+        "mass_checks": [
+          {
+            "variant": "bending_x100",
+            "quantity": "mass_kg",
+            "ledger": 23489.480352496765,
+            "native": 23489.48,
+            "relative_difference": 1.5006579959523282e-08,
+            "metric": "RELATIVE_EUCLIDEAN_NORM",
+            "limit": 0.001,
+            "status": "PASS"
+          },
+          {
+            "variant": "bending_x100",
+            "quantity": "cg_m",
+            "ledger": [
+              16.116257799314393,
+              1.9719483921594354e-05,
+              0.38102081575081886
+            ],
+            "native": [
+              16.116257150009282,
+              1.971948293448812e-05,
+              0.3810208229386091
+            ],
+            "relative_difference": 4.0280039214625447e-08,
+            "metric": "RELATIVE_EUCLIDEAN_NORM",
+            "limit": 0.001,
+            "status": "PASS"
+          },
+          {
+            "variant": "bending_x100",
+            "quantity": "inertia_cg_kg_m2",
+            "ledger": [
+              [
+                88267.20095526124,
+                104.2315301162261,
+                -16473.658144500165
+              ],
+              [
+                104.2315301162261,
+                1604808.4981037797,
+                48.5479953681388
+              ],
+              [
+                -16473.658144500165,
+                48.5479953681388,
+                1626460.2213491471
+              ]
+            ],
+            "native": [
+              [
+                88175.05086496078,
+                104.20817675838717,
+                -16472.204716302746
+              ],
+              [
+                104.20817675838717,
+                1604631.273523706,
+                48.314628997593495
+              ],
+              [
+                -16472.204716302746,
+                48.314628997593495,
+                1626308.4026404768
+              ]
+            ],
+            "relative_difference": 0.00010972246923544239,
+            "metric": "RELATIVE_FROBENIUS_NORM",
+            "limit": 0.001,
+            "status": "PASS"
+          }
+        ]
+      },
+      "band_counts": {
+        "band_upper_hz": 31.40379,
+        "band_coverage": "COMPLETE",
+        "local_modes_in_band": 0,
+        "local_modes_in_all_50": 14,
+        "local_modes_by_peak_component": {},
+        "local_mode_ids": [],
+        "indicator_definition": "active_GRID_fraction_below_0.01_AND_native_skin_energy_fraction_at_least_0.90"
+      },
+      "reference_comparison": [
+        {
+          "reference_mode": 10,
+          "reference_frequency_hz": 8.467632,
+          "candidate_mode": 7,
+          "candidate_frequency_hz": 8.555773,
+          "section_curve_relative_residual": 0.009816227139784466,
+          "section_scale": -0.9965068743212535,
+          "alternative_section_residual": 0.8936512855911812,
+          "component_energy_total_variation": 0.006749644470155496,
+          "identity_status": "CONFIRMED",
+          "frequency_change_fraction": 0.010409167521687301,
+          "target_limit": 0.01,
+          "target_status": "NOT_MET"
+        },
+        {
+          "reference_mode": 11,
+          "reference_frequency_hz": 9.212759,
+          "candidate_mode": 8,
+          "candidate_frequency_hz": 9.304077,
+          "section_curve_relative_residual": 0.01444142915887106,
+          "section_scale": -0.9939430608753834,
+          "alternative_section_residual": 0.9022163905922292,
+          "component_energy_total_variation": 0.006227793305787123,
+          "identity_status": "CONFIRMED",
+          "frequency_change_fraction": 0.00991212295903976,
+          "target_limit": 0.01,
+          "target_status": "PASS"
+        },
+        {
+          "reference_mode": 15,
+          "reference_frequency_hz": 15.11427,
+          "candidate_mode": 9,
+          "candidate_frequency_hz": 15.11476,
+          "section_curve_relative_residual": 0.001888605821041197,
+          "section_scale": 0.9999340535202961,
+          "alternative_section_residual": 0.8315122615726521,
+          "component_energy_total_variation": 0.00046853503655996785,
+          "identity_status": "CONFIRMED",
+          "frequency_change_fraction": 3.241969344203177e-05,
+          "target_limit": 0.01,
+          "target_status": "PASS"
+        },
+        {
+          "reference_mode": 17,
+          "reference_frequency_hz": 15.3467,
+          "candidate_mode": 10,
+          "candidate_frequency_hz": 15.3475,
+          "section_curve_relative_residual": 0.0016385369771906974,
+          "section_scale": -1.0001654939308156,
+          "alternative_section_residual": 0.9103582937084823,
+          "component_energy_total_variation": 0.00044793115426751537,
+          "identity_status": "CONFIRMED",
+          "frequency_change_fraction": 5.212847061586423e-05,
+          "target_limit": 0.01,
+          "target_status": "PASS"
+        },
+        {
+          "reference_mode": 19,
+          "reference_frequency_hz": 18.07091,
+          "candidate_mode": 11,
+          "candidate_frequency_hz": 18.08343,
+          "section_curve_relative_residual": 0.022414252188071367,
+          "section_scale": 1.0025454367649853,
+          "alternative_section_residual": 0.8312214178556426,
+          "component_energy_total_variation": 0.0037863657087495754,
+          "identity_status": "CONFIRMED",
+          "frequency_change_fraction": 0.000692826205210384,
+          "target_limit": 0.01,
+          "target_status": "PASS"
+        },
+        {
+          "reference_mode": 21,
+          "reference_frequency_hz": 21.04058,
+          "candidate_mode": 12,
+          "candidate_frequency_hz": 21.05434,
+          "section_curve_relative_residual": 0.06455176760419983,
+          "section_scale": 1.009322402849307,
+          "alternative_section_residual": 0.8618570731849985,
+          "component_energy_total_variation": 0.005634728928815427,
+          "identity_status": "CONFIRMED",
+          "frequency_change_fraction": 0.0006539743676268195,
+          "target_limit": 0.01,
+          "target_status": "PASS"
+        },
+        {
+          "reference_mode": 27,
+          "reference_frequency_hz": 23.50174,
+          "candidate_mode": 13,
+          "candidate_frequency_hz": 24.44744,
+          "section_curve_relative_residual": 0.06456230276072539,
+          "section_scale": -0.9335425864946181,
+          "alternative_section_residual": 0.5530632230599448,
+          "component_energy_total_variation": 0.14434306583951498,
+          "identity_status": "CONFIRMED",
+          "frequency_change_fraction": 0.04023957375070952,
+          "target_limit": 0.01,
+          "target_status": "NOT_MET"
+        },
+        {
+          "reference_mode": 28,
+          "reference_frequency_hz": 23.83696,
+          "candidate_mode": 14,
+          "candidate_frequency_hz": 25.01614,
+          "section_curve_relative_residual": 0.07520084220927181,
+          "section_scale": -0.8824697784528184,
+          "alternative_section_residual": 0.7555386801938265,
+          "component_energy_total_variation": 0.0875779948744796,
+          "identity_status": "CONFIRMED",
+          "frequency_change_fraction": 0.049468556393096996,
+          "target_limit": 0.01,
+          "target_status": "NOT_MET"
+        }
+      ],
+      "local_reduction_status": "REDUCED",
+      "elastic_frequency_range_hz": [
+        8.555773,
+        55.56863
+      ],
+      "maximum_modal_energy_relative_error": 3.9095634367219547e-07,
+      "shape_review_status": "VISUAL_REVIEWED_FIRST_20; local skin shapes retained; no extra near-zero component motion.",
+      "reference_identity_review": "SECTION_CURVES_AND_NATIVE_COMPONENT_ENERGY_REVIEWED; 8 identities confirmed."
+    }
+  },
+  "adoption_status": "INDEPENDENT_ENGINEERING_COMPARISON_ONLY",
+  "mass_properties": {
+    "mass_kg": 23489.480352496765,
+    "cg_m": [
+      16.116257799314393,
+      1.9719483921594354e-05,
+      0.38102081575081886
+    ],
+    "inertia_cg_kg_m2": [
+      [
+        88267.20095526124,
+        104.2315301162261,
+        -16473.658144500165
+      ],
+      [
+        104.2315301162261,
+        1604808.4981037797,
+        48.5479953681388
+      ],
+      [
+        -16473.658144500165,
+        48.5479953681388,
+        1626460.2213491471
+      ]
+    ],
+    "integration_method": "MATERIAL_VOLUME_WITH_BEAM_CENTROID_OFFSETS",
+    "native_grdpnt_status": "PASS",
+    "property_mass_kg": {
+      "1": 49.0860267299998,
+      "2": 1986.076473928173,
+      "3": 26.483281325007756,
+      "4": 101.19557598129792,
+      "5": 53.3860955634022,
+      "6": 211.51332109779193,
+      "7": 26.48328353956271,
+      "8": 101.19610186864766,
+      "9": 53.38634474192256,
+      "10": 211.51143455002526,
+      "13000009": 55.58486924277749,
+      "13000014": 17.358650884952194,
+      "13000027": 188.64276832603065,
+      "13000018": 7.01671752871906,
+      "13000028": 32.94634523738538,
+      "13000005": 7450.716681386355,
+      "13000007": 1222.0397418905436,
+      "13000006": 4530.3482620891555,
+      "13000008": 1825.4980256063693,
+      "13000029": 296.06025101487666,
+      "13000019": 8.432687531522625,
+      "13000030": 107.65827309182853,
+      "13000026": 2609.400705088571,
+      "13000024": 1125.5855835685225,
+      "13000010": 71.92683358473347,
+      "13000015": 15.440833619571483,
+      "13000012": 981.5389494599883,
+      "13000022": 122.96623401839251
+    }
+  },
+  "baseline": {
+    "native_memory": "memory=4gb",
+    "modal": {
+      "status": "PASS",
+      "modal_check": {
+        "status": "PASS",
+        "mode_counts": {
+          "RIGID_BODY": 6,
+          "ELASTIC": 44
+        },
+        "rigid_motion_rank": 6,
+        "rigid_to_elastic_frequency_ratio": 6.48979211047695e-05
+      },
+      "native_warning_status": "NO_UNRESOLVED_MESSAGES",
+      "native_mass_properties": {
+        "mass_kg": 23489.48,
+        "cg_m": [
+          16.116257150009282,
+          1.971948293448812e-05,
+          0.3810208229386091
+        ],
+        "inertia_cg_kg_m2": [
+          [
+            88175.05086496078,
+            104.20817675838717,
+            -16472.204716302746
+          ],
+          [
+            104.20817675838717,
+            1604631.273523706,
+            48.314628997593495
+          ],
+          [
+            -16472.204716302746,
+            48.314628997593495,
+            1626308.4026404768
+          ]
+        ],
+        "source": "NATIVE_F06_MO_PRINTED_MATRIX",
+        "source_f06": "E:\\Project\\PanxDissertation\\AeroCtrlStruc\\output\\MA37_skin_flange_connection_sol103\\sol103\\main_sol103.f06"
+      },
+      "mass_checks": [
+        {
+          "variant": "beam_plate_concept",
+          "quantity": "mass_kg",
+          "ledger": 23489.480352496765,
+          "native": 23489.48,
+          "relative_difference": 1.5006579959523282e-08,
+          "metric": "RELATIVE_EUCLIDEAN_NORM",
+          "limit": 0.001,
+          "status": "PASS"
+        },
+        {
+          "variant": "beam_plate_concept",
+          "quantity": "cg_m",
+          "ledger": [
+            16.116257799314393,
+            1.9719483921594354e-05,
+            0.38102081575081886
+          ],
+          "native": [
+            16.116257150009282,
+            1.971948293448812e-05,
+            0.3810208229386091
+          ],
+          "relative_difference": 4.0280039214625447e-08,
+          "metric": "RELATIVE_EUCLIDEAN_NORM",
+          "limit": 0.001,
+          "status": "PASS"
+        },
+        {
+          "variant": "beam_plate_concept",
+          "quantity": "inertia_cg_kg_m2",
+          "ledger": [
+            [
+              88267.20095526124,
+              104.2315301162261,
+              -16473.658144500165
+            ],
+            [
+              104.2315301162261,
+              1604808.4981037797,
+              48.5479953681388
+            ],
+            [
+              -16473.658144500165,
+              48.5479953681388,
+              1626460.2213491471
+            ]
+          ],
+          "native": [
+            [
+              88175.05086496078,
+              104.20817675838717,
+              -16472.204716302746
+            ],
+            [
+              104.20817675838717,
+              1604631.273523706,
+              48.314628997593495
+            ],
+            [
+              -16472.204716302746,
+              48.314628997593495,
+              1626308.4026404768
+            ]
+          ],
+          "relative_difference": 0.00010972246923544239,
+          "metric": "RELATIVE_FROBENIUS_NORM",
+          "limit": 0.001,
+          "status": "PASS"
+        }
+      ]
+    },
+    "band_counts": {
+      "band_upper_hz": 31.40379,
+      "band_coverage": "COMPLETE",
+      "local_modes_in_band": 34,
+      "local_modes_in_all_50": 34,
+      "local_modes_by_peak_component": {
+        "fuselage": 18,
+        "r_wing": 8,
+        "l_wing": 8
+      },
+      "local_mode_ids": [
+        7,
+        8,
+        9,
+        12,
+        13,
+        14,
+        16,
+        18,
+        20,
+        22,
+        23,
+        24,
+        25,
+        26,
+        29,
+        30,
+        31,
+        32,
+        34,
+        35,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50
+      ],
+      "indicator_definition": "active_GRID_fraction_below_0.01_AND_native_skin_energy_fraction_at_least_0.90"
+    },
+    "component_motion": {
+      "status": "PASS",
+      "global_rigid_motion_residual": 4.854101585637977e-13,
+      "material_components": 24,
+      "constraint_rank": 138,
+      "expected_constraint_rank": 138,
+      "admissible_rigid_motions": 6
+    }
+  },
+  "selection": {
+    "regions": 23,
+    "selected_elements": 3932,
+    "unclassified_wing_skin_elements": [],
+    "evidence_coverage": [
+      {
+        "mode": 23,
+        "wing_skin_energy_J": 9625.24934448775,
+        "selected_energy_fraction": 0.9578480902487992,
+        "regions": [
+          "r_wing:upper:2:box",
+          "l_wing:upper:2:box",
+          "r_wing:upper:1:box",
+          "r_wing:upper:3:box",
+          "l_wing:upper:1:box"
+        ],
+        "status": "CONFIRMED"
+      },
+      {
+        "mode": 24,
+        "wing_skin_energy_J": 9779.701263710735,
+        "selected_energy_fraction": 0.9684032061887523,
+        "regions": [
+          "l_wing:upper:2:box",
+          "r_wing:upper:2:box",
+          "l_wing:upper:1:box",
+          "l_wing:upper:3:box",
+          "r_wing:upper:1:box"
+        ],
+        "status": "CONFIRMED"
+      },
+      {
+        "mode": 31,
+        "wing_skin_energy_J": 13016.17113944663,
+        "selected_energy_fraction": 0.9598463423485724,
+        "regions": [
+          "l_wing:upper:2:box",
+          "l_wing:upper:3:box",
+          "r_wing:upper:2:box",
+          "r_wing:upper:3:box",
+          "l_wing:upper:1:box"
+        ],
+        "status": "CONFIRMED"
+      },
+      {
+        "mode": 32,
+        "wing_skin_energy_J": 13426.478292307282,
+        "selected_energy_fraction": 0.9636992783789142,
+        "regions": [
+          "r_wing:upper:2:box",
+          "r_wing:upper:3:box",
+          "l_wing:upper:2:box",
+          "l_wing:upper:3:box",
+          "r_wing:upper:1:box"
+        ],
+        "status": "CONFIRMED"
+      },
+      {
+        "mode": 33,
+        "status": "UNCONFIRMED_MIXED_ENERGY",
+        "regions": [],
+        "reason": "Native skin energy below 90%; not used to add any skin bay."
+      },
+      {
+        "mode": 36,
+        "status": "UNCONFIRMED_MIXED_ENERGY",
+        "regions": [],
+        "reason": "Native skin energy below 90%; not used to add any skin bay."
+      },
+      {
+        "mode": 38,
+        "wing_skin_energy_J": 15741.083530097294,
+        "selected_energy_fraction": 0.9613637673528519,
+        "regions": [
+          "r_wing:upper:2:box",
+          "r_wing:upper:3:box",
+          "r_wing:upper:1:box",
+          "l_wing:upper:2:box",
+          "l_wing:upper:3:box",
+          "r_wing:lower:2:box"
+        ],
+        "status": "CONFIRMED"
+      },
+      {
+        "mode": 39,
+        "wing_skin_energy_J": 16256.627246006708,
+        "selected_energy_fraction": 0.9691391479488082,
+        "regions": [
+          "l_wing:upper:2:box",
+          "l_wing:upper:3:box",
+          "l_wing:upper:1:box",
+          "r_wing:upper:2:box"
+        ],
+        "status": "CONFIRMED"
+      },
+      {
+        "mode": 40,
+        "wing_skin_energy_J": 15819.591468587063,
+        "selected_energy_fraction": 0.9634976262455157,
+        "regions": [
+          "r_wing:upper:2:box",
+          "r_wing:upper:3:box",
+          "r_wing:upper:1:box",
+          "r_wing:upper:4:box"
+        ],
+        "status": "CONFIRMED"
+      },
+      {
+        "mode": 41,
+        "wing_skin_energy_J": 16734.493371517183,
+        "selected_energy_fraction": 0.9756493588521582,
+        "regions": [
+          "l_wing:upper:4:box",
+          "l_wing:upper:3:box",
+          "l_wing:upper:2:box",
+          "l_m_wing:upper:0:box",
+          "l_wing:upper:1:box"
+        ],
+        "status": "CONFIRMED"
+      },
+      {
+        "mode": 42,
+        "wing_skin_energy_J": 16658.589573351375,
+        "selected_energy_fraction": 0.9701127564675759,
+        "regions": [
+          "r_wing:upper:4:box",
+          "r_wing:upper:3:box",
+          "r_wing:upper:2:box",
+          "r_m_wing:upper:0:box",
+          "r_wing:upper:1:box"
+        ],
+        "status": "CONFIRMED"
+      },
+      {
+        "mode": 44,
+        "wing_skin_energy_J": 17264.30535342964,
+        "selected_energy_fraction": 0.9594137795211465,
+        "regions": [
+          "l_wing:upper:2:box",
+          "l_wing:upper:4:box",
+          "l_wing:upper:3:box",
+          "l_wing:upper:1:box"
+        ],
+        "status": "CONFIRMED"
+      },
+      {
+        "mode": 45,
+        "wing_skin_energy_J": 17266.429686129497,
+        "selected_energy_fraction": 0.9623182643335221,
+        "regions": [
+          "r_wing:upper:2:box",
+          "r_wing:upper:3:box",
+          "r_wing:upper:4:box",
+          "r_wing:upper:1:box"
+        ],
+        "status": "CONFIRMED"
+      },
+      {
+        "mode": 46,
+        "wing_skin_energy_J": 17433.620141695068,
+        "selected_energy_fraction": 0.9536487450451893,
+        "regions": [
+          "r_wing:lower:4:box",
+          "r_wing:lower:3:box",
+          "r_m_wing:lower:0:box",
+          "r_wing:lower:2:box",
+          "r_m_wing:lower:2:box"
+        ],
+        "status": "CONFIRMED"
+      },
+      {
+        "mode": 47,
+        "wing_skin_energy_J": 17556.428784821896,
+        "selected_energy_fraction": 0.9541496506516213,
+        "regions": [
+          "l_wing:lower:4:box",
+          "l_wing:lower:3:box",
+          "l_m_wing:lower:0:box",
+          "l_wing:lower:2:box",
+          "l_m_wing:lower:2:box"
+        ],
+        "status": "CONFIRMED"
+      },
+      {
+        "mode": 48,
+        "wing_skin_energy_J": 18297.568259034284,
+        "selected_energy_fraction": 0.9609396808272753,
+        "regions": [
+          "l_wing:upper:2:box",
+          "l_wing:upper:1:box",
+          "l_wing:upper:3:box",
+          "l_wing:lower:1:box"
+        ],
+        "status": "CONFIRMED"
+      },
+      {
+        "mode": 49,
+        "wing_skin_energy_J": 17506.085723242857,
+        "selected_energy_fraction": 0.9562823574233792,
+        "regions": [
+          "l_wing:lower:1:box",
+          "l_wing:lower:2:box",
+          "l_wing:upper:2:box",
+          "l_wing:lower:3:box"
+        ],
+        "status": "CONFIRMED"
+      },
+      {
+        "mode": 50,
+        "wing_skin_energy_J": 18395.329607506483,
+        "selected_energy_fraction": 0.9686956990004258,
+        "regions": [
+          "r_wing:lower:1:box",
+          "r_wing:lower:2:box"
+        ],
+        "status": "CONFIRMED"
+      }
+    ],
+    "scope": "TAIL_CLOSURE_AND_CONFIRMED_MIRRORED_MAIN_WING_BAYS",
+    "unconfirmed_modal_candidates": [
+      33,
+      36
+    ]
+  },
+  "source_preservation_status": "PASS",
+  "tests": {
+    "status": "PASS",
+    "tests": 80,
+    "native_solver_calls_by_tests": 0,
+    "resource_note": "A parallel test import hit Windows commit limit while a 16 GB native job was active; all tests passed after native jobs ended. No memory fallback."
+  },
+  "engineering_conclusion": "Both bending factors reduce local modes in the comparison band; neither satisfies the 1% target for every reference mode. The accepted baseline is retained."
+}
