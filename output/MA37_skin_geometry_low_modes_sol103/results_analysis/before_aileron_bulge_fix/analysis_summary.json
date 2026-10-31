@@ -1,0 +1,179 @@
+{
+  "status": "PASS",
+  "native_status": "PASS",
+  "numerical_status": "PASS",
+  "target_status": "VISUAL_REVIEW_FAILED_AILERON_INTERIOR_BULGES",
+  "solver_calls": 1,
+  "native_memory": "memory=16gb",
+  "reused_native": false,
+  "elapsed_seconds": 33.0506863000337,
+  "modal": {
+    "status": "PASS",
+    "modal_check": {
+      "status": "PASS",
+      "mode_counts": {
+        "RIGID_BODY": 6,
+        "ELASTIC": 44
+      },
+      "rigid_motion_rank": 6,
+      "rigid_to_elastic_frequency_ratio": 0.0005599355770400375
+    },
+    "native_warning_status": "NO_UNRESOLVED_MESSAGES",
+    "native_mass_properties": {
+      "mass_kg": 23373.61,
+      "cg_m": [
+        16.157273095597983,
+        -0.00008444514989340542,
+        0.3766554674267261
+      ],
+      "inertia_cg_kg_m2": [
+        [
+          88728.82118250166,
+          -29.609185748814156,
+          -16157.431435520644
+        ],
+        [
+          -29.609185748814156,
+          1585519.4191588387,
+          -2.416340041741263
+        ],
+        [
+          -16157.431435520644,
+          -2.416340041741263,
+          1607511.4176429817
+        ]
+      ],
+      "source": "NATIVE_F06_MO_PRINTED_MATRIX",
+      "source_f06": "E:\\Project\\PanxDissertation\\AeroCtrlStruc\\output\\MA37_skin_geometry_low_modes_sol103\\local_bending_refined\\main_sol103.f06"
+    },
+    "mass_checks": [
+      {
+        "variant": "local_bending_refined",
+        "quantity": "mass_kg",
+        "ledger": 23373.610792997108,
+        "native": 23373.61,
+        "relative_difference": 3.3927026255304053e-8,
+        "metric": "RELATIVE_EUCLIDEAN_NORM",
+        "limit": 0.001,
+        "status": "PASS"
+      },
+      {
+        "variant": "local_bending_refined",
+        "quantity": "cg_m",
+        "ledger": [
+          16.157271682029876,
+          -0.00008444515523854082,
+          0.37665545110062476
+        ],
+        "native": [
+          16.157273095597983,
+          -0.00008444514989340542,
+          0.3766554674267261
+        ],
+        "relative_difference": 8.747011542362515e-8,
+        "metric": "RELATIVE_EUCLIDEAN_NORM",
+        "limit": 0.001,
+        "status": "PASS"
+      },
+      {
+        "variant": "local_bending_refined",
+        "quantity": "inertia_cg_kg_m2",
+        "ledger": [
+          [
+            88819.29011123549,
+            -29.594420092884626,
+            -16158.845434683724
+          ],
+          [
+            -29.594420092884626,
+            1585694.2712432574,
+            -2.3409169785113417
+          ],
+          [
+            -16158.845434683724,
+            -2.3409169785113417,
+            1607664.5398086645
+          ]
+        ],
+        "native": [
+          [
+            88728.82118250166,
+            -29.609185748814156,
+            -16157.431435520644
+          ],
+          [
+            -29.609185748814156,
+            1585519.4191588387,
+            -2.416340041741263
+          ],
+          [
+            -16157.431435520644,
+            -2.416340041741263,
+            1607511.4176429817
+          ]
+        ],
+        "relative_difference": 0.0001103629295015703,
+        "metric": "RELATIVE_FROBENIUS_NORM",
+        "limit": 0.001,
+        "status": "PASS"
+      }
+    ]
+  },
+  "band_counts": {
+    "band_upper_hz": 31.40379,
+    "band_coverage": "COMPLETE",
+    "local_modes_in_band": 0,
+    "local_modes_in_all_50": 8,
+    "local_modes_by_peak_component": {},
+    "local_mode_ids": [],
+    "indicator_definition": "active_GRID_fraction_below_0.01_AND_native_skin_energy_fraction_at_least_0.90"
+  },
+  "first_fifteen_local_modes": [],
+  "elastic_frequencies_hz": [
+    8.747192,
+    9.500522,
+    14.32782,
+    14.55911,
+    18.13572,
+    21.17865,
+    24.55989,
+    25.25516,
+    27.2605,
+    37.73785,
+    38.29894,
+    38.91666,
+    43.11367,
+    49.1992,
+    49.56529,
+    53.3855,
+    53.96985,
+    54.37423,
+    54.60264,
+    55.1672,
+    56.19746,
+    56.20085,
+    56.30122,
+    56.57863,
+    56.58036,
+    57.3642,
+    65.0742,
+    65.28118,
+    68.13005,
+    68.2081,
+    68.64209,
+    70.60562,
+    72.60473,
+    77.38953,
+    77.69701,
+    77.82078,
+    78.44512,
+    78.79591,
+    79.32717,
+    80.4507,
+    80.58737,
+    80.98959,
+    81.1207,
+    81.56865
+  ],
+  "role": "DIAGNOSTIC_NOT_ADOPTED"
+}

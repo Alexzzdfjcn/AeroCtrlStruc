@@ -132,7 +132,7 @@ def select_regions(model,roles,rows,energy,layout):
 
 
 def bending_model(before,regions,factor):
-    require(factor in (10,100),'Only the two approved factors are supported.')
+    require(factor in (10,100,2500,5000),'Only the explicit engineering-trial factors are supported.')
     model=copy.deepcopy(before);next_pid=max(model.properties)+1;parameters=[]
     for key,ids in regions.items():
         pid=before.elements[ids[0]].pid;prop=copy.deepcopy(before.properties[pid])

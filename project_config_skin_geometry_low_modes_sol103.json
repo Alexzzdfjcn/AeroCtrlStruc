@@ -1,0 +1,41 @@
+{
+  "analysis_solution": "skin_geometry_low_modes_sol103",
+  "case_name": "MA37_skin_geometry_low_modes_sol103",
+  "output_dir": "output/MA37_skin_geometry_low_modes_sol103",
+  "unit_system": "SI",
+  "active_mass_case": "",
+  "mass_cases": {},
+  "nastran_executable": "D:/Program Files/MSC.Software/MSC_Nastran/2024.1/bin/nastran.EXE",
+  "nastran_command_args": [
+    "memory=16gb",
+    "smp=8",
+    "sysfield=mapio=no,report=yes,timing=yes"
+  ],
+  "nastran_run_mode": "in_place",
+  "nastran_cleanup_previous_results": false,
+  "nastran_timeout_seconds": 18000,
+  "skin_geometry_low_modes_sol103": {
+    "source_result_dir": "output/MA37_skin_flange_connection_sol103",
+    "normal_modes": 50,
+    "modal_shift_scale_hz": 8,
+    "first_elastic_modes_to_clear": 15,
+    "skin_bending_factor": 100,
+    "tail_closure_bending_factor": 5000,
+    "frame_radial_inset_ratio": 0.04,
+    "minimum_frame_axis_inset_m": 0.025,
+    "additional_bulge_regions": [
+      "l_aileron:upper:4",
+      "l_aileron:lower:4",
+      "r_aileron:upper:4",
+      "r_aileron:lower:4",
+      "fuselage:side:7:13",
+      "fuselage:side:7:22",
+      "fuselage:side:8:13",
+      "fuselage:side:8:22",
+      "fuselage:side:22:13",
+      "fuselage:side:22:22",
+      "fuselage:side:29:13",
+      "fuselage:side:29:22"
+    ]
+  }
+}

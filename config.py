@@ -89,6 +89,7 @@ class ProjectConfig:
     skinless_mass_retained_sol103: dict[str, Any] = field(default_factory=dict)
     beam_plate_concept_sol103: dict[str, Any] = field(default_factory=dict)
     skin_flange_connection_revision: dict[str, Any] = field(default_factory=dict)
+    skin_geometry_low_modes_sol103: dict[str, Any] = field(default_factory=dict)
     skin_bending_regularization_sol103: dict[str, Any] = field(default_factory=dict)
     equivalent_plate_structure: dict[str, Any] = field(default_factory=dict)
     sol144_load_epsilon_limit: float = 1e-6
@@ -652,6 +653,10 @@ class ProjectConfig:
         return self.trim_variables
 
     def validate(self) -> None:
+        if self.analysis_solution == 'skin_geometry_low_modes_sol103':
+            from Nastran.skin_geometry_low_modes_sol103 import settings
+            settings(self)
+            return
         if self.analysis_solution == 'skin_bending_regularization_sol103':
             from Nastran.skin_bending_regularization import settings
             settings(self)
