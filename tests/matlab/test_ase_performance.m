@@ -87,6 +87,14 @@ verifyEqual(t,r.internalStability,"STABLE"); verifyEqual(t,r.Ms,1,'AbsTol',1e-5)
 verifyEqual(t,r.marginInterpretation,"MIMO_LOOP_AT_A_TIME_ABSOLUTE_DISTANCE");
 end
 
+function testSensitivityThresholdIsStrictForOptimization(t)
+% G=1/(s+1), K=-1/2 gives stable S=(s+1)/(s+1/2), Ms=2 at DC.
+m = toy(-1,1,1,0,"ELASTIC"); r = ase_evaluate(m,struct,-.5,1);
+verifyEqual(t,r.loop.Ms,2,'AbsTol',1e-12); verifyFalse(t,r.loop.targetsMet);
+verifyGreaterThan(t,r.optimization.g(5),0);
+verifyFalse(t,r.optimization.constraints.Satisfied(5));
+end
+
 function testNarrowResonancePeakIsNotMissedByFrequencyGrid(t)
 G = ss(tf(1,[1 .002 100])); [A,B,C,D] = ssdata(G); m = toy(A,B,C,D,"ELASTIC");
 r = ase_loop_metrics(m,1,1,struct('elasticBandsRadS',[9.8 10.2]));

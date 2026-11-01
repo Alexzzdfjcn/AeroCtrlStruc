@@ -40,6 +40,8 @@ if all(isfinite(chosen.points.ZetaMinElastic))
 end
 values(3:5) = [o.gainMarginDB-r.loop.gainMarginDB; ...
     o.phaseMarginDeg-r.loop.phaseMarginDeg;r.loop.Ms-o.sensitivityPeak];
+% Keep g<=0 consistent with the strict Ms target at the floating-point boundary.
+if isfinite(r.loop.Ms) && r.loop.Ms==o.sensitivityPeak, values(5) = eps(o.sensitivityPeak); end
 if ~isempty(r.loop.elasticPeaks), values(6) = max(r.loop.elasticPeaks.PeakGainDB)-o.elasticPeakDB; end
 if ~isempty(activity.deflectionConstraint), values(7) = max(activity.deflectionConstraint); end
 if ~isempty(activity.rateConstraint), values(8) = max(activity.rateConstraint); end

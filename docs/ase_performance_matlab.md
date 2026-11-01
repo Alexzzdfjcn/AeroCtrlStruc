@@ -102,7 +102,7 @@ Dryden滤波器的单位噪声输出稳态RMS严格归一化为sigmaW；接入�
 
 `r.optimization.g`按g≤0汇总：包线谱横坐标、最小弹性阻尼、GM、PM、Ms、弹性峰值、舵角3σ、舵速3σ、颤振速度提升。`sigmaRequired`是1/s的绝对阻尼要求；`zetaRequired`为无量纲。默认均0，可按实际设计要求设置正裕度。
 
-缺输入的约束值保留NaN，表中Available=false。优化调用者必须检查Available，不能把NaN改为0后接受可行解。目标字段为`controlActivityProxy`及`normalizedH2`；没有相关物理尺度时为NaN。
+Ms采用严格小于阈值的要求；恰等于阈值时，g置为正的机器精度值，避免按g≤0误判为通过。缺输入的约束值保留NaN，表中Available=false。优化调用者必须检查Available，不能把NaN改为0后接受可行解。目标字段为`controlActivityProxy`及`normalizedH2`；没有相关物理尺度时为NaN。
 
 当前交付包括602极点及逐通道指标CSV、单点扫描/分支表、优化约束表、极点图、对象频响图、MAT结果对象、中文报告和JSON状态。可用控制器/阵风输入到位后，同一接口按实际状态额外输出闭环表、回路图和RMS表。源矩阵不重复复制到结果MAT。频响图在轻阻尼物理极点邻域加密，但性能峰值验收仍使用带内自适应算法。
 

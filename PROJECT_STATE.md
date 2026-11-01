@@ -8,7 +8,7 @@
 
 当前单点MATLAB数值检查和来源保护通过：602状态、1输入、4输出，100个来源物理极点全部匹配，其中88弹性、10刚体相关、2个未分类实根。谱横坐标+0.0462079248582 s⁻¹，3个右半平面根均映射为刚体相关；最小弹性阻尼比6.334395907e−7，对应86.7820411 Hz，弹性极点最大实部−0.0003453941143 s⁻¹。完整系统不稳定，不计算有限无限时域Gramian或稳态随机响应。
 
-实际模型仍只有一个速度点；无控制器、无真实Bw／Dw和紊流参数，因此颤振／静发散速度、闭环裕度和实际RMS／GLA均未获得。当前结果状态`COMPLETED_WITH_SCOPE_LIMITATIONS`、`numericalStatus=PASS`、稳定性`UNSTABLE`；不能合并为工程稳定性通过。MATLAB R2026b及Control System Toolbox上37项解析与导出集成测试全部通过，checkcode无解析错误。保留来源PSHELL工程化、暂定IMU／执行机构和非完整6DOF参考点等适用范围。
+实际模型仍只有一个速度点；无控制器、无真实Bw／Dw和紊流参数，因此颤振／静发散速度、闭环裕度和实际RMS／GLA均未获得。当前结果状态`COMPLETED_WITH_SCOPE_LIMITATIONS`、`numericalStatus=PASS`、稳定性`UNSTABLE`；不能合并为工程稳定性通过。MATLAB R2026b及Control System Toolbox上38项解析与导出集成测试全部通过，checkcode无解析错误。保留来源PSHELL工程化、暂定IMU／执行机构和非完整6DOF参考点等适用范围。
 
 ## 2026-11-01：当前结构15 km／Ma4纵向1g配平与602状态ASE
 
