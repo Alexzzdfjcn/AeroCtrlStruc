@@ -67,6 +67,16 @@ Roger候选为6／8／10／12个滞后根，训练和留出集选型后独立验
 通过时发布`ase_state_space`，未通过时保留`ase_state_space_candidate`及具体原因。
 大型原生文件仅本地保留。既有30 km、静气弹、颤振、ASE任务及采用关系保持原状。
 
+MATLAB中可直接读取交付文件并建立连续系统；输入为rad舵面指令增量，输出单位按`input_output_index.csv`：
+
+```matlab
+p = 'E:/Project/PanxDissertation/AeroCtrlStruc/output/MA37_current_structure_Ma4_15km_1g_ase/results_analysis';
+r = load(fullfile(p, 'ase_state_space.mat'));
+sys = ss(r.A, r.B, r.C, r.D);
+```
+
+模型及报告保留实际开环正增长根。这里的`validated`仅指本次数值重构验收，不是全机稳定性或闭环验证标志。
+
 ```bat
 D:\anaconda3\envs\pyNastran\python.exe -X utf8 -B -m unittest tests.test_current_structure_flight tests.test_current_structure_ase tests.test_current_structure_pk_replay tests.test_ase_ma4_1g_trim tests.test_ase_time_scaled_validation
 ```

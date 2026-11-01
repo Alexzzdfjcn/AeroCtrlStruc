@@ -1,0 +1,40 @@
+ASSIGN INPUTT4='../pk_reference/native_basis.op4',UNIT=92
+ASSIGN OUTPUT4='native_pk_vectors.op4',UNIT=91,FORM=FORMATTED
+ASSIGN OUTPUT4='native_basis.op4',UNIT=90,FORM=UNFORMATTED
+SOL 145
+COMPILE FLUTTER SOUIN=MSCSOU NOLIST
+ALTER 'paraml  phdh'
+DELETE /MHH,KHH,PHDH,, $
+INPUTT4 /MHH,KHH,PHDH,,/3/92/-1 $
+ADD KHH,/KSI/1.E-2 $
+DELETE /KHH,,,, $
+EQUIVX KSI/KHH/ALWAYS $
+PARAML PHDH//'TRAILER'/1/S,N,NUMHDOF $
+ALTER 'IKBAR=NINT'
+IKBAR=NINT(1.0E+08*KBAR) $
+ALTER 'sys108 = getsys'
+OUTPUT4 MHH,KHH,PHDH,,//0/90/0//17 $
+ALTER 'EQUIVX.*KXHH'
+OUTPUT4 KXHH,,,,//0/91/0//17 $
+TABPT BXHH// $
+ENDALTER
+COMPILE PFAERO SOUIN=MSCSOU NOLIST
+ALTER 'IKBAR=NINT'
+IKBAR=NINT(1.0E+08*KBAR) $
+ENDALTER
+DIAG 50
+CEND
+TITLE = Current 15 km Ma4 independent native roots time unit 10 s
+ECHO = NONE
+RESVEC = NO
+SUBCASE 1
+    DISPLACEMENT(PLOT) = ALL
+    FMETHOD = 25001
+    LABEL = M 4 geometric altitude 15000 m independent native check
+    METHOD = 1
+    SVECTOR(PLOT) = ALL
+BEGIN BULK
+INCLUDE '../pk_operator_replay_time10/structure_replay.bdf'
+INCLUDE '../pk_operator_replay_time10/aero_replay.bdf'
+INCLUDE 'flutter_parameters.bdf'
+ENDDATA

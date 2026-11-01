@@ -1,0 +1,222 @@
+{
+  "status": "ASE_VALIDATED",
+  "validated": true,
+  "gaf_time_unit_seconds": 100.0,
+  "native_root_time_unit_seconds": 10,
+  "solver_calls": 0,
+  "cases": {
+    "pk_reference": {
+      "status": "PASS",
+      "reused_native": true
+    },
+    "control_export": {
+      "status": "PASS",
+      "reused_native": true
+    },
+    "pk_independent_time10": {
+      "status": "PASS",
+      "reused_native": true
+    },
+    "pk_operator_replay_time10": {
+      "status": "PASS",
+      "reused_native": true
+    }
+  },
+  "trim_symmetry_status": "UNRESOLVED_ASYMMETRY",
+  "native_reference_case": "pk_independent_time10",
+  "original_root_path_status": "NOT_ADOPTED_OPERATOR_INCONSISTENCY",
+  "independent_native_completion_status": "PASS",
+  "reference_method": "FRESH_NATIVE_AERODYNAMICS_WITH_FROZEN_MASS_BASIS",
+  "native_status": "PASS",
+  "rfa_fit_status": "PASS",
+  "native_pole_status": "PASS",
+  "sensor_status": "PROVISIONAL_BEAM_GRID_NOT_MEASURED_HARDWARE",
+  "replay_basis_check": {
+    "physical_basis": 0.0,
+    "mass": 0.0,
+    "stiffness": 1.0512110417892683e-16
+  },
+  "replay_physical_sensor_check": {
+    "pitch": 4.096546970278212e-07,
+    "normal": 3.977782587751916e-07
+  },
+  "control_projection": {
+    "status": "PASS",
+    "basis_alignment_residual": 4.3456926852607374e-07,
+    "structural_gaf_relative_error_max": 2.8893173200064e-07,
+    "stiffness_relative_error": 1.5488381692717514e-06,
+    "epoint_count": 1,
+    "input_units": "rad",
+    "normalization": "Q per unit dynamic pressure; D2JE uses half reference chord"
+  },
+  "physical_basis": {
+    "rank": 50,
+    "condition_number": 12.805093693091056,
+    "raw_orthogonality_error": 1.0961614335885669e-05,
+    "coordinate_relative_residual": 7.953160198963057e-07,
+    "polar_correction_relative": 7.751032456142969e-07,
+    "training": {
+      "relative_residual": 3.515974908743015e-07,
+      "max_root_relative_residual": 5.22768023660911e-06
+    },
+    "holdout": {
+      "relative_residual": 3.558900152238556e-07,
+      "max_root_relative_residual": 5.597115896357083e-06
+    },
+    "status": "PASS",
+    "native_vectors": {
+      "root_count": 50,
+      "real_root_count": 2,
+      "oscillatory_root_count": 48,
+      "max_f06_op2_eigenvalue_difference": 0.005019531296491332
+    },
+    "imu_grid": 11031272,
+    "imu_xyz_m": [
+      15.9957258026294,
+      -6.76200000331e-07,
+      -1.147769
+    ],
+    "supporting_cbeam_ids": [
+      12061162,
+      12061163,
+      12062268,
+      12062269
+    ],
+    "sensor_status": "PROVISIONAL_BEAM_GRID_NOT_MEASURED_HARDWARE",
+    "sensor_reconstruction_error": 5.792520015788084e-07,
+    "mass_relative_error": 2.3872159389531146e-15,
+    "stiffness_relative_error": 3.526809750516918e-07,
+    "rigid_elastic_basis_leakage": 3.442009133659983e-07
+  },
+  "numerical_time_unit_check": [
+    {
+      "case": "pk_reference",
+      "time_unit_seconds": 100.0,
+      "native_poles": 100,
+      "oscillatory_representatives": 48,
+      "real_representatives": 4,
+      "minimum_oscillatory_frequency_hz": 0.00072089718,
+      "max_near_zero_real_force_residual": 5.257248974688773e-06,
+      "max_low_oscillatory_force_residual": 0.7770720757457833,
+      "max_physical_basis_matrix_difference": 0.0,
+      "operator_status": "UNRESOLVED",
+      "status": "NOT_ADOPTED",
+      "reason": "OPERATOR_OR_FORCE_RESIDUAL"
+    },
+    {
+      "case": "pk_operator_replay",
+      "time_unit_seconds": 100.0,
+      "native_poles": 100,
+      "oscillatory_representatives": 48,
+      "real_representatives": 4,
+      "minimum_oscillatory_frequency_hz": 0.00074240782,
+      "max_near_zero_real_force_residual": 5.257248974688773e-06,
+      "max_low_oscillatory_force_residual": 2.9750668535694023e-07,
+      "max_physical_basis_matrix_difference": 0.0,
+      "operator_status": "PASS",
+      "status": "NOT_ADOPTED",
+      "reason": "OPERATOR_OR_FORCE_RESIDUAL"
+    },
+    {
+      "case": "pk_operator_replay_si",
+      "time_unit_seconds": 1.0,
+      "native_poles": 100,
+      "oscillatory_representatives": 47,
+      "real_representatives": 6,
+      "minimum_oscillatory_frequency_hz": 0.0086884361,
+      "max_near_zero_real_force_residual": 0.008122553468078641,
+      "max_low_oscillatory_force_residual": 0.0,
+      "max_physical_basis_matrix_difference": 1.1682861312727542e-16,
+      "operator_status": "PASS",
+      "status": "NOT_ADOPTED",
+      "reason": "ROOT_CLASSIFICATION_LOSS"
+    },
+    {
+      "case": "pk_operator_replay_time10",
+      "time_unit_seconds": 10.0,
+      "native_poles": 100,
+      "oscillatory_representatives": 48,
+      "real_representatives": 4,
+      "minimum_oscillatory_frequency_hz": 0.0007423913100000001,
+      "max_near_zero_real_force_residual": 1.2950632819564842e-08,
+      "max_low_oscillatory_force_residual": 7.116816986917165e-09,
+      "max_physical_basis_matrix_difference": 1.0512110417892683e-16,
+      "operator_status": "PASS",
+      "status": "PASS",
+      "reason": ""
+    },
+    {
+      "case": "pk_independent_time10",
+      "time_unit_seconds": 10.0,
+      "native_poles": 100,
+      "oscillatory_representatives": 48,
+      "real_representatives": 4,
+      "minimum_oscillatory_frequency_hz": 0.0007423913100000001,
+      "max_near_zero_real_force_residual": 1.2950632819564842e-08,
+      "max_low_oscillatory_force_residual": 7.116816986917165e-09,
+      "max_physical_basis_matrix_difference": 1.0512110417892683e-16,
+      "operator_status": "PASS",
+      "status": "PASS",
+      "reason": ""
+    }
+  ],
+  "state_count": 602,
+  "effective_mass_status": "PASS",
+  "effective_mass": {
+    "condition_number": 1.1269146678761408,
+    "linear_solve_relative_residual": 3.078867021155787e-16
+  },
+  "realization_closure_status": "PASS",
+  "selected_lag_count": 10,
+  "sample_count": 87,
+  "band_k_min": 1e-07,
+  "band_k_max": 2.428954,
+  "required_k_max": 2.3928669359730477,
+  "operator_audit": {
+    "original_k_count": 91,
+    "expanded_k_count": 91,
+    "missing_vector_count": 2,
+    "status": "PASS"
+  },
+  "native_pole_count": 100,
+  "native_representative_count": 52,
+  "matched_count": 52,
+  "validation_qualification": "NONE",
+  "state_space_file": "E:\\Project\\PanxDissertation\\AeroCtrlStruc\\output\\MA37_current_structure_Ma4_15km_1g_ase\\results_analysis\\ase_state_space.npz",
+  "matlab_file": "E:\\Project\\PanxDissertation\\AeroCtrlStruc\\output\\MA37_current_structure_Ma4_15km_1g_ase\\results_analysis\\ase_state_space.mat",
+  "actuator_status": "VERIFICATION_ONLY_20_HZ_ZETA_0P7_GAIN_1",
+  "reference_equilibrium_scope": "VERTICAL_FORCE_AND_PITCH_MOMENT_ONLY",
+  "full_flight_or_closed_loop_validation": "NOT_PERFORMED",
+  "native_max_real_per_s": 0.046217826000000004,
+  "positive_native_roots": [
+    {
+      "branch": 2,
+      "root_class": "RIGID_REAL",
+      "real_per_s": 0.046217826000000004,
+      "imag_per_s": 0.0,
+      "P_RB": 0.9999999999907982,
+      "P_EL": 9.201750472698222e-12
+    },
+    {
+      "branch": 5,
+      "root_class": "RIGID_COMPLEX",
+      "real_per_s": 0.0064828578,
+      "imag_per_s": 1.7875651000000001,
+      "P_RB": 0.9999959216775545,
+      "P_EL": 4.078322445533189e-06
+    }
+  ],
+  "rigid_modal_stiffness_per_s2": [
+    0.0008719550412148238,
+    6.9847196340560915e-06,
+    3.925150632858276e-06,
+    2.6159755885601043e-06,
+    0.00028228221125900743,
+    0.003003514003008604
+  ],
+  "state_max_real_per_s": 0.04620790585673214,
+  "open_loop_status": "NOT_ASYMPTOTICALLY_STABLE",
+  "mesh_convergence": "NOT_RUN",
+  "modal_count_convergence": "NOT_RUN",
+  "tolerance_convergence": "NOT_RUN"
+}

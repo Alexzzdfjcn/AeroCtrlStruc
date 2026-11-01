@@ -1,0 +1,33 @@
+$pyNastran: version=msc
+$pyNastran: punch=True
+$pyNastran: encoding=utf-8
+$pyNastran: nnodes=0
+$pyNastran: nelements=0
+$PARAMS
+$PARAMS
+$
+$PARAMS
+$
+$
+$
+$PARAMS
+PARAM*            AUNITS.101971621297793
+*
+$AERO CONTROL SURFACES
+$AERO CONTROL SURFACES
+$
+$AERO CONTROL SURFACES
+$
+$
+$
+$AERO CONTROL SURFACES
+AESTAT      5001  ANGLEA
+AESTAT      5002   PITCH
+AESTAT      5003   URDD3
+AESTAT      5004   URDD5
+AESURF      6001    ELEV2600000123000009
+             1.7     5.1-.523599.5235988
+TRIM*                  1              4.135652.245002039           PITCH
+*                     0.           URDD3             -1.              1.
+*                  URDD5              0.
+*

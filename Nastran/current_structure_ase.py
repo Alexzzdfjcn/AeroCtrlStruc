@@ -144,7 +144,7 @@ def run_ase(config,root,inputs,trim,*,run_requested=False,postprocess_only=False
            native/'pk_reference/native_basis.op4',*[native/'pk_reference'/f'gaf_{i:03d}.op4' for i in range(1,92)]]
     paths +=[directory/n for n in ('structure_replay.bdf','aero_replay.bdf') if (directory/n).is_file()]
     reused=fresh_native(directory,145,paths)
-    result['cases']['pk_operator_replay']=dict(status='RUNNING',reused_native=reused)
+    result['cases'][directory.name]=dict(status='RUNNING',reused_native=reused)
     result['status']='RUNNING_NATIVE';save_state(root,result)
     try:
         if not reused:
@@ -155,13 +155,13 @@ def run_ase(config,root,inputs,trim,*,run_requested=False,postprocess_only=False
             completed(directory,'main_sol145',run)
         else:completed(directory,'main_sol145')
         require(fresh_native(directory,145,paths),'Imported-matrix PK reference predates inputs.')
-        result['cases']['pk_operator_replay']['status']='PASS'
+        result['cases'][directory.name]['status']='PASS'
         prepared['root_reference_dir']=directory
         prepared['root_reference_scale']=reference_scale
         result['native_reference_case']=directory.name
         result['original_root_path_status']='NOT_ADOPTED_OPERATOR_INCONSISTENCY'
     except Exception as exc:
-        result['cases']['pk_operator_replay'].update(status='FAIL',error=str(exc))
+        result['cases'][directory.name].update(status='FAIL',error=str(exc))
         result.update(status='NATIVE_REPLAY_FAIL',error=str(exc));save_state(root,result);return result
     from Nastran.current_structure_pk_replay import prepare_independent
     independent=prepare_independent(config)

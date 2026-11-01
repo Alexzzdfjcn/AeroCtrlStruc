@@ -1,0 +1,10 @@
+analysis_summary.json：本次输入、原生、静配平数值及ASE状态，单位SI。
+current_15km_trim_ase_report.md：本次方法、结果、验收及工程限制。
+trim_*.csv/npz/png、sol144_aerodynamic_*.csv：配平变量/rad、气动力/N、力矩/N·m、位移/m、转角/rad。
+native_generalized_aerodynamics.npz：本工况原生k、Qhh、每rad Qhdelta及投影；basis_and_sensor_mapping.npz：当前物理基底和暂定IMU映射。
+native_*、rfa_*、realization_*及*_poles.csv：原生极点、拟合、实现及敏感性检查，增长率/s与频率/Hz。
+ase_state_space.npz/mat仅在数值验收通过后发布；未通过时采用ase_state_space_candidate.npz/mat，并保留具体未解决状态。
+state_index.csv、input_output_index.csv：状态、输入输出顺序与单位；ase_progress.json：各原生导出、重放与独立对照阶段状态。
+numerical_time_unit_check.csv：同一物理工况的时间单位及导出路径诊断；original_export_root_operator_comparison.csv：未采用的原集成根不一致证据。
+全部ASE交付矩阵已转回SI秒制；气动力导出使用100 s、最终根参考使用10 s数值时间单位，两个单位诊断不采用。
+采用条件和各阶段数值状态以analysis_summary.json及报告为准；文件存在不代表验证通过。

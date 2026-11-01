@@ -1,0 +1,4 @@
+id,label,state,units,value,value_rad,value_deg,normal_load_factor,control_limit_deg,within_default_limit,status
+5001,ANGLEA,FREE,RADIANS,0.02627773,0.02627773,1.5056030241843088,,,YES,PASS
+5003,URDD3,FIXED,LOAD FACTOR,-1.0,,,1.0,,YES,PASS
+6001,ELEV,FREE,RADIANS,-0.04068396,-0.04068396,-2.3310192018790605,,30.0,YES,PASS

@@ -1,0 +1,6 @@
+﻿kind,index,name,units
+INPUT,1,elevator_command_increment,rad
+OUTPUT,1,provisional_IMU_pitch_rate,rad/s
+OUTPUT,2,provisional_IMU_BASIC_Z_acceleration,m/s2
+OUTPUT,3,elevator_angle_increment,rad
+OUTPUT,4,elevator_rate,rad/s
