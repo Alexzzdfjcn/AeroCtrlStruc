@@ -12,7 +12,7 @@ from Nastran import wide_mach_native as export
 from Nastran.ase_time_scaled_validation import scaled_material
 from Nastran.cbaero_hybrid_native import preserve_identical_inputs
 from Nastran.current_flutter import completed, require
-from Nastran.current_structure_flight import keep, flight_state
+from Nastran.current_structure_flight import keep, flight_state, invalidate_public_model
 from Nastran.pynastran_adapter import write_bulk_include, format_bdf_card
 from Nastran.runner import run_nastran
 from Nastran.shell_thickness_revision import fresh_native
@@ -82,17 +82,33 @@ def prepare_native(root,inputs):
     for name,control in [('pk_reference',None),('control_export',downwash)]:
         actual=write_native_case(native/name,point,ks,control)
         require(np.allclose(actual,ks,rtol=1e-4,atol=1e-14),'MKAERO short-field precision exceeded.')
+    dependencies=[root/'structure.bdf',native/'structure.bdf',native/'aero_flutter.bdf',
+        *[native/case/name for case in ('pk_reference','control_export') for name in
+          ('main_sol145.bdf','flutter_parameters.bdf')],native/'control_export/elevator_downwash.bdf']
+    if 'case' in inputs:dependencies.append(inputs['case']/'main_sol103.op2')
+    latest=max(p.stat().st_mtime_ns for p in dependencies if p.is_file())
+    if any(p.is_file() and p.stat().st_mtime_ns<latest for p in
+           [root/'results_analysis'/name for name in ('ase_state_space.npz','ase_state_space.mat')]):
+        invalidate_public_model(root)
     # Use exactly the written samples for native indexing and fitting.
     return dict(directory=native,ks=actual,point=point,downwash=downwash,controls=controls)
 
 
 def save_state(root,result):
     (root/'results_analysis/ase_progress.json').write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
+    path=root/'results_analysis/analysis_summary.json'
+    if path.is_file() and (any(c['status']=='RUNNING' for c in result['cases'].values())
+                          or result['status']=='NATIVE_COMPLETE_ANALYSIS_PENDING'):
+        parent=json.loads(path.read_text(encoding='utf-8'))
+        parent.update(status='RUNNING_ASE',ase_status='RUNNING_NATIVE' if
+            any(c['status']=='RUNNING' for c in result['cases'].values()) else 'ANALYSIS_RUNNING')
+        path.write_text(json.dumps(parent,ensure_ascii=False,indent=2),encoding='utf-8')
 
 
 def run_ase(config,root,inputs,trim,*,run_requested=False,postprocess_only=False):
     prepared=prepare_native(root,inputs);native=prepared['directory']
-    result=dict(status='PREPARED_NOT_RUN',validated=False,time_unit_seconds=SCALE,solver_calls=0,
+    reference_scale=config.current_structure_15km_ase['native_root_time_unit_seconds']
+    result=dict(status='PREPARED_NOT_RUN',validated=False,gaf_time_unit_seconds=SCALE,native_root_time_unit_seconds=reference_scale,solver_calls=0,
                 cases={},trim_symmetry_status=trim['symmetry_status'])
     save_state(root,result)
     if not run_requested and not postprocess_only:return result
@@ -122,6 +138,54 @@ def run_ase(config,root,inputs,trim,*,run_requested=False,postprocess_only=False
         except Exception as exc:
             result['cases'][name].update(status='FAIL',error=str(exc))
             result.update(status='NATIVE_FAIL',error=str(exc));save_state(root,result);return result
+    from Nastran.current_structure_pk_replay import prepare as prepare_replay,solver_config
+    directory=prepare_replay(config,time_unit_seconds=reference_scale)
+    paths=[native/'structure.bdf',native/'aero_flutter.bdf',directory/'main_sol145.bdf',directory/'flutter_parameters.bdf',
+           native/'pk_reference/native_basis.op4',*[native/'pk_reference'/f'gaf_{i:03d}.op4' for i in range(1,92)]]
+    paths +=[directory/n for n in ('structure_replay.bdf','aero_replay.bdf') if (directory/n).is_file()]
+    reused=fresh_native(directory,145,paths)
+    result['cases']['pk_operator_replay']=dict(status='RUNNING',reused_native=reused)
+    result['status']='RUNNING_NATIVE';save_state(root,result)
+    try:
+        if not reused:
+            require(not postprocess_only,'Native imported-matrix PK reference missing/stale.')
+            print('Running native PK with imported current M/K/Phi and 91 Qhh matrices.',flush=True)
+            result['solver_calls']+=1
+            run=run_nastran(directory,solver_config(config),bdf_filename='main_sol145.bdf')
+            completed(directory,'main_sol145',run)
+        else:completed(directory,'main_sol145')
+        require(fresh_native(directory,145,paths),'Imported-matrix PK reference predates inputs.')
+        result['cases']['pk_operator_replay']['status']='PASS'
+        prepared['root_reference_dir']=directory
+        prepared['root_reference_scale']=reference_scale
+        result['native_reference_case']=directory.name
+        result['original_root_path_status']='NOT_ADOPTED_OPERATOR_INCONSISTENCY'
+    except Exception as exc:
+        result['cases']['pk_operator_replay'].update(status='FAIL',error=str(exc))
+        result.update(status='NATIVE_REPLAY_FAIL',error=str(exc));save_state(root,result);return result
+    from Nastran.current_structure_pk_replay import prepare_independent
+    independent=prepare_independent(config)
+    paths=[independent/'main_sol145.bdf',independent/'flutter_parameters.bdf',native/'pk_reference/native_basis.op4',
+           directory/'structure_replay.bdf',directory/'aero_replay.bdf']
+    reused=fresh_native(independent,145,paths)
+    result['cases'][independent.name]=dict(status='RUNNING',reused_native=reused)
+    save_state(root,result)
+    try:
+        if not reused:
+            require(not postprocess_only,'Independent native root check missing/stale.')
+            print('Running independent 15 km Ma4 native aero/root check with the frozen modal basis.',flush=True)
+            result['solver_calls']+=1
+            run=run_nastran(independent,solver_config(config),bdf_filename='main_sol145.bdf')
+            completed(independent,'main_sol145',run,zona=True)
+        else:completed(independent,'main_sol145',zona=True)
+        require(fresh_native(independent,145,paths),'Independent native outputs predate inputs.')
+        result['cases'][independent.name]['status']='PASS'
+        prepared['root_reference_dir']=independent
+        result.update(native_reference_case=independent.name,independent_native_completion_status='PASS',
+                      reference_method='FRESH_NATIVE_AERODYNAMICS_WITH_FROZEN_MASS_BASIS')
+    except Exception as exc:
+        result['cases'][independent.name].update(status='FAIL',error=str(exc))
+        result.update(status='INDEPENDENT_NATIVE_FAIL',error=str(exc));save_state(root,result);return result
     result.update(status='NATIVE_COMPLETE_ANALYSIS_PENDING')
     save_state(root,result)
     from Nastran.current_structure_ase_analysis import analyze

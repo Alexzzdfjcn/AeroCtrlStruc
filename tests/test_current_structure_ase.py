@@ -10,9 +10,25 @@ from pyNastran.bdf.bdf import BDF,read_bdf
 from Nastran.current_structure_ase import SCALE,frequency_grid,write_native_case,prepare_native
 from Nastran.current_structure_flight import flight_state
 from Nastran.current_structure_ase_analysis import native_roots,state_indices
+from Nastran.wide_mach_native import control_gaf
 
 
 class NativeInputsTests(unittest.TestCase):
+    def test_massless_control_coordinate_cannot_change_structural_stiffness(self):
+        mass=np.diag([*np.ones(50),0.]);stiff=np.diag([*np.full(50,2.),0.])
+        data=dict(MHH=mass,KHH=stiff,PHDH=np.eye(51),EPHI=np.eye(1,51,50),
+            GDKI=np.ones((3,50)),GPIK=np.ones((50,3)),D1JE=np.ones((3,1)),D2JE=np.ones((3,1)))
+        q=np.zeros((51,51));q[:50,:50]=np.eye(50);q[:50,-1]=1.
+        def matrices(path):return data if Path(path).name=='native_basis.op4' else dict(QHH=q)
+        with patch('Nastran.wide_mach_native.read_matrices',side_effect=matrices),\
+             patch('Nastran.wide_mach_native.matrix_index',return_value=[dict(native_file='gaf')]):
+            args=(Path('fixture'),4.,[.1],np.eye(50),np.eye(50)[None],
+                  dict(d1=np.ones((3,1)),d2=np.ones((3,1)),box_ids=[1,2,3]))
+            column,_,_,info=control_gaf(*args,reference_stiffness=2*np.eye(50))
+            self.assertEqual(column.shape,(1,50));self.assertEqual(info['stiffness_relative_error'],0.)
+            with self.assertRaisesRegex(ValueError,'modal stiffness'):
+                control_gaf(*args,reference_stiffness=np.eye(50))
+
     def test_native_roots_use_current_density_and_convert_dimensional_units_only(self):
         f=flight_state();point=dict(mach=4.,density_kg_m3=f['density_kg_m3'],
             velocity_m_s=f['velocity_m_s']*SCALE,dynamic_pressure_pa=f['dynamic_pressure_pa']*SCALE**2)

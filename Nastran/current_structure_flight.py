@@ -47,6 +47,7 @@ def settings(config):
     require([opts.get(k) for k in ('geometric_altitude_m','time_unit_seconds','actuator_natural_frequency_hz',
             'actuator_damping_ratio','actuator_dc_gain','actuator_parameter_status','lag_count_candidates')]
             ==[15000.,100.,20.,.7,1.,'VERIFICATION_ONLY',[6,8,10,12]],'Keep the stated condition, units and provisional actuator/RFA parameters.')
+    require(opts.get('native_root_time_unit_seconds')==10.,'Use the operator-verified 10 s native root reference.')
     state=flight_state()
     for field,key in [('aepress_mach','mach'),('rho_inf','density_kg_m3'),('v_inf','velocity_m_s'),('q_inf','dynamic_pressure_pa')]:
         require(math.isclose(float(getattr(config,field)),state[key],rel_tol=1e-12),'15 km atmosphere mismatch: '+field)
@@ -81,6 +82,15 @@ def relocate_reference(aero,cg):
 def keep(path,data):
     path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
     if not path.is_file() or path.read_bytes()!=data:path.write_bytes(data)
+
+
+def invalidate_public_model(root):
+    analysis=root/'results_analysis'
+    require(analysis.resolve().parent==root.resolve(),'Public ASE output directory escapes this task.')
+    for name in ('ase_state_space.npz','ase_state_space.mat'):
+        path=analysis/name
+        require(not path.is_symlink() and path.resolve().parent==analysis.resolve(),'Unsafe public ASE output path.')
+        if path.is_file():path.unlink()
 
 
 def prepare(config,root,summary):
@@ -133,6 +143,7 @@ def prepare(config,root,summary):
     summary.update(mass_properties=mass,modal=modal,input_status='PASS',aero_boxes=boxes,
         source_structure=str(structure),source_sol103=str(case),geometry_source=str(geometry),
         reference=reference_check,aerodynamic_reference=reference_info,
+        gui_bdf=str(directory/'main_sol144.bdf'),gui_op2=str(directory/'main_sol144.op2'),
         structural_qualification='PSHELL_BENDING_ENGINEERING_REGULARIZATION_WITH_EXPLICIT_FRAME_AXIS_INSET')
     return dict(model=model,reference_model=reference,roles=roles,aero=aero,controls=controls,mass=mass,
                 native_mass=modal['native_mass_properties'],basis=basis,modes=rows,case=case)
@@ -141,12 +152,19 @@ def prepare(config,root,summary):
 def publish(root,summary):
     a=root/'results_analysis';a.mkdir(parents=True,exist_ok=True)
     (a/'analysis_summary.json').write_text(json.dumps(plain(summary),ensure_ascii=False,indent=2,allow_nan=False),encoding='utf-8')
-    (root/'任务说明.txt').write_text(f'父级任务：{OUTPUT}；当前结构；九升力面7296 box；MSC默认结构求解容差。\n'
+    (root/'任务说明.txt').write_text(f'父级任务：{OUTPUT}；最终对象：{summary["final_case"]}；目录：{summary["final_directory"]}。\n'
+        '当前结构；九升力面7296 box；SOL144 AESTOL=1e-8、100次；SOL145 PK TCUB EPS=1e-5。\n'
         f'本次状态：{summary["status"]}；SOL144：{summary["trim_native_status"]}/{summary["trim_numerical_status"]}；ASE：{summary["ase_status"]}。\n'
+        '报告：results_analysis/current_15km_trim_ase_report.md；完整状态：results_analysis/analysis_summary.json；运行阶段：results_analysis/ase_progress.json。\n'
         '工况：几何高度15 km，US1976标准大气，Ma4，法向1g和俯仰平衡，ANGLEA/ELEV自由。\n'
         '来源MA37_skin_geometry_low_modes_sol103/local_bending_refined：结构及重新核验的50阶SOL103；不复用旧配平或ASE矩阵。\n'
         '来源MA37_internal_plate_revised_Ma4_AoA10/mesh_7296：只使用气动几何、SPLINE及控制定义。\n'
         'structure.bdf：唯一物理SI结构；sol144：本轮静气弹原生输入及输出；ase_native：非定常矩阵/极点原生阶段；results_analysis：表图报告和矩阵。\n'
+        'ase_native/pk_reference、control_export：100 s单位的机体与舵面气动力导出；前者原集成根不采用。\n'
+        'ase_native/pk_operator_replay_time10：同一导出M/K/Phi和Qhh的10 s原生重放；pk_independent_time10：同基底独立ZONA51根对照。\n'
+        'ase_native/pk_operator_replay、pk_operator_replay_si：100 s和1 s数值单位诊断，未采用；不作为其他物理工况。\n'
+        f'pyNastranGUI静配平：BDF={root/"sol144/main_sol144.bdf"}；OP2={root/"sol144/main_sol144.op2"}。\n'
+        f'物理结构BDF={root/"structure.bdf"}；最终ASE矩阵路径及原生根参考见摘要ase字段。\n'
         '未变形线性动力学以新配平量作偏置；不加入预应力切线、完整飞行动力学、推力或闭环控制。\n'
         '无--run只准备；--run按静配平、原生气动力、状态空间阶段执行。其他历史任务本次未参与。\n',encoding='utf-8')
     (a/'文件说明.txt').write_text('analysis_summary.json：本次输入、原生、静配平数值及ASE状态，单位SI。\n'
@@ -155,8 +173,10 @@ def publish(root,summary):
         'native_generalized_aerodynamics.npz：本工况原生k、Qhh、每rad Qhdelta及投影；basis_and_sensor_mapping.npz：当前物理基底和暂定IMU映射。\n'
         'native_*、rfa_*、realization_*及*_poles.csv：原生极点、拟合、实现及敏感性检查，增长率/s与频率/Hz。\n'
         'ase_state_space.npz/mat仅在数值验收通过后发布；未通过时采用ase_state_space_candidate.npz/mat，并保留具体未解决状态。\n'
-        'state_index.csv、input_output_index.csv：状态、输入输出顺序与单位；ase_progress.json：当前两项原生阶段状态。\n'
-        '全部ASE交付矩阵已转回SI秒制，原生ase_native算例使用100 s数值时间单位；文件存在不代表验证通过。\n',encoding='utf-8')
+        'state_index.csv、input_output_index.csv：状态、输入输出顺序与单位；ase_progress.json：各原生导出、重放与独立对照阶段状态。\n'
+        'numerical_time_unit_check.csv：同一物理工况的时间单位及导出路径诊断；original_export_root_operator_comparison.csv：未采用的原集成根不一致证据。\n'
+        '全部ASE交付矩阵已转回SI秒制；气动力导出使用100 s、最终根参考使用10 s数值时间单位，两个单位诊断不采用。\n'
+        '采用条件和各阶段数值状态以analysis_summary.json及报告为准；文件存在不代表验证通过。\n',encoding='utf-8')
 
 
 def run_flight(config,*,run_requested=False,postprocess_only=False):
@@ -170,11 +190,15 @@ def run_flight(config,*,run_requested=False,postprocess_only=False):
         final_case='sol144',final_directory=str(root/'sol144'))
     publish(root,summary);inputs=None
     try:
+        if run_requested or postprocess_only:invalidate_public_model(root)
         inputs=prepare(config,root,summary);publish(root,summary)
         if not run_requested and not postprocess_only:
             if config.current_structure_15km_ase['analysis_stage']=='all':
                 from Nastran.current_structure_ase import prepare_native
                 prepare_native(root,inputs)
+                from Nastran.current_structure_pk_replay import prepare as prepare_replay,prepare_independent
+                prepare_replay(config,time_unit_seconds=config.current_structure_15km_ase['native_root_time_unit_seconds'])
+                prepare_independent(config)
                 summary['ase_status']='PREPARED_NOT_RUN'
             summary['status']='PREPARED_NOT_RUN';return summary
         directory=root/'sol144';paths=[root/'structure.bdf',*[directory/n for n in

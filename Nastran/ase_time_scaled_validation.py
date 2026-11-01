@@ -28,7 +28,7 @@ SCRATCH = 'D:/SCRATCH/MA37_ase_nearzero_aircraft'
 SCALE = 100.0
 
 
-def scaled_material(source):
+def scaled_material(source, scale=SCALE):
     """Replace only the unique MAT1 card, leaving all other bytes untouched."""
     model = _read_model(source)
     require(len(model.materials) == 1 and not model.masses, 'Unexpected material or lumped mass.')
@@ -54,8 +54,8 @@ def scaled_material(source):
     end = start+1
     while end < len(original) and original[end][:8].strip().startswith((b'*', b'+')):
         end += 1
-    material.e *= SCALE**2
-    material.g *= SCALE**2
+    material.e *= scale**2
+    material.g *= scale**2
     material.comment = ''
     scaled = material.write_card(size=16, is_double=True).encode('ascii')
     return b''.join(original[:start])+scaled+b''.join(original[end:])

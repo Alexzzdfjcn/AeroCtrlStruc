@@ -43,6 +43,7 @@
       8,
       10,
       12
-    ]
+    ],
+    "native_root_time_unit_seconds": 10
   }
 }

@@ -8,7 +8,7 @@ D:\anaconda3\envs\pyNastran\python.exe -X utf8 -B main.py --config project_confi
 D:\anaconda3\envs\pyNastran\python.exe -X utf8 -B main.py --config project_config_current_structure_15km_ase.json --run
 ```
 
-无`--run`只准备。带`--run`串行执行必要SOL144和两项单点SOL145，再进行后处理。
+无`--run`只准备。带`--run`串行执行必要SOL144、两项单点气动力导出、原生矩阵重放和独立原生根对照，再进行后处理。
 输入完全相同、原生正常完整并重新验收通过时复用本目录结果；不拿旧30 km矩阵或极点代替新工况。
 本入口目前不暴露`--postprocess-only`命令行选项。
 
@@ -31,12 +31,23 @@ D:\anaconda3\envs\pyNastran\python.exe -X utf8 -B main.py --config project_confi
 保持50阶MASS、自由—自由、无气动预载／热预应力、零结构阻尼。
 未变形线性算子加配平攻角／舵偏偏置，不建立变形切线结构。
 
-原生动力学使用100 s数值时间单位：E/G和动压数值乘10⁴，V及SHFSCL乘100。
-质量、几何、Mach和k不变；导出的物理矩阵／极点转回SI秒制。不手动置零或翻转刚体KHH。
+气动力导出使用100 s数值时间单位：E/G和动压数值乘10⁴，V及SHFSCL乘100。
+最终原生根对照使用10 s时间单位：E/G、KHH和动压数值乘100，V及SHFSCL乘10。
+质量、几何、Mach和k不变；交付矩阵／极点转回SI秒制。不手动置零或翻转刚体KHH。
 
 `ase_native/pk_reference`导出Qhh、原生PK极点及物理复振型；`control_export`增加一个无质量EPOINT，
 导出每rad升降舵Qhδ后退出，不求额外根。91个k样本含三个低频锚点；实际采用写卡回读值。
 两次原生的机体气动力块、质量、刚度及物理基底分别核对。
+
+首个含Qhh输出钩子的作业根未通过导出算子核验，不作为最终参考。
+`pk_operator_replay_time10`通过INPUTT4导入同一MHH/KHH/PHDH及91点Qhh，交由原生FA1求根；
+`pk_independent_time10`采用相同冻结MASS基底，重新生成ZONA51气动力，且不设置Qhh输出钩子。
+最终采用路径由摘要`ase.native_reference_case`指定，原生完成与ASE匹配分别记录。
+100 s与1 s矩阵重放仅用于解释近零根数值敏感性，未作为其他质量或飞行工况。
+`numerical_time_unit_check.csv`记录这些路径的根分类、矩阵及力残差；未通过路径保留实际原因。
+
+重放与独立对照使用缓冲／原始scratch设置及`D:/SCRATCH/MA37_current_15km_pk_replay`，
+不改动原始材料、质量或气动力。仅运行本工况必要的对照，不进行速度扫描。
 
 采用独立GRID训练／留出组重建当前SOL103到原生PK的50维变换。
 暂定IMU为有实际CBEAM支撑的GRID 11031272；20 Hz、阻尼比0.7、增益1的二阶执行机构为验证参数。
@@ -50,11 +61,12 @@ Roger候选为6／8／10／12个滞后根，训练和留出集选型后独立验
 
 ## 交付
 
-根目录唯一物理SI结构`structure.bdf`；静配平原生文件在`sol144`；两项ASE原生文件在`ase_native`对应目录。
+根目录唯一物理SI结构`structure.bdf`；静配平原生文件在`sol144`；ASE原生文件在`ase_native`对应阶段目录。
+100 s和10 s换单位结构文件为实际求解需要的INCLUDE，不作为额外物理模型。
 参数、原生气动力、基底与IMU映射、拟合及极点验收、NPZ/MAT矩阵、图和中文报告在`results_analysis`。
 通过时发布`ase_state_space`，未通过时保留`ase_state_space_candidate`及具体原因。
 大型原生文件仅本地保留。既有30 km、静气弹、颤振、ASE任务及采用关系保持原状。
 
 ```bat
-D:\anaconda3\envs\pyNastran\python.exe -X utf8 -B -m unittest tests.test_current_structure_flight tests.test_current_structure_ase tests.test_ase_ma4_1g_trim
+D:\anaconda3\envs\pyNastran\python.exe -X utf8 -B -m unittest tests.test_current_structure_flight tests.test_current_structure_ase tests.test_current_structure_pk_replay tests.test_ase_ma4_1g_trim tests.test_ase_time_scaled_validation
 ```

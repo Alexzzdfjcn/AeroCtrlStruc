@@ -14,15 +14,34 @@ from Nastran.trim_mean_reference import area_reference,write_mean_constraints
 
 
 class FlightTests(unittest.TestCase):
+    def test_failed_recheck_invalidates_public_model_without_deleting_candidate(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base=Path(folder);source=base/'source/local_bending_refined';source.mkdir(parents=True)
+            for name in ('main_sol103.bdf','main_sol103.f06','main_sol103.op2','structure.bdf'):
+                (source/name).write_bytes(b'protected fixture')
+            output=base/'output';analysis=output/'results_analysis';analysis.mkdir(parents=True)
+            for name in ('ase_state_space.npz','ase_state_space.mat','ase_state_space_candidate.npz'):
+                (analysis/name).write_bytes(b'old result fixture')
+            c=SimpleNamespace(base_dir=base,current_structure_15km_ase=dict(source_result_dir='source',analysis_stage='all',native_root_time_unit_seconds=10.))
+            with patch('Nastran.current_structure_flight.settings',return_value=(output,flight_state())),\
+                 patch('Nastran.current_structure_flight.prepare',side_effect=ValueError('changed source fixture')),\
+                 patch('Nastran.current_structure_flight.run_nastran') as solver:
+                result=run_flight(c,run_requested=True)
+            solver.assert_not_called();self.assertEqual(result['status'],'FAIL')
+            self.assertFalse((analysis/'ase_state_space.npz').exists());self.assertFalse((analysis/'ase_state_space.mat').exists())
+            self.assertTrue((analysis/'ase_state_space_candidate.npz').is_file())
+
     def test_prepare_only_never_submits_solver_and_preserves_source(self):
         with tempfile.TemporaryDirectory() as folder:
             base=Path(folder);source=base/'source/local_bending_refined';source.mkdir(parents=True)
             for name in ('main_sol103.bdf','main_sol103.f06','main_sol103.op2','structure.bdf'):
                 (source/name).write_bytes(b'protected fixture')
-            c=SimpleNamespace(base_dir=base,current_structure_15km_ase=dict(source_result_dir='source',analysis_stage='all'))
+            c=SimpleNamespace(base_dir=base,current_structure_15km_ase=dict(source_result_dir='source',analysis_stage='all',native_root_time_unit_seconds=10.))
             with patch('Nastran.current_structure_flight.settings',return_value=(base/'output',flight_state())),\
                  patch('Nastran.current_structure_flight.prepare',return_value={}),\
                  patch('Nastran.current_structure_ase.prepare_native') as native,\
+                 patch('Nastran.current_structure_pk_replay.prepare'),\
+                 patch('Nastran.current_structure_pk_replay.prepare_independent'),\
                  patch('Nastran.current_structure_flight.run_nastran') as solver:
                 result=run_flight(c)
             native.assert_called_once();solver.assert_not_called()

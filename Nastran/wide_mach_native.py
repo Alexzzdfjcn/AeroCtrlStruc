@@ -185,7 +185,7 @@ def structural_gaf(directory, mach, ks, transform):
     return np.stack(q), index
 
 
-def control_gaf(directory, mach, ks, common, baseline, expected):
+def control_gaf(directory, mach, ks, common, baseline, expected, *, reference_stiffness=None):
     """Remove the one massless input coordinate before aligning physical modes."""
     data = read_matrices(directory/'native_basis.op4')
     native.require({'MHH', 'KHH', 'PHDH', 'GDKI', 'GPIK', 'D1JE', 'D2JE', 'EPHI'} <= set(data),
@@ -208,6 +208,11 @@ def control_gaf(directory, mach, ks, common, baseline, expected):
     native.require(data['GDKI'].shape[1] == 50 and data['GPIK'].shape[0] == 50,
         'Aerodynamic projection does not use the 50 physical modes.')
     inverse = np.linalg.inv(transform)
+    stiffness_error = None
+    if reference_stiffness is not None:
+        stiffness_error = float(np.linalg.norm(inverse.T@data['KHH'][:50,:50]@inverse-reference_stiffness)
+                                /max(np.linalg.norm(reference_stiffness),1e-30))
+        native.require(stiffness_error <= 1e-5, 'Control export changed the structural modal stiffness.')
     index, columns, errors = matrix_index(directory, mach, ks), [], []
     for i, row in enumerate(index):
         q = read_matrices(row['native_file'])['QHH']
@@ -223,5 +228,6 @@ def control_gaf(directory, mach, ks, common, baseline, expected):
     projection = dict(aero_phi=data['GDKI']@inverse, force_projection=inverse.T@data['GPIK'],
         D1JE=data['D1JE'], D2JE=data['D2JE'], box_ids=np.array(expected['box_ids']))
     return column, projection, index, dict(status='PASS', basis_alignment_residual=residual,
-        structural_gaf_relative_error_max=max(errors), epoint_count=1, input_units='rad',
+        structural_gaf_relative_error_max=max(errors), stiffness_relative_error=stiffness_error,
+        epoint_count=1, input_units='rad',
         normalization='Q per unit dynamic pressure; D2JE uses half reference chord')
