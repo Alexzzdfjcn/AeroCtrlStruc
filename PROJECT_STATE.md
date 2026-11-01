@@ -1,5 +1,15 @@
 # AeroCtrlStruc 项目交接状态
 
+## 2026-11-01：MATLAB ASE性能指标与当前单点评估
+
+新增MATLAB独立入口`matlab/ase_performance/run_current_ase_performance.m`，配置`project_config_ase_performance_matlab.json`，固定输出`output/MA37_current_15km_ase_performance_matlab`。只读使用下节15 km／Ma4的602状态SI ASE；不修改结构、质量、原生结果或默认分析入口，本轮Nastran调用数为0。使用说明见`docs/ase_performance_matlab.md`。
+
+实现特征值速度／动压扫描、共同物理坐标分支跟踪与边界括区候选；模态控制／观测／逐I/O留数、严格稳定时的Gramian与HSV；完整内部状态负反馈、GM／PM／Ms及带内弹性峰值；真实阵风通道的Dryden增广协方差、RMS、舵角／舵速限制、GLA及优化g向量。缺输入保留NaN／Available=false；近重根与未分类根不伪造身份，未将候选括区称为已验证边界。
+
+当前单点MATLAB数值检查和来源保护通过：602状态、1输入、4输出，100个来源物理极点全部匹配，其中88弹性、10刚体相关、2个未分类实根。谱横坐标+0.0462079248582 s⁻¹，3个右半平面根均映射为刚体相关；最小弹性阻尼比6.334395907e−7，对应86.7820411 Hz，弹性极点最大实部−0.0003453941143 s⁻¹。完整系统不稳定，不计算有限无限时域Gramian或稳态随机响应。
+
+实际模型仍只有一个速度点；无控制器、无真实Bw／Dw和紊流参数，因此颤振／静发散速度、闭环裕度和实际RMS／GLA均未获得。当前结果状态`COMPLETED_WITH_SCOPE_LIMITATIONS`、`numericalStatus=PASS`、稳定性`UNSTABLE`；不能合并为工程稳定性通过。MATLAB R2026b及Control System Toolbox上37项解析与导出集成测试全部通过，checkcode无解析错误。保留来源PSHELL工程化、暂定IMU／执行机构和非完整6DOF参考点等适用范围。
+
 ## 2026-11-01：当前结构15 km／Ma4纵向1g配平与602状态ASE
 
 独立入口`current_structure_15km_ase`，配置`project_config_current_structure_15km_ase.json`；固定输出`output/MA37_current_structure_Ma4_15km_1g_ase`。只读继承下节`local_bending_refined`结构及50阶SOL103，材料自重23,373.610792997 kg；不继承90 t概念质量或旧配平／ASE矩阵。九升力面、7296 box和SPLINE／控制定义来自原内部板任务，仅复用几何，当前气动力重新计算。

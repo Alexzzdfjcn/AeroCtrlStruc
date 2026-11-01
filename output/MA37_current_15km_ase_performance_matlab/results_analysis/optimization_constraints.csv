@@ -1,0 +1,10 @@
+Constraint,ValueLEZero,Available,Satisfied
+spectral_abscissa,0.0462079248581529,1,0
+minimum_elastic_damping,-6.33439590713442e-07,1,1
+gain_margin,NaN,0,0
+phase_margin,NaN,0,0
+sensitivity_peak,NaN,0,0
+elastic_band_gain,NaN,0,0
+deflection_3sigma,NaN,0,0
+rate_3sigma,NaN,0,0
+flutter_improvement,NaN,0,0

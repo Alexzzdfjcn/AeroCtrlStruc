@@ -1,0 +1,15 @@
+{
+  "source_dir": "output/MA37_current_structure_Ma4_15km_1g_ase/results_analysis",
+  "output_dir": "output/MA37_current_15km_ase_performance_matlab",
+  "controller_file": "",
+  "gust_file": "",
+  "options": {
+    "sigmaRequired": 0,
+    "zetaRequired": 0,
+    "gainMarginDB": 6,
+    "phaseMarginDeg": 45,
+    "sensitivityPeak": 2,
+    "elasticPeakDB": -6,
+    "flutterImprovement": 0.2
+  }
+}
