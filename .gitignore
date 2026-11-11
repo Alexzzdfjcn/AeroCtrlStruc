@@ -12,3 +12,6 @@ output/
 
 # VSCode 配置文件
 .vscode/
+
+# 临时工作目录
+/tmp/

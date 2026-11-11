@@ -1,5 +1,96 @@
 # AeroCtrlStruc 项目交接状态
 
+## 2026-11-11 当前主分支采用 main
+
+用户已明确要求以当前 `codex/skin-flange-rbe3` 的内容作为 `main`，提交现有修改并推送到 GitHub，清理其他本地与远程分支。后续版本管理以 `main` 和 `origin/main` 为准，远程仓库为 `https://github.com/Alexzzdfjcn/AeroCtrlStruc`。既有日期记录中的旧分支与提交号用于追溯对应阶段。
+
+本轮提交范围包括 DOE 计算流程脚本和说明、MATLAB 六自由度代码及配置、项目流程约定和状态记录、已有缓存及历史输出删除。`/tmp/` 为工作簿生成依赖与预览的临时目录，按忽略规则在本地使用。
+
+## 2026-11-07 论文总流程采用与下一步工作
+
+用户指定的总流程是整篇论文的计算与建模依据。章节实施按文末更新的路线安排，第 2 章建平台并确定 `x_b*`，共享几何、气动和质量样本，第 3 章优先建立刚性气动／控制对照，第 4、5 章依次引入静气弹、动态 ASE 与闭环，第 6 章比较 `ΔJ`。旧大纲和日计划中的章号按制定日期理解。当前已核对的单点成果可复用于平台验证，尚缺 P3 八角点和中心点约束复核及基准冻结的记录。[论文总流程](E:/Project/PanxDissertation/大论文/大论文笔记本/气动-结构-控制一体化设计工作流程.md)
+
+**当前可复用的证据**
+
+- `local_bending_refined` 的采用质量为 23,373.610793 kg 结构自重。15 km／Ma4 的 SOL144 是纵向 1g 参考，602 状态 ASE 在该点通过数值核对。现有开环模型有 3 个右半平面极点，最大实部 +0.046208 s⁻¹。控制器文件未配置，单点未识别颤振边界。设计总质量和惯量还需确定机构、设备、燃料及任务载荷口径。[结构与配平／ASE 摘要](E:/Project/PanxDissertation/AeroCtrlStruc/output/MA37_current_structure_Ma4_15km_1g_ase/results_analysis/analysis_summary.json) · [ASE 性能摘要](E:/Project/PanxDissertation/AeroCtrlStruc/output/MA37_current_15km_ase_performance_matlab/results_analysis/analysis_summary.json)
+- 603 状态六自由度模型采用零推力、升降舵双脉冲。初始瞬时纵向平衡为 α＝1.951428°、δE＝−7.490111°。无操纵与双脉冲轨迹分别在 0.8990 s 和 0.9002 s 到达侧滑下界附近，下一积分子步将越过 −2°。90 个零舵偏工况与三个 ADB 已支持短时开环响应。实际舵效、全机角速度导数、横侧向平衡及闭环指标仍待核验。数值通过与工程适用范围分别保留。[六自由度结果](E:/Project/PanxDissertation/AeroCtrlStruc/output/MA37_current_Ma4_15km_sixdof_matlab/results_analysis/analysis_summary.json)
+- Ma4 原生 GAF 索引列出 91 个频点，最小折合频率为 `k=10⁻⁷`，索引未列 `k=0`。进入第 4 章时，应取得同一模态基底的静态算子并与 SOL144 独立对照。若用近零频样本或 RFA 静态极限作近似，记录其来源和静态误差。[原生频率索引](E:/Project/PanxDissertation/AeroCtrlStruc/output/MA37_current_structure_Ma4_15km_1g_ase/results_analysis/native_frequency_index.csv)
+- 当前源表在 `ModelDesign/Aerodynamic_calculation/CBAERO`，同名数据目录下的三个 ADB、网格和 Totl 文件可定位。`project_config_sixdof_matlab.json` 仍引用已不存在的 `ModelDesign/气动力计算/CBAERO`，重新准备输入或运行 MATLAB 前应更新该引用并核对来源。既有结果记录的原生完成日志状态为 `NOT_VERIFIED_NO_RUN_LOG`。[当前源表](E:/Project/PanxDissertation/ModelDesign/Aerodynamic_calculation/CBAERO/X37B_15km_zero_deflection_multi.xlsx) · [现用配置](E:/Project/PanxDissertation/AeroCtrlStruc/project_config_sixdof_matlab.json)
+
+**建议的接续顺序**
+
+1. 先完成 P0/P1 定义表，写明速域代表点 `(Ma,H,q,α范围)`、设计载荷、三个变形角的转轴／正向／边界、基准质量配置、舵面与评价约束。明确固定／变构共用的权重、控制自由度和 `ΔJ` 方向。在基准几何上验证零舵偏与一个舵偏的标签和参考系。
+2. 用已有 Ma4 结果验证数据接口。核查零侧滑时的侧力、滚转与偏航矩、几何对称性、法向和参考点。Ma4 原始 Totl 在 α＝1.506°、β＝0°、零舵偏时给出 `CFy=0.0017333447`、`CMz=-0.0003146534`。先在上述瞬时纵向参考邻域核对实际升降舵工况（P1）与全机角速度导数（P2）。侧滑扩域 P3 和减速 Mach 扩域 P4 取决于指标时间窗及实际轨迹。已有 107 行是候选补算清单。[补算工况表](E:/Project/PanxDissertation/AeroCtrlStruc/output/MA37_current_Ma4_15km_sixdof_matlab/results_analysis/supplementary_aero_cases.csv)
+3. 先交付单点第 3 章刚性参考模型。沿用同一刚体方程、质量和全机静气动，去除弹性反馈与弹性气动滞后，单独保留经核对的刚体动导数。在同一初态比较无操纵滑翔与升降舵双脉冲，用差分响应检验沿轨迹的局部线性模型，并核对力矩符号及横侧向残差，再在同一控制器结构、指令和舵限下评价跟踪与用舵。基准通过 P2/P3 后，共享 DOE 支撑第 3 章固定／变构比较。第 4、5 章接着做两种最优解的继承检验。
+
+## 2026-11-06：初始Ma4无推力六自由度与局部ASE时域仿真
+
+用户本轮已授权基于新刚性气动、既有ASE和SOL144构建MATLAB六自由度模型并仿真，明确选择“无推力滑翔，施加升降舵双脉冲”，并要求给出缺失气动的补算工况。下节2026-11-05的只读等待范围保留为历史交接记录，本节记录这次新授权及实际完成情况。
+
+独立入口`matlab/sixdof/run_current_sixdof.m`、配置`project_config_sixdof_matlab.json`，固定输出`output/MA37_current_Ma4_15km_sixdof_matlab`。准备脚本`scripts/prepare_current_sixdof_inputs.py`只读复用当前`local_bending_refined` BDF／OP2、15km/Ma4 ASE与SOL144静态参考；读取用户`ModelDesign/气动力计算/CBAERO/X37B_15km_zero_deflection_multi.xlsx`及三个既有ADB。90工况540个六分量逐项一致；全机壁面压力和剪切经守恒节点力／虚功投影到44阶弹性模态，积分重构最大系数差1.06521e-6，已有零舵偏机身分布激励已接入。原生正常结束日志未取得，保持独立的来源完成限制。
+
+模型为非线性六自由度刚体＋局部线性ASE双向耦合：13刚体积分状态、44阶弹性位移／速度、500力滞后和2舵机状态，共603状态。六阶模态刚体运动已由非线性刚体方程替代。质量采用23,373.610792997 kg结构自重和完整惯量；平地NED、四元数、常重力，推力0。刚性气动及分布激励随实际Ma／攻角／侧滑插值；弹性反馈仍为九升力面ZONA51，GAF冻结Ma4并按实际q及Cref/(2V)局部调度。原结构、默认入口和既有原生结果不改。
+
+最终初始瞬时纵向平衡为攻角1.951427811°、升降舵−7.490110877°，不是完整六自由度稳态配平；原SOL144的1.505603024°／−2.331019202°只作为来源参考。双脉冲为0.10～0.25s加0.1°、0.25～0.40s减0.1°，舵机沿用20Hz／ζ=0.7验证参数。无操纵对照实际0.8990s，双脉冲0.9002s；两者下一子步均将越过侧滑−2°而停止，未外推到配置请求的5s。双脉冲末Ma=3.885744458，高度14999.925806m；左右翼尖相对本次初始弹性形态的瞬态最大范数约5.292／7.426mm。
+
+数值状态`PASS`，总体`COMPLETED_WITH_AERODYNAMIC_DATA_GAPS`：原602矩阵重构差3.91536e-16，0.2ms／0.1ms步长对照最大尺度化差5.07542e-9，坐标／自由落体／无外矩／虚功检查通过，6个MATLAB文件Code Analyzer无条目。原SOL144静变形经GAF恢复的弹性反馈与监测值整体差约1.7127%，保留为静态恢复限制，不以偏置补偿。工程验证仍待实际非零舵偏、全机角速度导数、机身弹性气动反馈及跨Mach非定常核验；不据本轮短时趋势宣布真实稳定性。
+
+MAT／CSV／图及报告已回读，主报告`results_analysis/sixdof_report.md`，用法`docs/current_sixdof_matlab.md`。`supplementary_aero_cases.csv`列107行待算：P1实际舵偏29、P2角速度6、P3扩侧滑54、P4扩Mach18，尚未执行。下一项建议先补P1／P2并核查零侧滑残余侧力／偏航矩；任何新Nastran／CBAERO等求解仍需明确授权。本轮Nastran／CFD／CBAERO调用为0，既有38项MATLAB测试未重跑。分支`codex/skin-flange-rbe3`、HEAD`4527cef32745b274e1baa87d38790cc1bce3b223`不变；原1184项删除及既存未跟踪内容保留，未提交／推送。
+
+## 本次交接：MA37-20261105-ASE-RESPONSE-01
+
+更新时间：2026-11-05（Asia/Taipei）。本节记录本次恢复入口；以下旧日期段落保留为历史，旧402阶／30 km和其他质量版本不能替代本节602阶／15 km算例。
+
+| 字段 | 本次登记 |
+|---|---|
+| 交接编号 | `MA37-20261105-ASE-RESPONSE-01` |
+| 源任务 | `01a186bd-f565-7430-b4e9-0298a0feaaf8` |
+| 项目目录 | `E:/Project/PanxDissertation/AeroCtrlStruc`；local，同一项目原目录 |
+| 接手任务 | `01a1aaf7-5c1c-7c73-9d5b-7a4d8ef0b258`（local，同一原目录） |
+| 交接状态 | 已接手，等待用户下一步工作指令 |
+| 用户确认范围 | 先保存，再在同一原目录新建并打开接手任务；最终接续范围是读取本文件、核对当前成果与限制，然后等待用户下一步工作指令 |
+| 本轮第一步 | 只读核对本交接编号、目录／Git版本、当前结构和602状态ASE及MATLAB评估摘要，简短报告差异后等待 |
+| 修改权 | 本交接区的状态由接手任务维护，源任务只观察；接手方等待用户下一步工作指令，不推进研究计算 |
+| 求解／后台状态 | 本源任务没有待移交的运行作业；本次交接不启动求解、仿真或测试，不推断其他任务的运行状态 |
+
+用户本次同一消息先说“保存，先不要新建”，随后明确要求“同目录新建并继续”，最后限定“读取PROJECT_STATE.md，核对后等待”。据此按先保存、后创建的顺序执行，不能将“继续”解释为已批准时域仿真或控制器设计。
+
+接手只读核验回执已核对（2026-11-05）：`01a1aaf7-5c1c-7c73-9d5b-7a4d8ef0b258`确认同一原目录、交接编号、分支／HEAD和三份摘要一致，MAT／NPZ均可读取且A/B/C/D维数一致，索引、MATLAB入口和本机论文可访问，无阻止接续的差异。工作区1189条折叠统计比保存前多1条PROJECT_STATE修改，展开未跟踪目录的数量差异不构成模型差异。核验轮未改业务文件、未求解／仿真／测试。
+
+### 当前有效成果与证据
+
+- **结构与模态**：`output/MA37_skin_geometry_low_modes_sol103`，最终算例`local_bending_refined`。材料自重23,373.610792997 kg；50阶MASS（6刚体＋44弹性），原生／数值PASS，前15阶弹性8.747707～49.56632 Hz，无主导局部鼓包。主要记录：`results_analysis/analysis_summary.json`及`geometry_low_modes_report.md`。本版PSHELL局部弯曲比例×100，尾端×5000；最大机身轴线内缩0.101612529 m。它是工程化低阶动力学模型，未证明真实蒙皮强度、屈曲或接头准确性。
+- **15 km／Ma4纵向1g与ASE**：`output/MA37_current_structure_Ma4_15km_1g_ase`。读取其`results_analysis/analysis_summary.json`和`current_15km_trim_ase_report.md`。rho=0.194754892344 kg/m³，V=1180.277974036 m/s，q=135652.245002 Pa，攻角1.505603024°、升降舵−2.331019202°。垂向／俯仰平衡通过，左右副翼载荷差3.44665%超过2%判据，仍为纵向参考点，非完整六自由度飞行配平。
+- **已发布ASE矩阵**：上一目录`results_analysis/ase_state_space.mat`与`.npz`，A(602×602)、B(602×1)、C(4×602)、D(4×1)，SI秒制，50阶MASS基底及10组气动力滞后。52条代表根展开100个物理极点通过匹配。最终原生参考`ase_native/pk_independent_time10`；导出100 s、根参考10 s均为数值时间单位，交付矩阵已转回秒，不再额外乘这些尺度。`ASE_VALIDATED`只表示该线性算子的数值重构通过，不表示全机／闭环稳定。
+- **输入输出及可复用数据**：`state_index.csv`和`input_output_index.csv`分别规定状态及I/O，Python极点CSV索引从0开始，MATLAB状态索引从1开始。唯一输入为升降舵指令增量（rad）；4输出为暂定IMU俯仰角速度（rad/s）、BASIC Z加速度（m/s²）、舵角增量（rad）和舵速（rad/s）。20 Hz／ζ=0.7／增益1的二阶舵机、IMU位置均为验证假设。`ase_state_space.npz`另含mass／stiffness／effective_mass／coefficients／beta及87个k样本；`native_generalized_aerodynamics.npz`保存91点Qhh、Qhdelta等；`basis_and_sensor_mapping.npz`保存基底及暂定IMU转换。MAT文件只导出A/B/C/D与参考点等字段。
+- **MATLAB性能程序**：`matlab/ase_performance/run_current_ase_performance.m`，配置`project_config_ase_performance_matlab.json`，说明`docs/ase_performance_matlab.md`，固定输出`output/MA37_current_15km_ase_performance_matlab/results_analysis`。四类指标和优化接口已实现；2026-11-01记录38项MATLAB解析／导出测试通过，本次仅核对既有记录，不重跑。摘要`numericalStatus=PASS`、`COMPLETED_WITH_SCOPE_LIMITATIONS`；σmax=+0.0462079248582 s⁻¹，3个右半平面根均映射为刚体相关，最小弹性阻尼比6.334395907e−7，对应86.7820411 Hz。100个物理极点中88弹性、10刚体相关、2个实根未分类。当前只有单速度点，没有实际控制器和真实阵风Bw／Dw；边界、闭环裕度及RMS／GLA尚未获得。缺项保持NaN／Available=false。
+
+相关程序和配置仅作定位，接手核验不执行main.py、不调用MATLAB入口、不重跑测试。程序入口与限制另见`docs/current_structure_15km_ase.md`。默认入口和旧30 km／颤振任务采用关系保持；简化梁板与90 t版本留存为独立支线，非本轮ASE来源，其原生完成状态不在本次核对范围。
+
+### 2026-11-02文献阅读与差距分析（已完成分析，尚未实施响应仿真）
+
+本机可访问原文：`E:/Downloads/Aeroservoelastic_modeling_and_analysis_of_a_six-DOF_hypersonic_flight_vehicle.pdf`，12页，DOI 10.1177/0954410015606167。该文2016年卷期，分析重点为PDF第6～10页、式20～37及图4～7。资料在本机Downloads中，不是仅存在于旧聊天的附件；跨机器使用需另行传输。
+
+- 图4／5是固定工况舵偏激起的弹性响应与频响；图4给30 km、Ma5、攻角28°、舵命令1°，横轴Time(0.1s)，0～100对应0～10 s。其表2六个根属于式35的三个弹性模态子系统，不能与本机全部602极点直接等同比较。
+- 图6是带刚体运动学、重力和状态相关气动力的六自由度非线性闭环飞行响应。论文按平地、发动机关闭条件，刚体12状态加弹性／舵机；本机六阶刚体模态提供运动基底，不等于已具备该非线性飞行动力学。不得简单在现有602状态上再拼接重复刚体自由度。
+- 图7是第30秒给第一广义力50%扰动后，六分量气动力／力矩的有／无扰动比较，不是开／闭环比较，也不是Dryden阵风。将来需明确加性／乘性扰动、非零参考广义力、归一化和恢复矩阵；不能对零增量直接乘50%。
+- 论文使用逆系统高增益角速度／气动角双回路，不能直接照搬增益。论文舵机为二阶再串联20/(s+20)的三阶模型，该20为s⁻¹，非本机20 Hz。论文只保留三个机身纵向弯曲模态，本机保留全机44阶弹性，展示时按物理身份及激励／观测能力选择，不机械选前三阶或按其模态坐标幅值校准。
+- 首版固定工况开环有限时域响应可利用现有矩阵，保留实际正增长根；拟补模态及代表点位移／扭转输出，检查当前B/C下不稳定根的可稳定性和可检测性。闭环尚缺控制器／指令／限制；广义力实验尚缺B_N与力／力矩恢复。全六自由度还需完整飞行动力学、当前构型的全机六分量气动（尤其机身／完整阻力）、多舵面效能与控制分配、完整质量和初始条件。已有CBAERO／其他任务数据需先核对覆盖范围，不能将其存在视为已经接入本模型。
+
+### 版本、工作区和当前授权
+
+- 分支`codex/skin-flange-rbe3`，HEAD=`4527cef32745b274e1baa87d38790cc1bce3b223`；上一主体提交`7760a61`。本地`origin/codex/skin-flange-rbe3`记录相同，本次未联网刷新远程，也不提交／推送Git。
+- 本次写交接前，工作区有1188条记录：1184项删除、4项未跟踪，主要是既存缓存／历史输出删除和未跟踪文档、results_analysis及tmp目录；本次PROJECT_STATE.md修改另计。保留实际工作区，不reset／clean／checkout、重建缓存或纳入其他任务改动；以当前git status为准。
+- 用户此前允许本地／远程Git版本管理，但本次交接本身不触发Git操作。原生文件与历史成果保持。无新的求解、控制设计、优化、气动生成或论文阶段恢复授权。
+
+### 接手核验与后续边界
+
+1. 在上述同一原目录读取现行AGENTS.md及本交接区，确认编号、路径、Git分支／HEAD及未提交状态。
+2. 只读核对三份摘要、矩阵及I/O索引的存在和必要维数／状态，确认论文可访问。无需重复原生验收或重新计算特征值；发现差异如实报告，不修模型或补算。
+3. 返回核验结论、非阻塞差异和拟议第一步。本轮用户要求是核对后等待，不能将下一段建议当作执行指令。
+4. 源任务完成接手登记并发出继续指令后，接手方仅更新本交接区为“已接手，等待用户下一步工作指令”，报告已核对后停止；源任务自此只观察。
+
+候选下一项研究工作是“当前15 km／Ma4单点开环时域响应与控制可实现性检查”，之后才是闭环、广义力扰动对照和全六自由度扩展。上述均为Agent建议，尚未获本轮实施授权。
 ## 2026-11-01：MATLAB ASE性能指标与当前单点评估
 
 新增MATLAB独立入口`matlab/ase_performance/run_current_ase_performance.m`，配置`project_config_ase_performance_matlab.json`，固定输出`output/MA37_current_15km_ase_performance_matlab`。只读使用下节15 km／Ma4的602状态SI ASE；不修改结构、质量、原生结果或默认分析入口，本轮Nastran调用数为0。使用说明见`docs/ase_performance_matlab.md`。

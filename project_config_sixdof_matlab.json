@@ -1,0 +1,19 @@
+{
+  "output_dir": "output/MA37_current_Ma4_15km_sixdof_matlab",
+  "source_dir": "output/MA37_current_structure_Ma4_15km_1g_ase/results_analysis",
+  "rigid_aerodynamics_file": "E:/Project/PanxDissertation/ModelDesign/气动力计算/CBAERO/X37B_15km_zero_deflection_multi.xlsx",
+  "initial_mach": 4.0,
+  "initial_altitude_m": 15000,
+  "thrust_n": 0,
+  "duration_s": 5,
+  "step_s": 0.0002,
+  "output_interval_s": 0.001,
+  "doublet_start_s": 0.1,
+  "doublet_half_width_s": 0.15,
+  "doublet_amplitude_deg": 0.1,
+  "actuator_frequency_hz": 20,
+  "actuator_damping_ratio": 0.7,
+  "elevator_limit_deg": 30,
+  "local_altitude_limit_m": 100,
+  "numerical_comparison_limit": 0.001
+}
