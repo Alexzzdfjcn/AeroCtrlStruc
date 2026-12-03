@@ -12,28 +12,46 @@ import sys
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from extract_cbaero_coefficients import (COEFFICIENTS, EXTRA_HEADERS, SUCCESS,
-    extract_project, load_completion_records)
+    extract_project, load_completion_records, MASS_KG)
 from max37b_common import (DATA_DIR, DEFAULT_DOE, DEFAULT_ROOT, MORPH_COLUMNS,
     OUTPUT_HEADERS, integer, number, parameter_key, read_shapes, read_table,
     record_stage, reject_input_overwrite)
 from prepare_max37b_cbaero import project_tag
-from prepare_max37b_delta import DEFAULT_DELTA, DEFAULT_COEFFICIENTS, VARIANTS, read_trim_points
+from prepare_max37b_delta import DEFAULT_DELTA, DEFAULT_COEFFICIENTS, VARIANTS, read_trim_points, cg_text
 
 RUNTIME = Path.home()/".cache/codex-runtimes/codex-primary-runtime/dependencies"
 IDENTIFIER = "MAX37B_DELTA_COEFFICIENTS_V1"
 
+
+def preparation_settings(root):
+    path = root/"results_analysis/delta_preparation.json"
+    if not path.is_file():
+        return dict(mass_kg=MASS_KG, cg_basic_m=[0.0, 0.0, 0.0])
+    settings = json.loads(path.read_text(encoding="utf-8"))
+    if settings.get("stage") != "MAX37B_DELTA_PREPARATION":
+        raise ValueError(f"舵偏准备记录类型不正确：{path}")
+    return settings
+
 # 两个数据导出入口共用；构建器、JSON、预览及导出旁车均只存在于临时目录。
 BUILDER = r'''
 import fs from 'node:fs/promises';
-import {Workbook, SpreadsheetFile} from '@oai/artifact-tool';
+import {FileBlob, Workbook, SpreadsheetFile} from '@oai/artifact-tool';
 const [payload, output, preview] = process.argv.slice(2);
 const data = JSON.parse(await fs.readFile(payload,'utf8'));
-const wb = Workbook.create();
+const wb = data.template ? await SpreadsheetFile.importXlsx(await FileBlob.load(data.template)) : Workbook.create();
 function col(n) {let s='';for(;n;n=Math.floor((n-1)/26))s=String.fromCharCode(65+(n-1)%26)+s;return s;}
 for (const item of data.sheets) {
-  const sh=wb.worksheets.add(item.name), end=item.rows.length+1, last=col(item.headers.length);
+  const sh=data.template ? wb.worksheets.getItem(item.name) : wb.worksheets.add(item.name);
+  const end=item.rows.length+1, last=col(item.headers.length);
   const range=sh.getRange(`A1:${last}${end}`);
   range.values=[item.headers,...item.rows];
+  if(data.template) {
+    const [rows, columns]=data.freezePanes[item.name];
+    sh.freezePanes.unfreeze();
+    if(rows) sh.freezePanes.freezeRows(rows);
+    if(columns) sh.freezePanes.freezeColumns(columns);
+    continue;
+  }
   range.format.font={name:'Arial',size:10};
   range.format.rowHeight=21;
   range.format.verticalAlignment='center';
@@ -42,6 +60,10 @@ for (const item of data.sheets) {
   sh.getRange(`A1:${last}1`).format.wrapText=true;
   sh.getRange(`A1:${last}1`).format.horizontalAlignment='center';
   sh.getRange(`A1:${last}1`).format.rowHeight=40;
+  if(item.wrapText && end>1) {
+    sh.getRange(`A2:${last}${end}`).format.wrapText=true;
+    sh.getRange(`A2:${last}${end}`).format.rowHeight=42;
+  }
   for (let i=0;i<item.headers.length;i++) {
     const h=item.headers[i], c=col(i+1);
     const text=item.rows.some(r=>typeof r[i]==='string');
@@ -49,7 +71,7 @@ for (const item of data.sheets) {
     sh.getRange(`${c}1:${c}${end}`).format.columnWidth=width;
     if(end>1) {
       const body=sh.getRange(`${c}2:${c}${end}`);
-      body.setNumberFormat(text?'@':(/序号|行数|项目数|已提取/.test(h)?'0':'0.0000000000'));
+      body.setNumberFormat(item.numberFormats?.[i]??(text?'@':(/序号|行数|项目数|已提取/.test(h)?'0':'0.0000000000')));
       body.format.horizontalAlignment=text?'left':'right';
     }
   }
@@ -94,7 +116,7 @@ def book_matches(path, sheets):
         book.close()
 
 
-def write_book(output, sheets, sources, preview=None):
+def write_book(output, sheets, sources, preview=None, template=None):
     """Artifact Tool 导出，完整回读后原子改名；重复执行仅复用一致内容。"""
     output = Path(output).resolve()
     reject_input_overwrite(output, sources)
@@ -108,6 +130,17 @@ def write_book(output, sheets, sources, preview=None):
     node, modules = RUNTIME/"node/bin/node.exe", RUNTIME/"node/node_modules"
     if not node.is_file() or not (modules/"@oai/artifact-tool").is_dir():
         raise FileNotFoundError(f"缺少 Artifact Tool 导出运行库：{RUNTIME}")
+    freeze_panes = {}
+    if template:
+        from openpyxl import load_workbook
+        from openpyxl.utils.cell import coordinate_to_tuple
+        book = load_workbook(template)
+        try:
+            for sheet in book:
+                row, column = coordinate_to_tuple(sheet.freeze_panes or "A1")
+                freeze_panes[sheet.title] = [row-1, column-1]
+        finally:
+            book.close()
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
@@ -117,7 +150,8 @@ def write_book(output, sheets, sources, preview=None):
             subprocess.run([cmd, "/d", "/c", "mklink", "/J", str(folder/"node_modules"), str(modules)],
                            capture_output=True, check=True)
             (folder/"build.mjs").write_text(BUILDER, encoding="utf-8")
-            (folder/"data.json").write_text(json.dumps(dict(sheets=sheets), ensure_ascii=False, allow_nan=False), encoding="utf-8")
+            (folder/"data.json").write_text(json.dumps(dict(sheets=sheets, template=str(template) if template else None,
+                freezePanes=freeze_panes), ensure_ascii=False, allow_nan=False), encoding="utf-8")
             with NamedTemporaryFile(dir=output.parent, prefix=".max37b_coefficients_", suffix=".xlsx", delete=False) as stream:
                 temporary = Path(stream.name)
             subprocess.run([str(node), str(folder/"build.mjs"), str(folder/"data.json"), str(temporary),
@@ -151,7 +185,8 @@ def variant_mesh(shape, root, variant, de, da):
 
 def collect(root, conditions, doe, zero_root, zero_conditions, zero_coefficients):
     shapes = read_shapes(doe, zero_root)
-    points = read_trim_points(shapes, zero_conditions, zero_coefficients)
+    settings = preparation_settings(root)
+    points = read_trim_points(shapes, zero_conditions, zero_coefficients, settings["mass_kg"], settings["cg_basic_m"])
     lookup = {s["key"]: s for s in shapes}
     variants = {(de, da): (name, de, da) for name, de, da in VARIANTS}
     references = {(s["id"], p["height_km"], p["mach"]): p for s in shapes for p in points[s["name"]]}
@@ -180,7 +215,7 @@ def collect(root, conditions, doe, zero_root, zero_conditions, zero_coefficients
             raise ValueError(f"工况未匹配零舵偏参考点或重复：{identity}")
         identities.add(identity)
         expected = [serial, *shape["parameters"], point["sref"], point["cref"], point["bref"],
-                    "(0.0, 0.0, 0.0)", height, point["rho"], point["sound_speed"], mach,
+                    cg_text(point["cg_m"]), height, point["rho"], point["sound_speed"], mach,
                     point["q_kpa"], point["alpha_deg"], 0.0, de, da]
         for column, value in zip(OUTPUT_HEADERS, expected):
             valid = str(row[column]).replace(" ", "") == value.replace(" ", "") if column == "CG" else same_value(row[column], value)
@@ -232,13 +267,15 @@ def main(argv=None):
         print(f"[读取] 舵偏结果：{root}", flush=True)
         rows, reports = collect(root, conditions, doe, zero_root, zero_conditions, zero_coefficients)
         complete = sum(row[-2] == SUCCESS for row in rows)
+        settings = preparation_settings(root)
         notes = [
             ["标识", IDENTIFIER], ["工况表", str(conditions)], ["原DOE", str(doe)],
             ["零舵偏系数", str(zero_coefficients)], ["结果根目录", str(root)],
             ["状态", "COMPLETED" if complete == len(rows) else "PARTIAL"],
             ["已提取/计划行数", f"{complete}/{len(rows)}"],
             ["数据", "CL/CD/CS 与 CFx/CFy/CFz/CMx/CMy/CMz，均取原生 Totl.dat，无量纲，原符号保留"],
-            ["alpha_trim", "继承零舵偏、β=0、固定质量23373.610793 kg的1g升力平衡攻角；等于本行Alpha；未对舵偏后构型重新配平"],
+            ["alpha_trim", f"按准备记录质量{settings['mass_kg']:.17g} kg，由零舵偏β=0的原CL曲线重算1g升力平衡攻角；等于本行Alpha；未对舵偏后构型重新配平"],
+            ["力矩参考点", f"BASIC系rCGBASIC={cg_text(settings['cg_basic_m'])}m；与工况表、项目主控逐项核对"],
             ["舵偏", "升降舵±15deg；副翼+10deg定义为左+10、右−10；变形量与DEF及项目MSH核对"],
             ["验收", "逐项目重查正常完成记录、输入/输出一致性、结束标记、当前stackdump、有限系数和ADB；历史失败归档不参与读取"],
             ["使用边界", "输出检查通过不代表气动工程精度已验证；没有启动求解器"]]
@@ -248,6 +285,7 @@ def main(argv=None):
         write_book(output, sheets, (conditions, doe, zero_coefficients, zero_conditions))
         summary = dict(stage=IDENTIFIER, state="COMPLETED" if complete == len(rows) else "PARTIAL",
                        project_count=len(reports), row_count=len(rows), extracted_count=complete,
+                       mass_kg=settings["mass_kg"], cg_basic_m=settings["cg_basic_m"],
                        output=str(output), failed_projects=[r[1:] for r in reports if r[2] != SUCCESS])
         (output.parent/"delta_extraction_summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
         description = output.parent/"文件说明.txt"

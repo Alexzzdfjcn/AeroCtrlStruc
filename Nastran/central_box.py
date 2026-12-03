@@ -13,6 +13,31 @@ from mesh.mesh_data import BeamElement, BeamNode, InternalShellElement, Rbe3Conn
 from Nastran.fuselage_box import _pslg_mesh
 
 
+def _node_patch_segments(vertices, segments):
+    """Split crossing/overlapping constraints before passing a planar patch to Triangle."""
+    import shapely
+    from shapely.geometry import LineString
+
+    network = shapely.union_all([LineString([vertices[a], vertices[b]]) for a, b in segments],
+                               grid_size=1e-8)
+    points = list(vertices)
+    registry = {tuple(np.round(point, 8)): i for i, point in enumerate(points)}
+    edges = set()
+    for line in shapely.get_parts(network):
+        coords = list(line.coords)
+        for a, b in zip(coords, coords[1:]):
+            ids = []
+            for point in (a, b):
+                key = tuple(np.round(point, 8))
+                if key not in registry:
+                    registry[key] = len(points)
+                    points.append(point)
+                ids.append(registry[key])
+            if ids[0] != ids[1]:
+                edges.add(tuple(sorted(ids)))
+    return np.asarray(points), np.asarray(sorted(edges))
+
+
 def clean_central_junctions(model, *, refine=True, config=None):
     """Merge numerical junction duplicates without changing external geometry."""
     selected = {n for e in model.internal_shell_elements if e.component_name in {
@@ -64,6 +89,7 @@ def clean_central_junctions(model, *, refine=True, config=None):
         model.fuselage_frame_nodes_by_component[owner]=[[aliases.get(n,n) for n in row] for row in rows]
     for owner,elements in model.fuselage_support_element_ids_by_component.items():
         model.fuselage_support_element_ids_by_component[owner]=[e for e in elements if e not in removed]
+    model.wing_box_flange_nodes = {aliases.get(n, n): value for n, value in model.wing_box_flange_nodes.items()}
     model.longitudinal_box_intersection_ids=sorted({aliases[n] for n in model.longitudinal_box_intersection_ids})
     owners=defaultdict(set)
     for nid,values in model.internal_node_owner_components.items():owners[aliases.get(nid,nid)].update(values)
@@ -230,7 +256,8 @@ def improve_central_panel_quality(model):
                     segments.extend(zip(sequence, sequence[1:]+sequence[:1]))
                 holes.extend(tuple(Polygon(ring).representative_point().coords)[0]
                              for ring in polygon.interiors)
-            data = {'vertices': np.asarray(vertex_list), 'segments': np.asarray(segments)}
+            vertices, segments = _node_patch_segments(vertex_list, segments)
+            data = {'vertices': vertices, 'segments': segments}
             if holes:
                 data['holes'] = np.asarray(holes)
             refined = triangle.triangulate(data, 'pq30S20000Q')
@@ -583,104 +610,288 @@ def refine_tail_carrythrough(model, config, mesh=None):
 
 
 def fit_tail_carrythrough_facets(model, surface, config):
-    """Subdivide bowed intersection regions instead of moving existing shared nodes."""
-    role = 'internal_horizontal_tail_root_carrythrough_web'
-    nodes = {n.nid: n for n in model.beam_nodes}
-    registry = {tuple(np.round(n.xyz, 8)): n.nid for n in model.beam_nodes}
-    next_nid = max(nodes)+1
-    next_eid = max(e.eid for e in model.internal_shell_elements+model.beam_elements)+1
-    longitudinal, lateral, vertical = surface.axes
-    clearance = max(getattr(config, 'internal_structure_min_clearance', .005), .006)
-    for iteration in range(8):
-        # Conforming retriangulation can insert a boundary node using a planar
-        # interpolation across a curved body/fin junction. Update that shared
-        # GRID (and all incident panels) before checking the facets themselves.
-        boundary_ids = {n for e in model.internal_shell_elements if e.component_name == role
-                        for n in e.node_ids}
-        for nid in sorted(boundary_ids):
-            point = np.asarray(nodes[nid].xyz).copy()
-            if surface.margin(point) >= -.0005:
-                continue
-            values = []
-            for p, q in surface.segments(point[longitudinal]):
-                if abs(q[0]-p[0]) < 1e-12:
-                    continue
-                t = (point[lateral]-p[0])/(q[0]-p[0])
-                if -1e-8 <= t <= 1+1e-8:
-                    values.append(float(p[1]+t*(q[1]-p[1])))
-            values = sorted({round(z, 8) for z in values})
-            if not values:
-                raise ValueError('Tail junction has no containing surface interval.')
-            bottom, top = min(zip(values[::2], values[1::2]), key=lambda interval:
-                max(interval[0]-point[vertical], point[vertical]-interval[1], 0.))
-            inset = min(clearance, .1*(top-bottom))
-            point[vertical] = np.clip(point[vertical], bottom+inset, top-inset)
-            nodes[nid].xyz = tuple(point)
-        marked = set()
-        for e in model.internal_shell_elements:
-            if e.component_name != role:
-                continue
-            p = np.asarray([nodes[n].xyz for n in e.node_ids])
-            samples = [(a+b)/2 for a,b in zip(p, np.roll(p, -1, axis=0))]+[p.mean(axis=0)]
-            if min(surface.margin(point) for point in samples) < -.0005:
-                marked.update(tuple(sorted(edge)) for edge in zip(e.node_ids, e.node_ids[1:]+e.node_ids[:1]))
-        if not marked:
+    """Fit shared internal vertices when a facet bridges a concave surface recess."""
+    nodes = {node.nid: np.asarray(node.xyz) for node in model.beam_nodes}
+    for element in model.internal_shell_elements:
+        if element.component_name != 'internal_horizontal_tail_root_carrythrough_web':
+            continue
+        points = np.asarray([nodes[nid] for nid in element.node_ids])
+        samples = list(points)+[(a+b)/2 for a, b in zip(points, np.roll(points, -1, axis=0))]
+        samples.append(points.mean(axis=0))
+        if any(surface.margin(point) < -.0005 for point in samples):
+            clearance = max(getattr(config, 'internal_structure_min_clearance', .005), .006)
+            metrics = _fit_tail_carrythrough_vertices(model, surface, clearance)
+            model.internal_structure_station_rows.append(
+                dict(structure_kind='tail_carrythrough_vertex_fit', **metrics))
             return
-        midpoints = {}
-        for a,b in sorted(marked):
-            point = (np.asarray(nodes[a].xyz)+nodes[b].xyz)/2
-            if surface.margin(point) < .003:
-                values = []
-                for p,q in surface.segments(point[longitudinal]):
-                    if abs(q[0]-p[0]) < 1e-12:
-                        continue
-                    t = (point[lateral]-p[0])/(q[0]-p[0])
-                    if -1e-8 <= t <= 1+1e-8:
-                        values.append(float(p[1]+t*(q[1]-p[1])))
-                values = sorted({round(z,8) for z in values})
-                bottom,top = min(zip(values[::2],values[1::2]), key=lambda interval:
-                    max(interval[0]-point[vertical],point[vertical]-interval[1],0.))
-                point[vertical] = np.clip(point[vertical],bottom+clearance,top-clearance)
-            key = tuple(np.round(point,8))
-            if key not in registry:
-                value = BeamNode(next_nid,tuple(point),role+'_grid',0)
-                model.beam_nodes.append(value);nodes[next_nid]=value;registry[key]=next_nid
-                model.internal_node_owner_components[next_nid]=['fuselage','l_tail' if point[lateral]<0 else 'r_tail']
-                next_nid+=1
-            midpoints[(a,b)]=registry[key]
-        panels = []
-        for e in model.internal_shell_elements:
-            vertices = e.node_ids
-            mids = [midpoints.get(tuple(sorted(edge))) for edge in zip(vertices,vertices[1:]+vertices[:1])]
-            count = sum(n is not None for n in mids)
-            if not count:
-                panels.append(e);continue
-            if count == 3:
-                a,b,c=vertices;ab,bc,ca=mids
-                triangles=[[a,ab,ca],[ab,b,bc],[ca,bc,c],[ab,bc,ca]]
-            elif count == 1:
-                i=next(i for i,n in enumerate(mids) if n is not None)
-                a,b,c=vertices[i],vertices[(i+1)%3],vertices[(i+2)%3]
-                triangles=[[a,mids[i],c],[mids[i],b,c]]
+
+
+def _fit_tail_carrythrough_vertices(model, surface, clearance):
+    """Minimize vertical GRID changes with true-section constraints at facet samples."""
+    from scipy.optimize import linprog
+    from scipy.sparse import coo_matrix, csr_matrix, eye, hstack, vstack
+
+    role = 'internal_horizontal_tail_root_carrythrough_web'
+    facets = [element for element in model.internal_shell_elements if element.component_name == role]
+    nodes = {node.nid: node for node in model.beam_nodes}
+    ids = sorted({nid for element in facets for nid in element.node_ids})
+    index = {nid: column for column, nid in enumerate(ids)}
+    longitudinal, lateral, vertical = surface.axes
+    samples = [((nid,), (1.,)) for nid in ids]
+    edges = {tuple(sorted(edge)) for element in facets
+             for edge in zip(element.node_ids, element.node_ids[1:]+element.node_ids[:1])}
+    samples.extend((edge, (.5, .5)) for edge in sorted(edges))
+    samples.extend((element.node_ids, (1/3, 1/3, 1/3)) for element in facets)
+    rows, columns, coefficients, lower, upper = [], [], [], [], []
+    for row, (vertices, weights) in enumerate(samples):
+        point = sum(weight*np.asarray(nodes[nid].xyz) for nid, weight in zip(vertices, weights))
+        heights = []
+        for a, b in surface.segments(point[longitudinal]):
+            if abs(b[0]-a[0]) < 1e-12:
+                continue
+            fraction = (point[lateral]-a[0])/(b[0]-a[0])
+            if -1e-8 <= fraction <= 1+1e-8:
+                heights.append(float(a[1]+fraction*(b[1]-a[1])))
+        heights = sorted({round(value, 8) for value in heights})
+        intervals = list(zip(heights[::2], heights[1::2]))
+        if not intervals:
+            raise ValueError(f'Tail facet has no containing surface interval at {point.tolist()}.')
+        bottom, top = min(intervals, key=lambda interval:
+            max(interval[0]-point[vertical], point[vertical]-interval[1], 0.))
+        inset = min(clearance, .1*(top-bottom))
+        lower.append(bottom+inset)
+        upper.append(top-inset)
+        for nid, weight in zip(vertices, weights):
+            rows.append(row)
+            columns.append(index[nid])
+            coefficients.append(weight)
+    matrix = coo_matrix((coefficients, (rows, columns)), shape=(len(samples), len(ids))).tocsr()
+    zero = csr_matrix(matrix.shape)
+    identity = eye(len(ids), format='csr')
+    original = np.asarray([nodes[nid].xyz for nid in ids])
+    heights = original[:, vertical]
+    # Auxiliary nonnegative displacements express the L1 change from this mesh.
+    constraints = vstack([hstack([matrix, zero]), hstack([-matrix, zero]),
+                          hstack([identity, -identity]), hstack([-identity, -identity])], format='csr')
+    limits = np.r_[upper, -np.asarray(lower), heights, -heights]
+    result = linprog(np.r_[np.zeros(len(ids)), np.ones(len(ids))], A_ub=constraints, b_ub=limits,
+                     bounds=[(None, None)]*len(ids)+[(0., None)]*len(ids), method='highs')
+    if not result.success:
+        raise ValueError(f'Tail facet section fit failed: {result.message}')
+    fitted = original.copy()
+    fitted[:, vertical] = result.x[:len(ids)]
+    minimum_margin = min(surface.margin(sum(weight*fitted[index[nid]]
+                         for nid, weight in zip(vertices, weights))) for vertices, weights in samples)
+    points = fitted[[[index[nid] for nid in element.node_ids] for element in facets]]
+    areas = np.linalg.norm(np.cross(points[:, 1]-points[:, 0], points[:, 2]-points[:, 0]), axis=1)/2
+    if minimum_margin < -.0005 or np.any(areas <= 1e-10):
+        raise ValueError('Tail facet fit failed the surface or nondegenerate-area check.')
+    for nid, point in zip(ids, fitted):
+        nodes[nid].xyz = tuple(point)
+    changes = np.abs(fitted[:, vertical]-heights)
+    return dict(status='PASS', adjusted_nodes=int(np.count_nonzero(changes > 1e-8)),
+                maximum_vertical_change_m=float(changes.max()), minimum_margin_m=float(minimum_margin))
+
+
+def conform_tail_stiffeners(model):
+    """Embed final fitted tail-shell junctions in their existing stiffener lines."""
+    role = 'internal_horizontal_tail_root_carrythrough_stringer'
+    web = 'internal_horizontal_tail_root_carrythrough_web'
+    beams = [e for e in model.beam_elements if e.component_name == role]
+    result = dict(embedded_shell_grids=0, merged_junction_grids=0, split_stiffeners=0, split_shell_facets=0,
+                  maximum_junction_offset_m=0.)
+    if not beams:
+        return result
+    nodes = {n.nid: n for n in model.beam_nodes}
+    ids = sorted({n for e in model.internal_shell_elements if e.component_name == web for n in e.node_ids})
+    points = np.asarray([nodes[n].xyz for n in ids])
+    tree = cKDTree(points)
+    references = {c.refgrid for c in model.modal_rbe3_connections}
+    aliases = tail_boundary_aliases({n: node.xyz for n, node in nodes.items()},
+        [(e.eid, e.node_ids) for e in model.internal_shell_elements if e.component_name == web], references)
+    sequences = {}
+    # This bound covers the five-decimal section registry and final facet fit;
+    # it is restricted to known stiffener traces, not a global GRID merge.
+    tolerance = 2e-5
+    for beam in beams:
+        a, b = np.asarray(nodes[beam.ga].xyz), np.asarray(nodes[beam.gb].xyz)
+        direction = b-a
+        length = np.linalg.norm(direction)
+        sequence = [(0., beam.ga), (1., beam.gb)]
+        for i in tree.query_ball_point((a+b)/2, length/2+tolerance):
+            fraction = float(np.dot(points[i]-a, direction)/np.dot(direction, direction))
+            distance = np.linalg.norm(points[i]-a-fraction*direction)
+            if 1e-6 < fraction*length < length-1e-6 and distance <= tolerance:
+                sequence.append((fraction, ids[i]))
+                result['maximum_junction_offset_m'] = max(result['maximum_junction_offset_m'], float(distance))
+        sequence.sort()
+        unique = []
+        for fraction, nid in sequence:
+            if unique and (fraction-unique[-1][0])*length < 1e-7:
+                old = unique[-1][1]
+                if old in references and nid in references:
+                    raise ValueError('A tail junction has conflicting dependent GRID points.')
+                keep, drop = sorted((old, nid), key=lambda n: (n not in references, n))
+                aliases[drop] = keep
+                unique[-1] = (fraction, keep)
             else:
-                i=next(i for i,n in enumerate(mids) if n is None)
-                a,b,c=vertices[i],vertices[(i+1)%3],vertices[(i+2)%3]
-                bc,ca=mids[(i+1)%3],mids[(i+2)%3]
-                triangles=[[a,b,bc],[a,bc,ca],[bc,c,ca]]
-            owners=model.internal_element_owner_components.pop(e.eid,[])
-            for ids in triangles:
-                if len(set(ids))<3:continue
-                panels.append(replace(e,eid=next_eid,node_ids=ids))
-                model.internal_element_owner_components[next_eid]=owners;next_eid+=1
-        model.internal_shell_elements[:]=panels
-        beams=[]
-        for e in model.beam_elements:
-            midpoint=midpoints.get(tuple(sorted((e.ga,e.gb))))
-            if midpoint is None:
-                beams.append(e);continue
-            owners=model.internal_element_owner_components.pop(e.eid,[])
-            for a,b in ((e.ga,midpoint),(midpoint,e.gb)):
-                beams.append(replace(e,eid=next_eid,ga=a,gb=b))
-                model.internal_element_owner_components[next_eid]=owners;next_eid+=1
-        model.beam_elements[:]=beams
-    raise ValueError('Tail carrythrough facets still cross the actual aircraft surface.')
+                unique.append((fraction, nid))
+        sequences[beam.eid] = unique
+    def canonical(n):
+        while n in aliases:
+            n = aliases[n]
+        return n
+    aliases = {n: canonical(n) for n in aliases}
+    edges = {tuple(sorted((canonical(a), canonical(b))))
+             for e in model.internal_shell_elements if e.component_name == web
+             for a, b in zip(e.node_ids, e.node_ids[1:]+e.node_ids[:1])}
+    for beam in beams:
+        sequence = [(t, canonical(n)) for t, n in sequences[beam.eid]]
+        sequence = [item for i, item in enumerate(sequence) if i == 0 or item[1] != sequence[i-1][1]]
+        if len(sequence) > 2 and any(tuple(sorted((a, b))) not in edges
+                for (_, a), (_, b) in zip(sequence, sequence[1:])):
+            raise ValueError(f'Tail stiffener {beam.eid} has no continuous shell-edge trace.')
+        sequences[beam.eid] = sequence
+    for element in model.internal_shell_elements:
+        element.node_ids[:] = [canonical(n) for n in element.node_ids]
+    collapsed = [e.eid for e in model.internal_shell_elements if len(set(e.node_ids)) < 3]
+    model.internal_shell_elements[:] = [e for e in model.internal_shell_elements if e.eid not in collapsed]
+    result['collapsed_micron_facets'] = len(collapsed)
+    for beam in model.beam_elements:
+        beam.ga, beam.gb = canonical(beam.ga), canonical(beam.gb)
+    for connections in (model.modal_rbe3_connections, model.rbe3_connections):
+        for c in connections:
+            c.refgrid = canonical(c.refgrid)
+            c.independent_nids[:] = sorted({canonical(n) for n in c.independent_nids})
+    for n in aliases:
+        owners = model.internal_node_owner_components.pop(n, [])
+        keep = aliases[n]
+        model.internal_node_owner_components[keep] = sorted(set(owners + model.internal_node_owner_components.get(keep, [])))
+    for c in model.modal_rbe2_connections:
+        c.independent_nid = canonical(c.independent_nid)
+        c.dependent_nids[:] = [canonical(n) for n in c.dependent_nids]
+    for mass in model.concentrated_masses:
+        mass.nid = canonical(mass.nid)
+    for row in model.internal_structure_station_rows:
+        for key, value in row.items():
+            if key.endswith('_grid') and value not in ('', None):
+                row[key] = canonical(int(value))
+    model.beam_nodes[:] = [n for n in model.beam_nodes if n.nid not in aliases]
+    next_eid = max([e.eid for e in model.beam_elements+model.internal_shell_elements]
+                  +[c.eid for c in model.modal_rbe3_connections+model.modal_rbe2_connections])+1
+    rebuilt, inserted = [], set()
+    for beam in model.beam_elements:
+        sequence = sequences.get(beam.eid, [(0., beam.ga), (1., beam.gb)])
+        result['split_stiffeners'] += len(sequence) > 2
+        inserted.update(n for _, n in sequence[1:-1])
+        replacements = []
+        for i, ((_, a), (_, b)) in enumerate(zip(sequence, sequence[1:])):
+            eid = beam.eid if i == 0 else next_eid
+            next_eid += i > 0
+            rebuilt.append(replace(beam, eid=eid, ga=a, gb=b))
+            model.internal_element_owner_components[eid] = model.internal_element_owner_components.get(beam.eid, [])
+            replacements.append(eid)
+        for component, original_ids in model.fuselage_support_element_ids_by_component.items():
+            model.fuselage_support_element_ids_by_component[component] = [
+                new for old in original_ids for new in (replacements if old == beam.eid else [old])]
+    model.beam_elements[:] = rebuilt
+    patches = tail_shell_edge_splits({n.nid: n.xyz for n in model.beam_nodes},
+        [(e.eid, e.node_ids) for e in model.internal_shell_elements if e.component_name == web],
+        {n for e in model.internal_shell_elements if e.component_name == web for n in e.node_ids})
+    shells = []
+    for element in model.internal_shell_elements:
+        for i, ns in enumerate(patches.get(element.eid, [element.node_ids])):
+            eid = element.eid if i == 0 else next_eid
+            next_eid += i > 0
+            shells.append(replace(element, eid=eid, node_ids=ns))
+            model.internal_element_owner_components[eid] = model.internal_element_owner_components.get(element.eid, [])
+    model.internal_shell_elements[:] = shells
+    result.update(split_shell_facets=len(patches), embedded_shell_grids=len(inserted), merged_junction_grids=len(aliases))
+    if aliases or patches or inserted:
+        following = conform_tail_stiffeners(model)
+        for key, value in following.items():
+            result[key] = max(result[key], value) if key == 'maximum_junction_offset_m' else result.get(key, 0)+value
+    return result
+
+
+def tail_shell_edge_splits(coordinates, faces, line_nodes):
+    """Impose the existing stiffener GRID chain on both sides of each tail-panel edge."""
+    import triangle
+
+    from collections import Counter
+    edge_counts = Counter(tuple(sorted((a, b))) for _, ns in faces
+                          for a, b in zip(ns, ns[1:]+ns[:1]))
+    boundary_nodes = {n for edge, count in edge_counts.items() if count == 1 for n in edge}
+    ids = sorted(set(line_nodes) & boundary_nodes)
+    if not ids:
+        return {}
+    points = np.asarray([coordinates[n] for n in ids])
+    tree = cKDTree(points)
+    cuts, replacements = {}, {}
+    adjacent_vertices = defaultdict(set)
+    for _, ns in faces:
+        for a, b in zip(ns, ns[1:]+ns[:1]):
+            adjacent_vertices[tuple(sorted((a, b)))].update(ns)
+    for eid, ns in faces:
+        boundary = []
+        for a, b in zip(ns, ns[1:]+ns[:1]):
+            key = tuple(sorted((a, b)))
+            if edge_counts[key] != 1:
+                boundary.append(a)
+                continue
+            if key not in cuts:
+                p, q = (np.asarray(coordinates[n]) for n in key)
+                direction = q-p
+                length = np.linalg.norm(direction)
+                found = []
+                for j in tree.query_ball_point((p+q)/2, length/2+2e-5):
+                    if ids[j] in adjacent_vertices[key]:
+                        continue
+                    t = float(np.dot(points[j]-p, direction)/np.dot(direction, direction))
+                    if 1e-6 < t*length < length-1e-6 and np.linalg.norm(points[j]-p-t*direction) <= 2e-5:
+                        found.append((t, ids[j]))
+                cuts[key] = [n for _, n in sorted(found)]
+            middle = cuts[key] if a < b else cuts[key][::-1]
+            boundary += [a]+middle
+        if len(boundary) == 3:
+            continue
+        origin, b, c = (np.asarray(coordinates[n]) for n in ns)
+        u = b-origin
+        u /= np.linalg.norm(u)
+        normal = np.cross(b-origin, c-origin)
+        normal /= np.linalg.norm(normal)
+        v = np.cross(normal, u)
+        xyz = np.asarray([coordinates[n] for n in boundary])-origin
+        xy = np.c_[xyz@u, xyz@v]
+        mesh = triangle.triangulate(dict(vertices=xy, segments=np.asarray([
+            (i, (i+1) % len(boundary)) for i in range(len(boundary))])), 'pQ')
+        if len(mesh['vertices']) != len(boundary) or len(mesh['triangles']) != len(boundary)-2:
+            raise ValueError(f'Tail panel {eid} has an unresolved stiffener-edge intersection.')
+        replacements[eid] = [[boundary[i] for i in tri] for tri in mesh['triangles']]
+    return replacements
+
+
+def tail_boundary_aliases(coordinates, faces, references):
+    """Weld only near-coincident free-edge endpoints of the same tail panel family."""
+    from collections import Counter
+
+    edges = Counter(tuple(sorted((a, b))) for _, ns in faces for a, b in zip(ns, ns[1:]+ns[:1]))
+    ids = sorted({n for edge, count in edges.items() if count == 1 for n in edge})
+    aliases = {}
+    if not ids:
+        return aliases
+    def canonical(n):
+        while n in aliases:
+            n = aliases[n]
+        return n
+    for i, j in sorted(cKDTree(np.asarray([coordinates[n] for n in ids])).query_pairs(2e-5)):
+        a, b = canonical(ids[i]), canonical(ids[j])
+        if tuple(sorted((ids[i], ids[j]))) in edges:
+            continue
+        if a == b:
+            continue
+        if a in references and b in references:
+            raise ValueError('A tail panel seam has conflicting dependent GRID points.')
+        keep, drop = sorted((a, b), key=lambda n: (n not in references, n))
+        aliases[drop] = keep
+    return {n: canonical(n) for n in aliases}

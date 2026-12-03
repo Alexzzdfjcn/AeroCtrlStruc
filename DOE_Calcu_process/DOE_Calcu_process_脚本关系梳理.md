@@ -1,7 +1,7 @@
 # DOE_Calcu_process 脚本关系与数据流梳理
 
 > [!NOTE]
-> 本文于2026-11-10更新：0为零参数基准，1～60为原变构样本，零舵偏主线共61外形、305项目、5673工况。新增舵偏支线D，读取S7的alpha_trim，准备183个舵偏外形和915个单工况项目；实际阶段状态以对应根目录的任务说明和analysis_summary.json为准，CBAERO由用户启动BAT求解。
+> 本文于2026-11-13更新：0为零参数基准，1～60为原变构样本，零舵偏主线共61外形、305项目、5673工况。舵偏支线D从S7的原CL曲线按33949.75773706909 kg重新计算alpha_trim，并使用本次指定BASIC质心，准备183个舵偏外形和915个单工况项目；不沿用S7旧质量的alpha_trim。实际阶段状态以对应根目录的任务说明、delta_preparation.json和analysis_summary.json为准，CBAERO由用户启动BAT求解。
 
 **常用路径简写**
 
@@ -15,7 +15,7 @@
 
 ## 逐脚本使用说明（Windows CMD）
 
-保留13个Python文件，各配同名README。按用途选择入口；已有结果需要导出时，直接使用提取脚本，不必重做采样、网格转换和求解。
+保留14个Python文件，各配同名README。按用途选择入口；已有结果需要导出时，直接使用提取脚本，不必重做采样、网格转换和求解。
 
 | 脚本 | 使用说明 | 主要用途 |
 |---|---|---|
@@ -27,11 +27,12 @@
 | batch_max37b_cbaero.py | [batch_max37b_cbaero_README.md](batch_max37b_cbaero_README.md) | 检查、初始化与求解 |
 | extract_cbaero_coefficients.py | [extract_cbaero_coefficients_README.md](extract_cbaero_coefficients_README.md) | 提取九项系数及alpha_trim |
 | extract_max37b_delta_coefficients.py | [extract_max37b_delta_coefficients_README.md](extract_max37b_delta_coefficients_README.md) | 提取舵偏915项目九项系数，Delta根目录run_extract_coef.bat调用本入口 |
-| build_max37b_aero_coefficients.py | [build_max37b_aero_coefficients_README.md](build_max37b_aero_coefficients_README.md) | 组合零舵偏与舵偏数据，输出FRD定常/静态导数/舵效数据及未提供项 |
+| build_max37b_aero_coefficients.py | [build_max37b_aero_coefficients_README.md](build_max37b_aero_coefficients_README.md) | DATA下run_AeroCoef.bat处理原变构数据；run_Base_AeroCoef.bat以--base-workflow处理Lhead/Hbody/Wbody基准数据，输出分开；均生成15项定常模型参数及差分/查表，力矩统一到指定质心 |
 | prepare_ma37b_base_cbaero.py | [prepare_ma37b_base_cbaero_README.md](prepare_ma37b_base_cbaero_README.md) | 单独准备编号0五组输入 |
 | max37b_common.py | [max37b_common_README.md](max37b_common_README.md) | 共享路径与校验模块，非直接运行入口 |
-| prepare_max37b_delta.py | [prepare_max37b_delta_README.md](prepare_max37b_delta_README.md) | 根据零舵偏alpha_trim准备三种舵偏几何、工况及求解BAT |
+| prepare_max37b_delta.py | [prepare_max37b_delta_README.md](prepare_max37b_delta_README.md) | 按当前质量从零舵偏CL重算alpha_trim，按指定质心准备三种舵偏几何、工况及求解BAT |
 | cbaero_native_compat.py | [cbaero_native_compat_README.md](cbaero_native_compat_README.md) | S6自动调用的本机6.0.5搜索指针表初始化兼容模块，非独立入口 |
+| ma37b_base_workflow.py | [ma37b_base_workflow_README.md](ma37b_base_workflow_README.md) | 独立的Lhead/Hbody/Wbody基准DOE、零舵偏输入/提取、按结果准备舵偏；选定基准后可再准备变构DOE，不自动启动CBAERO |
 
 ## 1. 总体流程（7个阶段与独立基准入口）
 
@@ -235,7 +236,7 @@ flowchart LR
   - 网格签名（节点数、面元数、连接表、面元属性的 SHA-256）必须与模板一致，坐标可以不同。
   - 一致时，把模板的 `.stp/.opt/.adb2traj/.flex.bat.new/.cbtps` 和标签文件**改名后**写入各项目（[auxiliary](E:/Project/PanxDissertation/AeroCtrlStruc/DOE_Calcu_process/batch_max37b_cbaero.py)）。
 - **求解：**
-  - `--solver-mode auto` 时，纯亚音速项目用 `direct`，其余用 `cases`，即 `-mp 2` 分发到 `DataBaseCases\Case.N`。
+  - `--solver-mode auto` 时，所有Ma及工况数量均优先用 `direct`；本机已核实6.0.5版本启用搜索指针表兼容层。仅已识别的退出析构异常可改路重试一次；显式 `cases` 才优先以 `-mp 2` 分发到 `DataBaseCases\Case.N`。
   - 仅当识别为已知的 TRI_LOCATE 退出异常时，归档本次现场后换另一种方式重试一次。
 - **验收（[verify_solver_outputs](E:/Project/PanxDissertation/AeroCtrlStruc/DOE_Calcu_process/batch_max37b_cbaero.py)）：**
   - 返回码为 0，日志中有结束标记；
@@ -332,7 +333,7 @@ flowchart LR
 ## 9. 读代码时发现的问题和缺口（供后续决策）
 
 1. **参考面积逐外形变化。** Sref/Cref/Bref 按各外形的主翼投影分别计算，所以不同外形的系数不是用同一组参考量无量纲化的。跨外形比较或建代理模型前，需要先换算成有量纲的力和力矩，或统一参考量。
-2. **力矩参考点是网格原点，不是真实质心。** CG=(0,0,0) 只是共同的力矩参考点。后续进入六自由度模型时，要按每个样本 SOL103/GPWG 给出的实际质心做力矩转移。
+2. **零舵偏历史结果的力矩参考点是网格原点。** 主线CG=(0,0,0)仅为共同力矩参考点。2026-11-13重准备的Delta支线将指定BASIC质心直接写入新项目；与历史零舵偏数据比较时应迁移到同一参考点，不能再次迁移已经关于质心的新力矩。
 3. **没有舵效数据。** `read_shapes`、S1 和 S5 都强制零舵偏，S6 也要求 `Control Surfaces 0`。要得到舵效增量 ΔC(δ)，需要扩展这条链：DOE 增加舵偏样本、改写命名约定，并放开零舵偏校验。
 4. **编号0已统一提取。** S7默认处理编号0～60；`--first 10`处理编号0～9。
 5. **风轴数据及升力平衡。** S7直接读取CLw/CDw/CSw.Totl.dat；alpha_trim按23373.610793 kg、β=0、1g升力平衡线性插值，不外推，也不联立力矩配平。

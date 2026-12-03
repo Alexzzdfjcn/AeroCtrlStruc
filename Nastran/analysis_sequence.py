@@ -116,6 +116,23 @@ def validate_solver_op2(run_result, solution, config):
     if solution == 103:
         if not op2.eigenvectors:
             raise ValueError('SOL103 OP2 contains no eigenvectors.')
+        if getattr(config, 'shell_wingbox_generation_enabled', False):
+            from pyNastran.bdf.bdf import read_bdf
+            from Nastran.flutter_search import read_modal_eigenvalues_f06
+            from Nastran.sol103_shell_wingbox import classify_modes, rigid_residuals
+            from Nastran.shell_wingbox_sensitivity import identify_physical_rigid_modes
+            if len(op2.eigenvectors) != 1:
+                raise ValueError('SOL103 physical eigenvectors are ambiguous.')
+            table = next(iter(op2.eigenvectors.values()))
+            model = read_bdf(config.output_dir_path/'main_sol103.bdf', xref=False, debug=False)
+            rows, _ = classify_modes(read_modal_eigenvalues_f06(config.output_dir_path/'main_sol103.f06'),
+                                     model, table, 'generated_shell_wingbox', config.output_dir_path/'main_sol103.f06')
+            residuals, vectors = rigid_residuals(model, table)
+            physical = identify_physical_rigid_modes(rows, residuals, vectors)
+            if (physical['status'] != 'PASS' or len(rows) != 50
+                    or any(abs(row['generalized_mass']-1.) > 1e-5 for row in rows)):
+                raise ValueError(f'SOL103 physical free-free modal check failed: {physical}.')
+            return
         frequencies = np.asarray(next(iter(op2.eigenvectors.values())).mode_cycles)
         rigid = np.abs(frequencies) <= 1e-3
         if int(rigid.sum()) != 6 or not np.all(rigid[:6]):

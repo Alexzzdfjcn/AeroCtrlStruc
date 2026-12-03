@@ -464,6 +464,11 @@ def _run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) ->
                 "spline_coupling.bdf",
             )
 
+    if config.shell_wingbox_generation_enabled and needs_sol103:
+        from Nastran.generated_structure_validation import validate_generated_structure
+        generated_files['generated_structure_check'] = validate_generated_structure(
+            generated_files['main_sol103'], config.diagnostics_dir_path/'generated_structure_check.json')
+
     if config.export_csv:
         if not use_caero:
             generated_files.update(write_validation_csvs(

@@ -55,7 +55,7 @@ def write_internal_structure_containment_csv(
         if len(points) >= 4:
             component_envelopes[component.component_name] = ConvexHull(points, qhull_options="QJ").equations
 
-    rows: list[dict[str, object]] = []
+    first_failure = None
     margin_cache: dict[tuple[object, ...], float] = {}
 
     def add_samples(
@@ -65,6 +65,7 @@ def write_internal_structure_containment_csv(
         owners: list[str],
         samples: list[tuple[float, float, float]],
     ) -> None:
+        nonlocal first_failure
         for sample_index, point in enumerate(samples):
             method = 'convex_hull'
             if config.fuselage_longitudinal_box_enabled and (
@@ -87,69 +88,69 @@ def write_internal_structure_containment_csv(
                         margin_cache[key] = _internal_point_margin(point, owner, component_envelopes, config)
                     margins.append(margin_cache[key])
                 margin = max(margins, default=float('-inf'))
-            rows.append(
-                {
-                    "element_type": element_type,
-                    "element_id": eid,
-                    "component": component,
-                    "owner_components": " ".join(owners),
-                    "sample_index": sample_index,
-                    "x": point[0],
-                    "y": point[1],
-                    "z": point[2],
-                    "containment_margin_m": margin,
-                    "containment_method": method,
-                    "status": (
-                        "PASS"
-                        if margin >= -config.internal_structure_containment_tolerance
-                        else "FAIL"
-                    ),
-                }
-            )
-
-    sample_count = config.internal_structure_containment_samples_per_beam
-    for element in beam_model.beam_elements:
-        if element.eid not in beam_model.internal_element_owner_components:
-            continue
-        a = node_by_id[element.ga].xyz
-        b = node_by_id[element.gb].xyz
-        samples = [
-            tuple(a[axis] + index / (sample_count - 1) * (b[axis] - a[axis]) for axis in range(3))
-            for index in range(sample_count)
-        ]
-        add_samples(
-            "CBEAM",
-            element.eid,
-            element.component_name,
-            beam_model.internal_element_owner_components[element.eid],
-            samples,
-        )
-    for element in beam_model.internal_shell_elements:
-        points = [node_by_id[nid].xyz for nid in element.node_ids]
-        samples = list(points)
-        samples.extend(
-            tuple(0.5 * (a[axis] + b[axis]) for axis in range(3))
-            for a, b in zip(points, points[1:] + points[:1])
-        )
-        samples.append(tuple(sum(point[axis] for point in points) / len(points) for axis in range(3)))
-        add_samples(
-            "CTRIA3" if len(points) == 3 else "CQUAD4",
-            element.eid,
-            element.component_name,
-            beam_model.internal_element_owner_components.get(element.eid, []),
-            samples,
-        )
+            row = {
+                "element_type": element_type,
+                "element_id": eid,
+                "component": component,
+                "owner_components": " ".join(owners),
+                "sample_index": sample_index,
+                "x": point[0],
+                "y": point[1],
+                "z": point[2],
+                "containment_margin_m": margin,
+                "containment_method": method,
+                "status": (
+                    "PASS"
+                    if margin >= -config.internal_structure_containment_tolerance
+                    else "FAIL"
+                ),
+            }
+            writer.writerow(row)
+            if row["status"] == "FAIL" and first_failure is None:
+                first_failure = row
 
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    fieldnames = list(rows[0]) if rows else ["element_type", "element_id", "status"]
+    fieldnames = ["element_type", "element_id", "component", "owner_components", "sample_index",
+                  "x", "y", "z", "containment_margin_m", "containment_method", "status"]
     with open_result(path, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=fieldnames)
         writer.writeheader()
-        writer.writerows(rows)
-    failed = [row for row in rows if row["status"] == "FAIL"]
-    if failed:
-        first = failed[0]
+        sample_count = config.internal_structure_containment_samples_per_beam
+        for element in beam_model.beam_elements:
+            if element.eid not in beam_model.internal_element_owner_components:
+                continue
+            a = node_by_id[element.ga].xyz
+            b = node_by_id[element.gb].xyz
+            samples = [
+                tuple(a[axis] + index / (sample_count - 1) * (b[axis] - a[axis]) for axis in range(3))
+                for index in range(sample_count)
+            ]
+            add_samples(
+                "CBEAM",
+                element.eid,
+                element.component_name,
+                beam_model.internal_element_owner_components[element.eid],
+                samples,
+            )
+        for element in beam_model.internal_shell_elements:
+            points = [node_by_id[nid].xyz for nid in element.node_ids]
+            samples = list(points)
+            samples.extend(
+                tuple(0.5 * (a[axis] + b[axis]) for axis in range(3))
+                for a, b in zip(points, points[1:] + points[:1])
+            )
+            samples.append(tuple(sum(point[axis] for point in points) / len(points) for axis in range(3)))
+            add_samples(
+                "CTRIA3" if len(points) == 3 else "CQUAD4",
+                element.eid,
+                element.component_name,
+                beam_model.internal_element_owner_components.get(element.eid, []),
+                samples,
+            )
+
+    if first_failure is not None:
+        first = first_failure
         raise ValueError(
             "Internal structure containment failed for "
             f"{first['element_type']} {first['element_id']} ({first['component']}) at "

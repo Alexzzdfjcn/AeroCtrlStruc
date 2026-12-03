@@ -711,6 +711,11 @@ def augment_with_internal_structure(
         node_counts[name] = node_counts.get(name, 0) + 1
         return node
 
+    def record_wing_flange(column: list[BeamNode]) -> None:
+        mid_z = 0.5 * (column[0].xyz[2] + column[-1].xyz[2])
+        beam_model.wing_box_flange_nodes[column[0].nid] = ('lower', mid_z)
+        beam_model.wing_box_flange_nodes[column[-1].nid] = ('upper', mid_z)
+
     def add_rbe2_connection(
         independent_node: BeamNode,
         dependent_nodes: list[PreparedNode],
@@ -1209,6 +1214,7 @@ def augment_with_internal_structure(
                         height_nodes[-1], shell_components, box_node_name,
                         config.wing_box_skin_support_patch_node_count,
                     )
+                    record_wing_flange(height_nodes)
                     row[chord_fraction] = height_nodes
                 box_rows.append(row)
                 front_fraction = min(station_spar_fractions)
@@ -1229,19 +1235,29 @@ def augment_with_internal_structure(
                         chord_divisions,
                         int(ceil(rib_width / average_height_step)),
                     )
+                # Each spar/rib intersection uses one shared thickness column.
+                spar_keys = sorted(row)
+                chord_divisions = max(chord_divisions, len(spar_keys) - 1)
+                spar_breaks = [0]
+                for index, fraction in enumerate(spar_keys[1:-1], 1):
+                    target = round(chord_divisions * (fraction-front_fraction) / (rear_fraction-front_fraction))
+                    remaining = len(spar_keys) - index - 1
+                    spar_breaks.append(max(spar_breaks[-1]+1, min(target, chord_divisions-remaining)))
+                spar_breaks.append(chord_divisions)
+                spar_columns = {cut: row[fraction] for cut, fraction in zip(spar_breaks, spar_keys)}
                 rib_grid: list[list[BeamNode]] = []
                 for chord_index in range(chord_divisions + 1):
-                    chord_ratio = chord_index / chord_divisions
-                    if chord_index == 0:
-                        rib_grid.append(front)
+                    if chord_index in spar_columns:
+                        rib_grid.append(spar_columns[chord_index])
                         continue
-                    if chord_index == chord_divisions:
-                        rib_grid.append(rear)
-                        continue
+                    bay = next(index for index in range(len(spar_breaks)-1)
+                               if spar_breaks[index] < chord_index < spar_breaks[index+1])
+                    chord_ratio = (chord_index-spar_breaks[bay]) / (spar_breaks[bay+1]-spar_breaks[bay])
+                    rib_front, rib_rear = row[spar_keys[bay]], row[spar_keys[bay+1]]
                     column: list[BeamNode] = []
                     for height_index in range(height_divisions + 1):
-                        front_xyz = front[height_index].xyz
-                        rear_xyz = rear[height_index].xyz
+                        front_xyz = rib_front[height_index].xyz
+                        rear_xyz = rib_rear[height_index].xyz
                         boundary_node_factory = (
                             add_node if height_index in {0, height_divisions} else add_uncoupled_node
                         )
@@ -1256,6 +1272,7 @@ def augment_with_internal_structure(
                                 shell_components,
                             )
                         )
+                    record_wing_flange(column)
                     rib_grid.append(column)
                 for chord_index in range(chord_divisions):
                     for height_index in range(height_divisions):
@@ -1429,6 +1446,7 @@ def augment_with_internal_structure(
                                     owner_components,
                                 )
                             )
+                        record_wing_flange(intermediate_row)
                         span_rows.append(intermediate_row)
                     span_rows.append(spar_b)
                     for left_row, right_row in zip(span_rows, span_rows[1:]):
@@ -3116,7 +3134,12 @@ def augment_with_internal_structure(
         clean_central_junctions(beam_model, config=config)
     from Nastran.beam_shell_connections import configure_moment_connections
 
-    configure_moment_connections(mesh, beam_model, config)
+    generation_checks = {}
+    if getattr(config, 'shell_wingbox_generation_enabled', False):
+        from Nastran.shell_wingbox_generation import finish_shell_wingbox
+        generation_checks = finish_shell_wingbox(mesh, beam_model, config)
+    else:
+        configure_moment_connections(mesh, beam_model, config)
     element_counts = dict(Counter(e.component_name for e in (
         beam_model.beam_elements + beam_model.internal_shell_elements
     )))
@@ -3127,6 +3150,7 @@ def augment_with_internal_structure(
     internal_rbe2_count = sum(c.independent_nid >= config.internal_structure_grid_id_offset
                               for c in beam_model.modal_rbe2_connections)
     beam_model.internal_structure_summary = {
+        **generation_checks,
         "nodes": sum(n.nid >= config.internal_structure_grid_id_offset for n in beam_model.beam_nodes),
         "elements": sum(e.eid >= config.internal_structure_element_id_offset
                         for e in beam_model.beam_elements + beam_model.internal_shell_elements),

@@ -18,10 +18,13 @@ class SurfaceSections:
     def __init__(self, mesh, config):
         self.axes = tuple({'x': 0, 'y': 1, 'z': 2}[config.aircraft_axis_map[k]]
                           for k in ('longitudinal', 'lateral', 'vertical'))
-        self.triangles = np.asarray([
-            [mesh.node_by_ref(n).xyz for n in element.node_refs]
-            for element in mesh.elements if len(element.node_refs) == 3
-        ])[:, :, self.axes]
+        triangles = []
+        for element in mesh.elements:
+            points = [mesh.node_by_ref(n).xyz for n in element.node_refs]
+            triangles.append(points[:3])
+            if len(points) == 4:
+                triangles.append([points[0], points[2], points[3]])
+        self.triangles = np.asarray(triangles)[:, :, self.axes]
         self.cache = {}
         self.region_cache = {}
 
@@ -129,8 +132,11 @@ def extend_fuselage_box(mesh, model, config):
     next_eid = max([e.eid for e in model.beam_elements + model.internal_shell_elements],
                    default=config.internal_structure_element_id_offset - 1) + 1
     surface = SurfaceSections(mesh, config)
+    component_names = {component.zone_name.lower(): component.component_name.lower()
+                       for component in getattr(mesh, 'components', ())}
     elevator_start = min((n.xyz[axes[0]] for n in mesh.nodes
-                          if getattr(n, 'zone_name', '').lower() == 'elev'), default=float('inf'))
+                          if component_names.get(n.zone_name.lower(), n.zone_name.lower()) == 'elev'),
+                         default=float('inf'))
     name = 'internal_fuselage_longitudinal_box'
     root_elements = [e for e in model.internal_shell_elements
                      if e.component_name == 'internal_wing_root_carrythrough_web']
@@ -597,7 +603,7 @@ def extend_fuselage_box(mesh, model, config):
     # The retained aft diaphragm supports the closing skin, not just its perimeter.
     # Use stiffener intersections as local attachments; do not rigidize the shell rotations.
     aft_skin = {n.structural_nid:n for n in mesh.nodes
-                if getattr(n,'zone_name','').lower() in ('fuslage','fuselage')}
+                if component_names.get(n.zone_name.lower(), n.zone_name.lower()) in ('fuslage','fuselage')}
     aft_skin_support_count = 0
     if aft_skin:
         skin_end = max(n.xyz[axes[0]] for n in aft_skin.values())

@@ -1,0 +1,16 @@
+{
+  "reference_configuration": "project_config_locked_morph_reference_0.json",
+  "reference_mesh": "E:/Project/PanxDissertation/ModelDesign/Aerodynamic_calculation/MAX37B_DOE_BGparam/MAX37B_DOE_BGparam_0/MAX37B_DOE_BGparam_0.msh",
+  "target_mesh": "data/BG_test/MAX37B_DOE_BGparam_23.msh",
+  "sculptor_volume": "E:/Project/PanxDissertation/ModelDesign/Aerodynamic_calculation/MAX37B_DOE_BGparam/MAX37B_DOE_BGparam_0/MAX37B_DOE_BGparam_0.vol",
+  "target_definition": "E:/Project/PanxDissertation/ModelDesign/Aerodynamic_calculation/MAX37B_DOE_BGparam/MAX37B_DOE_BGparam_23/MAX37B_DOE_BGparam_23.def",
+  "output_dir": "output/MA37_locked_morph_dual_config",
+  "state": "LOCKED_CONFIGURATIONS_ONLY",
+  "mass_method": "REFERENCE_ELEMENT_MASS_NO_GLOBAL_RESCALE",
+  "verify_solutions": [
+    103,
+    101
+  ],
+  "maximum_tail_edge_m": 0.1,
+  "maximum_cap_edge_m": 0.1
+}

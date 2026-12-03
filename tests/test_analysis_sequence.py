@@ -150,6 +150,46 @@ class SequenceTests(unittest.TestCase):
             with patch('pyNastran.op2.op2.read_op2', return_value=op2):
                 validate_solver_op2(result, 103, config)
 
+    def test_new_wing_box_uses_physical_rigid_modes_without_legacy_frequency_target(self):
+        from pyNastran.bdf.bdf import BDF, CaseControlDeck
+        from Nastran.beam_shell_connections import rigid_patch_matrix
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            points = np.array([(x, y, z) for x in range(4) for y in range(3) for z in (0., 1.)])
+            model = BDF(debug=False)
+            model.sol = 103
+            model.case_control_deck = CaseControlDeck(['SUBCASE 1', 'METHOD=1', 'BEGIN BULK'])
+            for nid, point in enumerate(points, 1):
+                model.add_grid(nid, point)
+            model.write_bdf(root/'main_sol103.bdf')
+            op2_path = root/'main_sol103.op2'
+            op2_path.touch()
+            result = SimpleNamespace(output_files={'op2': op2_path})
+            mapping, _ = rigid_patch_matrix(points, points.mean(axis=0))
+            basis, _ = np.linalg.qr(mapping, mode='complete')
+            data = np.zeros((50, len(points), 6))
+            data[:, :, :3] = basis[:, :50].T.reshape(50, len(points), 3)
+            table = SimpleNamespace(data=data, modes=np.arange(1, 51),
+                node_gridtype=np.column_stack((np.arange(1, len(points)+1), np.ones(len(points)))))
+            config = SimpleNamespace(shell_wingbox_generation_enabled=True, output_dir_path=root,
+                modal_min_first_elastic_hz=2., sol103_reference_first_elastic_hz=9.3347)
+            for last_rigid in (.0005, .0012):
+                with self.subTest(last_rigid_frequency=last_rigid):
+                    frequencies = np.r_[np.linspace(.00001, .0004, 5), last_rigid, np.linspace(5., 40., 44)]
+                    table.mode_cycles = frequencies
+                    records = {i+1: dict(mode=i+1, frequency_hz=f, eigenvalue=(2*np.pi*f)**2,
+                                        generalized_mass=1.) for i, f in enumerate(frequencies)}
+                    records[1]['eigenvalue'] *= -1
+                    with patch('pyNastran.op2.op2.read_op2', return_value=SimpleNamespace(eigenvectors={1: table})), \
+                         patch('Nastran.flutter_search.read_modal_eigenvalues_f06', return_value=records):
+                        validate_solver_op2(result, 103, config)
+                        saved = table.data[5].copy()
+                        table.data[5] = table.data[0]
+                        with self.assertRaisesRegex(ValueError, 'physical'):
+                            validate_solver_op2(result, 103, config)
+                        table.data[5] = saved
+
     def test_managed_diagnostics_leave_unrelated_files(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)/'results_analysis'

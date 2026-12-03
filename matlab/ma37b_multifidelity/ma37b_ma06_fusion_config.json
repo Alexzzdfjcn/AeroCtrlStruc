@@ -1,0 +1,15 @@
+{
+  "fluent_csv": "E:/Project/PanxDissertation/ModelDesign/Aerodynamic_calculation/MA37B_Base_New_Fluent_5Mach_5states/results_analysis/MA37B_Base_New_Fluent_5Mach_5states_Ma0p6_model_coefficients.csv",
+  "cbaero_xlsx": "E:/Project/PanxDissertation/ModelDesign/Aerodynamic_calculation/MA37B_Base_AeroCoefficients.xlsx",
+  "fluent_manifest": "E:/Project/PanxDissertation/ModelDesign/Aerodynamic_calculation/MA37B_Base_New_Fluent_5Mach_5states/cases_manifest.json",
+  "output_dir": "E:/Project/PanxDissertation/AeroCtrlStruc/output/MA37B_Base_Ma0p6_multifidelity",
+  "mach": 0.6,
+  "height_km": 5,
+  "export_figures": true,
+  "geometry_tolerance_m": 1e-8,
+  "alpha_tolerance_deg": 0.000001,
+  "reference_tolerance": 0.000001,
+  "validation_policy": "use_existing_sample_use_labels",
+  "fluent_status_policy": "USE_ALL_PROVIDED_VALUES_NO_STATUS_FILTER_OR_WEIGHT",
+  "difference_policy": "USE_PROVIDED_MODEL_COEFFICIENTS_NO_DIFFERENCE_RECOMPUTATION"
+}

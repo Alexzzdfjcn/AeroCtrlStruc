@@ -7,12 +7,67 @@ from types import SimpleNamespace
 import numpy as np
 
 from mesh.mesh_data import BeamElement, BeamNode, BeamProperty, EquivalentBeamModel, InternalShellElement, InternalShellProperty
-from Nastran.central_box import improve_central_panel_quality, refine_tail_carrythrough
+from Nastran.central_box import (improve_central_panel_quality, refine_tail_carrythrough,
+                                 _fit_tail_carrythrough_vertices, _node_patch_segments)
 from Nastran.fuselage_box import SurfaceSections, _pslg_mesh, remove_aft_bulkhead, extend_fuselage_box
 from Nastran.fuselage_box_study import match_modes
 
 
 class SurfaceSectionTest(unittest.TestCase):
+    def test_patch_constraints_split_crossings_and_remove_overlapping_edges(self):
+        import triangle
+        vertices = np.asarray([[-1., -1.], [1., -1.], [1., 1.], [-1., 1.],
+                               [-1., 0.], [1., 0.], [0., -1.], [0., 1.]])
+        points, segments = _node_patch_segments(vertices,
+            [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [6, 7], [5, 4]])
+        np.testing.assert_array_equal(points[:len(vertices)], vertices)
+        self.assertEqual(len(points), 9)
+        self.assertEqual(len(segments), 12)
+        center = next(i for i, point in enumerate(points) if np.linalg.norm(point) < 1e-8)
+        self.assertEqual(sum(center in edge for edge in segments), 4)
+        result = triangle.triangulate(dict(vertices=points, segments=segments), 'pq20Q')
+        triangles = result['vertices'][result['triangles']]
+        areas = np.abs(np.cross(triangles[:, 1]-triangles[:, 0], triangles[:, 2]-triangles[:, 0]))/2
+        self.assertTrue(np.all(areas > 0))
+        self.assertAlmostEqual(float(areas.sum()), 4.)
+
+    def test_shared_tail_vertex_fit_preserves_xy_and_clears_a_surface_recess(self):
+        from shapely.geometry import Point, Polygon
+        outline = np.asarray([[-2., 0.], [2., 0.], [2., .05], [.3, .01], [-.3, .01], [-2., .05]])
+        region = Polygon(outline)
+        points = [(0., -1., .025), (0., 1., .025), (1., 0., .005)]
+        role = 'internal_horizontal_tail_root_carrythrough_web'
+        model = SimpleNamespace(beam_nodes=[BeamNode(i+1, point, role, 0) for i, point in enumerate(points)],
+                                internal_shell_elements=[InternalShellElement(1, 1, [1, 2, 3], role)])
+        def margin(point):
+            point = Point(point[1:])
+            return point.distance(region.boundary)*(1 if region.covers(point) else -1)
+        surface = SimpleNamespace(axes=(0, 1, 2), margin=margin,
+            segments=lambda x: np.stack((outline, np.roll(outline, -1, axis=0)), axis=1))
+        result = _fit_tail_carrythrough_vertices(model, surface, .025)
+        self.assertEqual(result['status'], 'PASS')
+        self.assertGreater(result['adjusted_nodes'], 0)
+        self.assertEqual([node.nid for node in model.beam_nodes], [1, 2, 3])
+        np.testing.assert_array_equal(np.asarray([node.xyz[:2] for node in model.beam_nodes]),
+                                      np.asarray(points)[:, :2])
+        fitted = np.asarray([node.xyz for node in model.beam_nodes])
+        samples = [(a+b)/2 for a, b in zip(fitted, np.roll(fitted, -1, axis=0))]+[fitted.mean(0)]
+        self.assertTrue(all(margin(point) >= 0 for point in samples))
+
+    def test_infeasible_tail_vertex_fit_preserves_original_grids(self):
+        role = 'internal_horizontal_tail_root_carrythrough_web'
+        points = [(0., -1., .5), (1., -1., .5), (0., 1., .5)]
+        model = SimpleNamespace(beam_nodes=[BeamNode(i+1, point, role, 0) for i, point in enumerate(points)],
+                                internal_shell_elements=[InternalShellElement(1, 1, [1, 2, 3], role)])
+        def segments(x):
+            bottom = 2. if .25 < x < .75 else 0.
+            outline = np.asarray([[-2., bottom], [2., bottom], [2., bottom+1], [-2., bottom+1]])
+            return np.stack((outline, np.roll(outline, -1, axis=0)), axis=1)
+        surface = SimpleNamespace(axes=(0, 1, 2), segments=segments)
+        with self.assertRaisesRegex(ValueError, 'section fit failed'):
+            _fit_tail_carrythrough_vertices(model, surface, .025)
+        self.assertEqual([node.xyz for node in model.beam_nodes], points)
+
     def test_tail_box_follows_a_concave_body_section(self):
         points = [(x, y, z) for x in (20., 23.) for y in (-1.3, 1.3) for z in (.5, .8)]
         model = EquivalentBeamModel([], [], [BeamNode(i+1, p, 'fixture', 0)
@@ -180,7 +235,8 @@ class SurfaceSectionTest(unittest.TestCase):
         for ids in ([0,1,2,3],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]):
             faces += [[ids[0]+1,ids[1]+1,ids[2]+1],[ids[0]+1,ids[2]+1,ids[3]+1]]
         mesh=SimpleNamespace(node_by_ref=lambda n: SimpleNamespace(xyz=outer[n-1]),
-                             nodes=[],
+                             nodes=[SimpleNamespace(zone_name='region_4', xyz=(6., 0., 0.))],
+                             components=[SimpleNamespace(zone_name='region_4', component_name='elev')],
                              elements=[SimpleNamespace(node_refs=f) for f in faces])
         config=SimpleNamespace(fuselage_longitudinal_box_enabled=True,
              aircraft_axis_map={'longitudinal':'x','lateral':'y','vertical':'z'},
@@ -205,10 +261,26 @@ class SurfaceSectionTest(unittest.TestCase):
         skin_nodes=groups['internal_fuselage_longitudinal_box'] | groups[carry]
         self.assertTrue(all(e.ga in skin_nodes and e.gb in skin_nodes for e in stringers))
         node_map={n.nid:n for n in model.beam_nodes}
+        aft_nodes = [n for n in model.beam_nodes
+                     if n.component_name == 'internal_fuselage_longitudinal_box' and n.xyz[0] > 6.01]
+        self.assertTrue(aft_nodes)
+        self.assertTrue(all('elev' in model.internal_node_owner_components[n.nid] for n in aft_nodes))
         self.assertTrue(all(abs(node_map[e.ga].xyz[0]-node_map[e.gb].xyz[0])>1e-5
                             for e in stringers))
         self.assertEqual(model.beam_properties[0].area,.002)
         self.assertTrue(any(2.<node_map[e.ga].xyz[0]<4. for e in stringers))
+
+    def test_surface_sections_include_preprocessed_quadrilateral_skin(self):
+        points = [(x, y, z) for x in (0., 1.) for y, z in
+                  ((0., 0.), (1., 0.), (1., 1.), (0., 1.))]
+        faces = ([1, 2, 3, 4], [5, 6, 7, 8], [1, 2, 6, 5],
+                 [2, 3, 7, 6], [3, 4, 8, 7], [4, 1, 5, 8])
+        mesh = SimpleNamespace(elements=[SimpleNamespace(node_refs=face) for face in faces],
+                               node_by_ref=lambda nid: SimpleNamespace(xyz=points[nid-1]))
+        config = SimpleNamespace(aircraft_axis_map={'longitudinal': 'x', 'lateral': 'y', 'vertical': 'z'})
+        sections = SurfaceSections(mesh, config)
+        self.assertAlmostEqual(sections.margin((.5, .5, .5)), .5)
+        self.assertLess(sections.margin((.5, 1.5, .5)), 0.)
 
     def test_concave_surface_is_not_treated_as_convex_hull(self):
         from shapely.geometry import Polygon

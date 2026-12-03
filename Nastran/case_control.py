@@ -76,6 +76,7 @@ def write_main_sol103(
     ]
     bulk_lines = [
         _param_post_line(config),
+        *(("PARAM,GRDPNT,0",) if config.shell_wingbox_generation_enabled else ()),
         f"INCLUDE '{structure_filename}'",
         f"INCLUDE '{surface_beam_rbe3_filename}'",
         *((f"INCLUDE '{structure_constraints_filename}'",) if use_spc else ()),

@@ -93,7 +93,7 @@ GUI模式会启动CBSETUP、定位本次进程窗口、发送Ctrl+S、等待保�
 | --cbsetup 程序路径 | 覆盖CBSETUP程序查找结果 |
 | --gui-timeout 秒 | 默认60，必须为正的有限值 |
 | --solver-timeout 秒 | 默认3600，单项目总预算；可设7200 |
-| --solver-mode auto或cases或direct | 默认auto；单工况direct，多工况纯亚声速direct、其余cases；显式选择不自动改路 |
+| --solver-mode auto或cases或direct | 默认auto；所有Mach及工况数量均优先direct，仅已识别退出析构异常单次改用cases；显式选择不自动改路 |
 | -h / --help | 显示帮助 |
 
 ## 配置来源、软件及文件
@@ -106,6 +106,19 @@ GUI模式会启动CBSETUP、定位本次进程窗口、发送Ctrl+S、等待保�
 - Windows使用独立隐藏控制台采集日志。项目级仍串行；cases方式在项目内部使用原生-mp 2分发。
 - 单工况项目也遵循上述auto规则；显式指定cases或direct时照此执行，不再强制改为direct。
 - 对已核实的本机Windows x64 CBAERO 6.0.5，direct自动调用[cbaero_native_compat.py](cbaero_native_compat_README.md)，在搜索指针表分配后按实际维度清零，修复未初始化空槽导致的退出析构崩溃。安装文件、气动设置和原生验收不变；其它程序版本不套用该地址。
+- 2026-11-16修正auto策略：不再把Ma≥1的多工况项目优先送入cases。原生-mp子进程不受当前兼容层保护，MA37B_DOE_Base实际记录中出现大量cases退出后再用direct重复计算；现在各Ma直接优先使用受保护的direct。direct/cases控制进程组织，不修改主控中的气动方法、工况或参考量。
+
+## 旧批次仍在运行时
+
+正在运行的Python主进程已加载旧代码，修改脚本不会让它自动切换策略。已有BAT使用`--solver-mode auto`，下次重新启动即采用新的direct优先策略，无须修改BAT，也无须重算已通过的项目。
+
+不要在旧批处理运行时再启动同一目录的求解。续算仍使用原BAT或下列CMD命令：
+
+~~~cmd
+"%DOE_PY%" -B -X utf8 "batch_max37b_cbaero.py" --root "%DOE_DATA%\MA37B_DOE_Base" --resume --solver-mode auto --run
+~~~
+
+切换应在当前项目完成并保存记录后进行。若在项目求解中按Ctrl+C，当前项目可能留下未验收的日志和结果，脚本会保留现场并拒绝覆盖；不要删除或手改完成记录来跳过检查。失败归档中的stackdump保留为历史证据，不参与已通过项目的当前现场检查。
 
 ## 完成判据与失败处理
 
@@ -113,6 +126,7 @@ GUI模式会启动CBSETUP、定位本次进程窗口、发送Ctrl+S、等待保�
 - 必要表为CFx/CFy/CFz/CMx/CMy/CMz/CLw/CDw的Pres/Visc/Totl。提取CS另由提取脚本检查CSw.Totl.dat。
 - 只对已识别的本机6.0.5 TRI_LOCATE退出析构异常，在结果完整等条件同时满足后归档新文件，再改路重试一次；单工况同样适用。未知崩溃、超时或缺结果不会这样重试。出现结束标记或完整系数表但进程崩溃，仍不能直接算作成功。
 - 原失败现场保存在各项目results_analysis，成功结果和历史归档分开。目录监听导致WinError 5时有限重试，必要时逐项归档并支持失败回滚，不强关资源管理器或改ACL。
+- 状态JSON、文件说明及任务说明采用临时写入后替换；替换遇到Windows错误5/32/33时，每0.25秒重试，最多10秒，并输出等待路径。持续失败仍停止，不删除原目标文件或忽略状态写入失败。临时文件回读检查和清理保持启用。
 - cases不生成集中.stg及普通气动计算未使用的AddedMass.dat；不把系数/ADB检查通过扩展为所有可视化附属格式或气动工程精度通过。
 - 首个初始化、求解或输出检查失败即停止。正常结束返回0，异常返回1。
 

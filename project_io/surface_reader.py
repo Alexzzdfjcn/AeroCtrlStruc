@@ -7,20 +7,24 @@ from mesh.mesh_data import TecplotDataset
 
 from .fluent_case_reader import read_fluent_ascii_surface
 from .tecplot_reader import read_tecplot_surface
-from .cbaero_fem_reader import read_cbaero_fem
+from .cbaero_fem_reader import read_cbaero_fem, read_cbaero_msh
 
 
 def read_surface_mesh(path: str | Path, input_format: str = "auto") -> TecplotDataset:
     source = Path(path)
     resolved_format = input_format.strip().lower()
     if resolved_format == "auto":
-        resolved_format = {'.cas': 'fluent_ascii_case', '.fem': 'cbaero_fem'}.get(source.suffix.lower(), 'tecplot_dat')
+        resolved_format = {
+            '.cas': 'fluent_ascii_case', '.fem': 'cbaero_fem', '.msh': 'cbaero_msh',
+        }.get(source.suffix.lower(), 'tecplot_dat')
     if resolved_format == "fluent_ascii_case":
         return read_fluent_ascii_surface(source)
     if resolved_format == "tecplot_dat":
         return read_tecplot_surface(source)
     if resolved_format == 'cbaero_fem':
         return read_cbaero_fem(source)
+    if resolved_format == 'cbaero_msh':
+        return read_cbaero_msh(source)
     raise ValueError(f"Unsupported surface mesh input_format: {input_format!r}")
 
 

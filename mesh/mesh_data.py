@@ -192,6 +192,7 @@ class EquivalentBeamModel:
     fuselage_support_element_ids_by_component: dict[str, list[int]] = field(default_factory=dict)
     internal_node_owner_components: dict[int, list[str]] = field(default_factory=dict)
     internal_element_owner_components: dict[int, list[str]] = field(default_factory=dict)
+    wing_box_flange_nodes: dict[int, tuple[str, float]] = field(default_factory=dict)
     longitudinal_box_intersection_ids: list[int] = field(default_factory=list)
     longitudinal_box_surface: Any = None
     beam_shell_connection_rows: list[dict[str, Any]] = field(default_factory=list)

@@ -1,4 +1,4 @@
-"""Read native CBTPS FEM/LOD data, retaining original mesh identities."""
+"""Read native CBAERO MSH and CBTPS FEM/LOD data with original mesh identities."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -112,6 +112,31 @@ def read_cbaero_fem(path, *, lod_path=None, region_mesh=None, region_map=None):
         source = read_native_msh(region_mesh)
         _, matched = match_mesh(source, mesh)
         regions = source.region_ids[matched]
+    zones = _surface_zones(mesh, regions, region_map, 'native_fem_region_ids')
+    return TecplotDataset(zones, ['X', 'Y', 'Z', 'Pressure'], str(Path(path).resolve()),
+        metadata=dict(input_format='cbaero_fem', coordinate_units='m', pressure_units='Pa',
+                      node_count=len(mesh.node_ids), triangle_count=len(mesh.triangle_ids),
+                      physical_region_source=str(region_mesh) if region_mesh else 'FEM'))
+
+
+def read_cbaero_msh(path):
+    """Read native CBAERO geometry, keeping numeric regions for config mapping."""
+    mesh = read_native_msh(path)
+    if (len(mesh.node_ids) < 3 or len(mesh.triangle_ids) < 1
+            or not np.isfinite(mesh.xyz).all()
+            or not set(mesh.connectivity.ravel()).issubset(mesh.node_ids)):
+        raise ValueError('Invalid native CBAERO coordinates or triangle connectivity.')
+    points = mesh.triangles_xyz()
+    if np.any(np.linalg.norm(np.cross(points[:, 1]-points[:, 0], points[:, 2]-points[:, 0]), axis=1) <= 1e-12):
+        raise ValueError('Degenerate native CBAERO triangle.')
+    zones = _surface_zones(mesh, mesh.region_ids, None, 'native_msh_region_ids')
+    return TecplotDataset(zones, ['X', 'Y', 'Z'], str(Path(path).resolve()),
+        metadata=dict(input_format='cbaero_msh', coordinate_units='m',
+                      node_count=len(mesh.node_ids), triangle_count=len(mesh.triangle_ids),
+                      physical_region_source='MSH'))
+
+
+def _surface_zones(mesh, regions, region_map, native_region_key):
     names = {int(k): str(v) for k, v in (region_map or {}).items()}
     zones = []
     for zone_index, region in enumerate(sorted(set(regions)), 1):
@@ -128,8 +153,5 @@ def read_cbaero_fem(path, *, lod_path=None, region_mesh=None, region_map=None):
             pressure_location='none' if mesh.pressure_pa is None else 'cell-centered',
             extra_variables={'source_node_ids': required,
                              'source_triangle_ids': mesh.triangle_ids[selected].tolist(),
-                             'native_fem_region_ids': mesh.region_ids[selected].tolist()}))
-    return TecplotDataset(zones, ['X', 'Y', 'Z', 'Pressure'], str(Path(path).resolve()),
-        metadata=dict(input_format='cbaero_fem', coordinate_units='m', pressure_units='Pa',
-                      node_count=len(mesh.node_ids), triangle_count=len(mesh.triangle_ids),
-                      physical_region_source=str(region_mesh) if region_mesh else 'FEM'))
+                             native_region_key: mesh.region_ids[selected].tolist()}))
+    return zones

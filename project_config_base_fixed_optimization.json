@@ -1,0 +1,13 @@
+{
+  "assessment_mat": "output/MA37B_Base_fusion_rigid6dof_assessment/results_analysis/rigid6dof_models.mat",
+  "output_dir": "output/MA37B_Base_fixed_aero_optimization",
+  "reference_shape_id": 0,
+  "lower_bounds_mm": [-1000, 0, -500],
+  "upper_bounds_mm": [1000, 500, 500],
+  "weights": [0.2, 0.2, 0.2, 0.2, 0.2],
+  "minimum_ld_ratios": [0.90, 0.90, 0.90, 0.90, 0.90],
+  "require_covered_trim": false,
+  "population_size": 80,
+  "generations": 39,
+  "seeds": [11, 23, 37, 53, 71]
+}

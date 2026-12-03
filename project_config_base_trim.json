@@ -1,0 +1,9 @@
+{
+  "workbook": "E:/Project/PanxDissertation/ModelDesign/Aerodynamic_calculation/MA37B_Base_AeroCoefficients.xlsx",
+  "output_dir": "output/MA37B_Base_load_trim",
+  "control_limit_deg": 30,
+  "elevator_sample_limit_deg": 15,
+  "alpha_search_bounds_deg": [-89, 89],
+  "pitch_authority_tolerance": 1e-10,
+  "trim_residual_tolerance": 1e-8
+}

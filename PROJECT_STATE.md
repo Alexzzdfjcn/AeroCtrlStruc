@@ -1,5 +1,128 @@
 # AeroCtrlStruc 项目交接状态
 
+## 2026-11-14 最新0号Ma4／5S＋5A ASE数值基线完成
+
+按用户决定采用最新0号锁定结构及统一33949.757737kg质量／CG／惯量，Ma4有推力平飞＋重算LQR，真实机身框GRID11031172作为暂定IMU。30km需要升降舵45.602°且迎角超样本，按用户授权改用标准大气更高动压点：几何高度25098.799833m，q28122.996166Pa，V1193.820170m/s；刚弹配平alpha5.918790°、de10.010948°、推力235017.975N。CBAERO静系数冻结于原Ma4／30km样本，未验证高度Reynolds效应。
+
+固定任务output/MA37_locked_reference_0_Ma4_5S5A_ASE，独立配置project_config_locked_reference_ase.json。只读继承output/MA37_locked_morph_dual_config/reference_0，保留NSM19103、RHO0、内禀惯量和COUPMASS1；SOL103不独立重跑。7296box／九物理升力面ZONA51，16结构坐标＋2规定舵偏，36基础＋19补点＋6最终盲检共61频点。基底与质量误差约1e-8，控制增广结构块差3.29e-15。最终16组Roger、256气动滞后，盲检最大RMS0.59182%、逐点0.94188%，频域回收2.11e-11；同M/K/GAF的有效频带原生PK回灌12条可比振荡根通过。全近零频表的原PK根未采用，近零刚体实根仍未解决，静态采用近零外推极限。
+
+完整模型matlab/ase_5s5a/MAX37B_Locked0_ASE_Ma4.slx：12刚体＋20弹性＋256气动＋4受限作动器＋22补偿器＝314状态。未经补偿的LQR最右根+5.53259/s；最终补偿闭环−0.00695101/s。实际Simulink线性化差1.40e-10、小信号差6.84e-5、刚性退化差8.68e-6，接口检查通过。俯仰／副翼最近GM8.944／6.101dB、PM60.751／66.113°，弹性频带返回比峰值−12.112／−11.574dB。静态效率1.000115／0.975987。相同0.05°双脉冲30s对照通过且未触及限位，结果见ase_performance.json。25～35kPa共21点重配平、固定硬件／控制器的局部扫描，全部采样点闭环负增长，弹性根连续性通过，未检出过零，qF/VF留空。
+
+最终NUMERICAL_ASE_BASELINE_COMPLETE_WITH_SCOPE_LIMITATIONS，仅数值实现级验证。原生调用累计14次，含首次COUPMASS遗漏未采用及小规模回灌输入／插值诊断；最终采用原生GAF与PK参考均已核验，失败简记在摘要。11项专用回归通过；未提交／推送Git。报告results_analysis/ase_baseline_report.md，使用说明matlab/ase_5s5a/README.md，打开入口open_ase5_baseline。旧结构、其他构型、刚性默认质量及旧ASE保持，未恢复取消的宽Mach阶段。
+
+未覆盖完整飞机质量预算、机身弹性／非定常、真实舵面惯性、Reynolds调度、网格／模态数／容差收敛、独立SOL144、原生动压扫描及试验。理想导航＋配平校准弹性陀螺不是完整INS；BTT与物理阵风尚未实施，控制活动量不等于机械能耗。
+
+
+## 2026-11-13 随机2/12/56号映射与SOL103完成
+
+用户追加随机3个新构型和新构型操作说明。从61个现有目录核对完整零舵偏MSH/DEF/CAS，排除0/23/41后58个候选，升序池Python seed20261113无放回抽取12、2、56，未因结果换样。独立配置project_config_locked_morph_2/12/56.json，固定父目录output/MA37_random_morph_sol103，各configuration_<id>保留本构型唯一BDF与原生输出。0/23/41及历史结果未改写。
+
+三者共同77630GRID、141950CTRIA3、10514CBEAM、15709RBE3；实际Sculptor映射、硬件/连接身份、逐EID/PID材料质量和892346次包络采样均PASS。结构材料自重33949.757737069kg，逐EID最大相对误差≤5.107026e-15；质量统一不含全机燃油/设备等质量预算。各构型CG/惯量按位置更新，继续保留NSM19103、零平移质量CONM2与RHO0防重复计入。
+
+本轮串行3次自由—自由SOL103、50MASS/SHFSCL8/16GB/8线程/mapio=no及独立scratch正常完成；2/12/56号耗时124.518/106.884/111.188s。各6物理刚体＋44正弹性，前10阶无局部候选且5S5A均在前10阶；原生质量/质心/惯量及完整应变能PASS，能量相对差最大4.199043e-7。前20阶外蒙皮、前10阶内部梁板已查看，未见前10阶尾封板/贯通板异常鼓包或断接漂动；M24～26等高阶固定翼/肋板局部及混合形态保留。
+
+2号弹性前10阶9.436551～40.150650Hz，12号9.894508～42.383660Hz，56号9.016718～36.045990Hz。2/12号5S=M7/9/11/14/16、5A=M8/10/12/13/15；56号5S=M7/9/11/13/16、5A=M8/10/12/14/15，主翼弯扭与机身横向弯曲排序不同，不按同编号跨构型配对。三个MAT回读均77630×6×10、MASS、S1…S5/A1…A5、M_modal=I且K与频率一致。
+
+最终COMPLETED_WITH_LOCKED_EQUIVALENT_MODEL_ASSUMPTIONS；32项相关回归全部通过，测试未调用求解器。综合报告output/MA37_random_morph_sol103/results_analysis/random_configuration_sol103_report.md，包含前20阶并列频率、逐阶主要振型和数据链接。新构型完整操作文档docs/locked_morph_new_configuration.md；入口Nastran.locked_morph_sample先准备，Nastran.locked_morph_sample_sol103 --run才允许求解，省略--run仅后处理。报告生成去除41号硬编码并记录实际配置路径，求解和物理模型未改。
+
+本轮仅锁定等效结构SOL103，不运行SOL101/144/145、气动/GAF/ASE，不增加网格/模态数/容差复核，不等同真实机构或试验验证。未提交或推送Git。
+
+## 2026-11-13 41号自由—自由SOL103完成并满足前10阶5S＋5A
+
+用户追加运行41号SOL103，直接使用output/MA37_locked_morph_41/main_sol103.bdf，未重建或改动结构输入。本轮1次原生SOL103、50阶MASS、SHFSCL=8、16GB/8线程、mapio=no/report/timing及独立scratch正常结束，约110.6s。提交前目录已有一次启动访问冲突失败记录（F04空、无OP2），未采用且不计入本轮提交次数。独立入口Nastran.locked_morph_sample_sol103，--config project_config_locked_morph_41.json --run；省略--run只后处理，缺失/过期原生结果时不补算。
+
+最终状态COMPLETED_WITH_LOCKED_EQUIVALENT_MODEL_ASSUMPTIONS，6物理刚体＋44正弹性；刚体运动秩6、刚体拟合最大2.729606e-8，完整弹性模态应变能相对差最大3.509073e-7。近零正负特征值保留。当前结构材料参考质量33949.757737069kg，原生打印33949.76kg，质量/质心/惯量分别核对PASS，惯量张量相对差2.002343e-6。CONM2半正定及极小下溢提示按相关卡和当前质量矩核验，并明确只读复用0号质量表示对照，未为41号另跑普通密度对照。
+
+前10阶M7～M16为8.931772～33.931370Hz：5S=M7/9/11/13/16，5A=M8/10/12/14/15，均在前10阶且无联合指标局部候选。前20阶外蒙皮及前10阶内部梁板已复核，主翼/尾翼弯扭与机身耦合连续，未见尾贯通板/封板独立鼓包或异常自由漂动；更高阶舵面/板区局部参与及M26混合形态保留，不扩大为全部44阶无局部。modal_basis_5S5A.mat回读phi=77630×6×10，顺序S1…S5/A1…A5、BASIC、MASS、M_modal=I和K_modal一致。
+
+23项相关回归全部通过，测试不调用真实求解器。报告output/MA37_locked_morph_41/results_analysis/sol103_report.md；OP2/F06位于该算例根目录。任务说明和文件说明已按当前阶段更新；下节41号映射准备记录保留为前序历史。本轮仅SOL103，未运行SOL101/144/145、GAF/ASE，不改变0/23及旧ASE采用关系。
+
+## 2026-11-13 41号锁定构型映射、参考质量与输入连接检查通过
+
+用户指定ModelDesign/Aerodynamic_calculation/MAX37B_DOE_BGparam/MAX37B_DOE_BGparam_41验证结构映射与质量统一。本轮复用现有映射/质量/几何连接函数，新增只读继承0号已验证硬件的独立入口Nastran.locked_morph_sample，配置project_config_locked_morph_41.json，固定输出output/MA37_locked_morph_41。状态MAPPING_MASS_AND_INPUT_CONNECTION_PASS_NATIVE_NOT_RUN，原生求解0次；0/23结构和结果未改写。
+
+41号原生MSH与参考0号网格拓扑及区域一致；7283个外形点最大映射误差4.501740e-8m，RMS1.071990e-8m。77630个结构GRID最小映射雅可比0.887632475>0；写卡回读后的GRID/EID/PID、材料、厚度、截面及15709条RBE3连接身份保持。材料单元141950CTRIA3+10514CBEAM。
+
+复用同一逐EID参考质量输入，两构型材料自重均33949.757737069kg，各PID质量一致，逐材料单元最大相对质量误差5.107026e-15（判据1e-10）。41号CG=(16.404027323,0.000037364,0.370585596)m，惯量按当前位置与截面内禀惯量更新；NSM=19103及零平移质量CONM2保留，RHO=0防重复计重。直接按当前几何rho*V重计会得33969.065626922kg，此值不作为实际参考材料质量。
+
+输入连接约束秩18/18，仅允许整体六维运动；尾部加筋线漏接/悬挂、近重合未连接板缝均0。892346个壳中面/梁中心线采样全部通过包络，最小内侧余量1.651159mm；不证明连续间隙或完整梁截面扫掠体。26项相关回归全部通过。
+
+本轮范围是无预应力锁定等效结构的映射、参考质量和输入连接；未运行41号SOL103/101/144/145，未验证其模态、5S/5A或刚度，不把0/23振型当41号结果。报告output/MA37_locked_morph_41/results_analysis/mapping_mass_report.md；main_sol103.bdf仅为后续准备输入。
+
+## 2026-11-12 双构型锁定硬件映射与质量/连接/刚度核验完成
+
+本轮按用户要求只评价各构型锁定后的性能，完成0/23共同参考硬件映射、质量统一、SOL103及SOL101核验。独立配置project_config_locked_morph_dual.json、参考生成配置project_config_locked_morph_reference_0.json，固定输出output/MA37_locked_morph_dual_config；最终状态COMPLETED_WITH_LOCKED_EQUIVALENT_MODEL_ASSUMPTIONS。原BG_test、单独23号修正模型及旧静弹/颤振/ASE成果保持原状，本轮未计算SOL144/145、GAF/RFA或ASE。下节质量不守恒调查保留为历史问题记录。
+
+实际0号VOL和23号DEF的Sculptor三线性控制体复现外形最大残差8.161786e-8m；HL按原控制体毫米平移读取，不当作转角。全部结构GRID和梁方向由同一场变换，两构型保持77630GRID、141950CTRIA3、10514CBEAM、15709RBE3及相同EID/PID/材料/厚度/梁截面/连接拓扑。参考尾板/封板0.10m细分；两个原始机身框节点穿出凹形蒙皮，局部内移最大29.761mm，随后两构型共同继承。所有892346个材料采样均在包络内，最小余量1.651159mm。
+
+两构型结构材料自重均33949.757737069kg，逐EID和PID参考质量完全一致，未按总量缩放。0号CG=(16.378175339,0.000036625,0.370205908)m；23号CG=(16.403399838,0.000035872,0.384387050)m，惯量按各构型更新。求解输入MAT1 RHO=0防重复计入，物理密度2700kg/m³仍由参考配置定义；NSM=19103逐材料单元保留参考质量，零平移质量CONM2补充截面内禀惯量。后续质量读取/载荷/静气弹必须保留这套表示，不能只按RHO积分。
+
+两构型50阶MASS、16GB/8线程SOL103均正常，6物理刚体+44正弹性；前10阶外蒙皮/内部梁板及完整能量复核无局部异常。0号5S=M7/9/11/14/16，5A=M8/10/12/13/15，9.887432～42.723820Hz；23号5S=M7/9/11/13/15，5A=M8/10/12/14/16，9.007947～27.903680Hz。两个modal_basis_5S5A.mat已回读，phi=77630×6×10、BASIC、MASS、顺序S1…S5/A1…A5；结论不扩大为全部44阶无局部或逐阶身份相同。
+
+同一75节点实际闭合机身框夹持，两构型各16个SOL101子工况：左右主翼/尾翼1kN +Z和1kN·m实际展向力偶，另做双倍载荷。平衡、能量、互等性、线性及材料/MPC截面传力均PASS。两构型最大平衡2.1015e-7、能量4.8338e-8、互等性1.5155e-7、接口传力8.6307e-7。右主翼1kN总挠度1.151588→1.754669mm，1kN·m展向转角0.081657→0.185970mrad，允许几何构型改变等效刚度。
+
+同几何普通密度SOL103对照通过：前20阶最大频差0.047782%、单位蒙皮平移形态差0.195093%、惯量张量差0.007533%，质量/质心一致。4312/9994仅在相关截面惯量为半正定、微小下溢、完整材料惯量与独立对照通过后解释；无其他未解决原生提示。累计11次提交尝试，2次COMSPEC缺失在F06前失败，9次正常中4次为被后续修正取代的诊断，最终采用5项原生结果。最终纯后处理0次新求解。245项回归244通过、1跳过。
+
+本任务是无预应力锁定等效结构，非真实机构或有限应变材料实现验证；仅核验0/23样本，不自动证明全部DOE。后续静气弹/ASE须从本结构重新建立气动耦合和GAF，不直接沿用旧ASE矩阵。入口与口径见docs/locked_morph_dual.md，中文报告为output/MA37_locked_morph_dual_config/results_analysis/locked_morph_report.md，各原生输入直接位于reference_0和mapped_23，静力位于各自stiffness。未提交或推送Git。
+
+## 2026-11-12 跨变构构型的结构质量尚不守恒
+
+用户要求结构参数不变时不同构型质量一致。本轮只读实际BDF并按同一材料体积法复核：现存0号33873.580834kg、早期23号33924.012463kg、当前tail_cap_support_refined为34001.508415kg；早期0/23相差50.431629kg（0.148882%），现存0与当前23相差127.927581kg（0.377662%），后者还包含23号后续建模修正77.495952kg，不能全部解释为变构差异。0号未按当前23号的整套连接/材料几何修正重新核验。
+
+来源生成流程按各构型实际蒙皮截面重建板/梁并计算rho*t*面积或rho*截面积*长度，没有跨构型参考材料质量守恒。早期0/23主翼腹板面积10.310317→13.765068m²（+33.5077%）、主翼肋板22.199640→23.411345m²；左右变形翼蒙皮合计+8.303011kg。尾部两种梁PID13000029/13000030跨构型交换，须按角色对齐，不能直接照抄PID质量。
+
+追加运动可行性检查：0/23原生MSH拓扑与区域一致，按部件对应节点作最小二乘刚体配准。完整左右外翼区域RMS约0.681m，尾翼约2.85mm，说明外翼不能直接用单一刚体转动替换当前Sculptor形状，需明确材料运动及过渡区；此配准不是物理转轴识别。建议方案限定为参考材料结构＋匹配物理机制的运动/形变映射，刚体映射只用于符合条件的部件。已有15km/Ma4 ASE入口仍绑定旧local_bending_refined结构和7296气动，需独立构型接口，未完成DOE接续。
+
+本轮未修改BDF或配置、未启动求解。当前23号前10阶5S＋5A单构型核验保留；尚不支持同一硬件跨构型质量一致的结论。后续应先统一0/23修正版本，再冻结参考结构的材料构件/分区质量，按实际转轴与构型运动映射；保留重网格时需保守传递参考质量与惯性且不重复计入rho质量。总质量及材料分区质量保持，质心/惯量随构型更新；不能靠统一调密度或补足79t掩盖结构几何差异。对照表：output/BG_test_internal_structure/results_analysis/configuration_mass_comparison.csv；摘要同目录analysis_summary.json的configuration_mass_comparison。
+
+## 2026-11-12 尾封板支撑恢复与前10阶5S＋5A结构基底完成
+
+用户新增要求为至少前10阶弹性模态无局部振型，供后续前5阶纵向对称＋前5阶横航向反对称动力学使用。前序tail_panel_seams_refined的M12/14/19为封板局部振型，其中M12/14属于弹性第6/8阶，未满足新要求。该版本保留为主翼和尾贯通板接缝修正来源，下节“最终采用”仅表示当时尾贯通板阶段。
+
+实际BDF/OP2与生成代码确认：X=28.300m、8mm尾封板至X=28.275m、6mm后隔板内部加筋点的支撑被通用缘条筛选遗漏。已在生成器恢复72处局部RBE3，REFC123/Ci123，每处只使用实际封板三角形3节点；25mm原间隙不计材料。开口内GRID11034533未跨接。所有材料/厚度/梁截面保持，未经验增刚或补质量。通用生成用例复现该遗漏，修正后通过；未重生成全部DOE样本。
+
+当前第23号动力学结构基底最终采用output/BG_test_internal_structure/MAX37B_DOE_BGparam_23/tail_cap_support_refined，tail_cap_support_corrected为粗网格验证。本轮3次SOL103尝试：1次全局scratch清理BIOERS1250/STATUS5失败拒绝采用，专用scratch重算及细化算例2次正常完成。两档50阶MASS、6物理刚体＋44正弹性；最终前10阶连续M7～M16，5S为M7/9/11/13/15，5A为M8/10/12/14/16，频率8.648923～27.30274Hz。当前M12/14不再是旧封板局部振型身份。
+
+最终封板最大边0.099970854m，130864GRID、247576CTRIA3、10953CBEAM、18311RBE3，材料自重34001.508415kg。前10阶封板能量最大0.05235%，后封闭组件最大0.15311%；最小绝对平移/转角镜像相关0.997889/0.994811，形态复核无局部鼓包。最后两档10阶最大频差0.015827%、公共蒙皮平移形态差0.109364%、轴向转角形态差3.195683%，均严格小于5%。质量矩、完整能量及两类尾部接缝门禁PASS，刚体拟合最大2.643e-8；192项回归191通过、1跳过。
+
+modal_basis_5S5A.mat已回读，phi为nGRID×6×10，BASIC X向后/Y向右/Z向上，顺序S1…S5/A1…A5，保留原生MASS相位/归一化，M_modal=I、K_modal为原生特征值对角阵。4698、继承狭长单元及理想连接假设保留；结论限当前构型前10阶/5S＋5A，不扩大为全部44阶无局部。现有23.374t结构配平/颤振/ASE不替换，本轮未接续其他求解序列；新GAF/载荷须对应本基底。
+
+[报告](E:/Project/PanxDissertation/AeroCtrlStruc/output/BG_test_internal_structure/results_analysis/aft_cap_modal_basis_report.md)；[最终摘要](E:/Project/PanxDissertation/AeroCtrlStruc/output/BG_test_internal_structure/MAX37B_DOE_BGparam_23/tail_cap_support_refined/results_analysis/analysis_summary.json)；[动力学结构基底](E:/Project/PanxDissertation/AeroCtrlStruc/output/BG_test_internal_structure/MAX37B_DOE_BGparam_23/tail_cap_support_refined/results_analysis/modal_basis_5S5A.mat)。
+
+## 2026-11-12 第23号尾贯通板全部接缝修正与核验完成
+
+用户要求按诊断顺序解决尾板局部模态。已修复梁穿板不共节点、加筋线两侧长板边不匹配及非加筋斜接缝近重合点未连接。实际全模型生成函数复核为179个梁板节点入链、59条梁分段、30个交点合并（含前序1个及后续29个板缝点）、152个受影响面片重铺，原材料面全部保留；重复调用无修改，两类局部拓扑门禁PASS。材料、4mm尾板厚度及名义梁截面不变。
+
+本轮7次必要SOL103后，最终采用output/BG_test_internal_structure/MAX37B_DOE_BGparam_23/tail_panel_seams_refined，0.10m对照为tail_panel_seams_corrected。两者正常结束、50阶MASS完整、6物理刚体+44正弹性；最终弹性8.6489~69.42068Hz，刚体最大拟合残差2.63323e-8。44阶频率最大网格差0.080849%，尾板及含梁组合能量指标相对变化3.565111%／0.066305%，均严格小于5%。最终50阶无尾板主导局部模态，尾板壳面最大能量3.1900%（含梁最大18.2987%）。原M19仍为X=28.3m机身尾封板，不能混称尾贯通板。
+
+最终127154 GRID、240156 CTRIA3、10953 CBEAM、18239 RBE3，材料质量34001.508415kg。加筋线漏接、悬挂点、近重合未焊合板缝及接缝T点均为0；900136个尾部包络采样PASS，最小表面余量3.500852mm。质量矩／完整应变能检查PASS；187项回归186通过、1跳过。4698及继承的小／狭长单元说明保留，结论限于本构型与所提取频带。
+
+早期tail_connection_corrected、tail_mesh_refined、tail_mesh_refined_fine、tail_trace_corrected、tail_trace_refined均标为诊断未采用；约55Hz模式即使两档频率接近，仍因斜缝位移跳变被拒绝。原始MSH、旧第23号输入及主翼修正版保留，既有静弹／颤振／ASE采用关系保持，本轮未接续其他求解序列。[最终报告](E:/Project/PanxDissertation/AeroCtrlStruc/output/BG_test_internal_structure/results_analysis/tail_connection_repair_report.md)；[最终摘要](E:/Project/PanxDissertation/AeroCtrlStruc/output/BG_test_internal_structure/MAX37B_DOE_BGparam_23/tail_panel_seams_refined/results_analysis/analysis_summary.json)。
+
+## 2026-11-12 第23号尾部局部模态只读复核
+
+用户询问M19～26尾部局部模态原因。实际BDF/OP2进一步确认：M19为X=28.3m机身封板；M20～26主要为贯通板，M22为混合响应。M20峰值GRID11075335距加筋梁12077343仅7.774μm、M26峰值GRID11064108距梁12073413仅0.401μm，但均未被梁引用或RBE连接；它们通过周围壳板相连，局部加筋线没有直接约束新增板节点。原主翼连接修正验证及6刚体/44弹性检查继续有效，尾部局部连接不能据此验收。connection_corrected状态更新为COMPLETED_WITH_TAIL_CONNECTION_DEFECTS，后续先保持梁壳共同线拓扑并整理局部网格，再判断剩余真实板模态；本轮未改模型、未新求解。[尾部诊断](E:/Project/PanxDissertation/AeroCtrlStruc/output/BG_test_internal_structure/MAX37B_DOE_BGparam_23/connection_corrected/results_analysis/tail_local_mode_diagnosis.md)。
+
+## 2026-11-12 第23号变形翼梁肋连接缺陷与修正
+
+用户指出第23号模型左右变形翼中部肋板/梁腹板振型异常。已读取其实际BDF、F06/log及OP2：原生正常结束并提取50阶，但22个主翼肋站的110个中梁节点未与肋板共节点；12个变形翼肋站72个梁上下端点仅5个有对应蒙皮连接，另43个内部节点被误选。MODE7/8约5.208/5.211Hz以中部肋板局部响应为主，11/12约6.485/6.540Hz以梁腹板局部响应为主。此前输入回读及整体部件运动检查未覆盖这两项局部缺陷，原模型状态改为STRUCTURAL_CONNECTION_DEFECT_CONFIRMED。
+
+已修正三梁与肋板共节点生成，保留生成时的上下缘身份并随节点合并传递；新建入口缺少交线或已知缘条连接时停止。相关175项回归中174通过、1跳过。专用配置输出改为原23号目录下的connection_corrected，完整输入已准备并回读通过：330个梁肋交线节点共用、72个变形翼端点连接正确、内部误连0，1,264,599个包络样本及10项骨架检查全部通过。修正版材料质量34,001.508419kg，单元质量WARN保留。原始BDF及用户原生结果保留作对照。用户已要求之后自动执行必要计算。本轮对修正版完成1次16GB/8线程SOL103：正常结束、50阶完整、6刚体+44正弹性，刚体拟合最大残差2.80710e-8，弹性8.648941～51.80163Hz。主翼5～7Hz局部梁肋异常簇不再出现；仍保留机身封板、尾翼贯通板局部模态、网格质量及4698提示，状态COMPLETED_WITH_REVIEW_NOTES。新建翼盒的原生门禁已改用物理刚体识别，取消旧首阶1%频差验收，专用配置参考值0。[诊断报告](E:/Project/PanxDissertation/AeroCtrlStruc/output/BG_test_internal_structure/MAX37B_DOE_BGparam_23/results_analysis/connection_diagnosis.md)。
+
+## 2026-11-11 变形构型网格的内部结构生成修正完成
+
+已通过相同参数从0号零变形网格和用户指定`data/BG_test/MAX37B_DOE_BGparam_23.msh`完整生成自由—自由SOL103输入。入口为`sol103`，专用配置`project_config_BG_test_internal_structure.json`启用`shell_wingbox_generation_enabled`，输出固定在`output/BG_test_internal_structure/MAX37B_DOE_BGparam_23`，0号对照在同父目录。原默认入口及既有23.374 t低阶结构／配平／ASE采用关系保持。
+
+修正原生CBAERO MSH分派、数字区域到语义部件的机身／体襟翼识别、中央板区约束边完整交点网络及尾翼贯通板共享节点高度拟合。新建模式按角色删除独立帽梁，使用名义矩形截面与Saint-Venant扭转常数，接入自身蒙皮三角形的缘条连接，并移除无引用辅助点。当前模型采用通用材料／厚度与材料自重，未移植既有低阶弯曲工程化处理。
+
+0号／23号分别为67,136／99,239 GRID，119,972／183,125 CTRIA3，9,920／9,827 CBEAM，15,679／14,250 RBE3，自重33,873.580834／33,924.012463 kg。BDF回读、交叉引用、依赖及几何检查通过，四个材料连通部件的约束秩18/18，仅六个整体刚体运动；每例10项骨架检查通过，787,470／1,229,076个包络样本全部通过。95项unittest通过，原生Nastran调用0，状态`PREPARED_NOT_RUN`，不代表完整刚度机构或模态验收。
+
+用户MSH未修改。两输入表面1,493个节点变化、最大2.943672389 m；64个同名内部站位的梁角点最大变化2.994202798 m，内部结构已随外形重建。局部重铺导致GRID/EID与单元数变化，跨构型比较使用部件／逻辑站位，不能按裸节点编号或旧模态直接继承。
+
+单元质量保留WARN。0号／23号有2／19个三角形的程序形状指标超过1000，最大约4.60×10⁴／1.04×10⁵，后续需结合局部几何及新构型原生SOL103复核。综合状态`PREPARED_WITH_MESH_QUALITY_WARNINGS`，生成PASS、原生NOT_RUN。[生成验证报告](E:/Project/PanxDissertation/AeroCtrlStruc/output/BG_test_internal_structure/results_analysis/mesh_generation_test_report.md)与同目录`analysis_summary.json`给出当前证据；[使用说明](E:/Project/PanxDissertation/AeroCtrlStruc/docs/deformed_mesh_internal_structure.md)说明换网格方式及范围。
+
+2026-11-12在接续对话中完成最终核验：95项相关回归测试重新通过，两份完整BDF回读、质量/质心及全量包络记录复核与上述结果一致。主卡的自由—自由50阶MASS设置已核实；未重生成模型、未调用原生求解器。修正和使用说明已落盘，当前交付为输入准备完成并保留单元质量提示。
+
 ## 2026-11-11 当前主分支采用 main
 
 用户已明确要求以当前 `codex/skin-flange-rbe3` 的内容作为 `main`，提交现有修改并推送到 GitHub，清理其他本地与远程分支。后续版本管理以 `main` 和 `origin/main` 为准，远程仓库为 `https://github.com/Alexzzdfjcn/AeroCtrlStruc`。既有日期记录中的旧分支与提交号用于追溯对应阶段。

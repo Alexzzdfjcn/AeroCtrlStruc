@@ -28,12 +28,13 @@ def load_roles(path):
         return {int(r['element_id']): (r['role'], tuple(r['owner_components'].split())) for r in csv.DictReader(stream)}
 
 
-def interface_nodes(model, roles):
+def interface_nodes(model, roles, known_wing_flanges=None):
     """Topological edges AND upper/lower vertical-column envelopes.
 
     The source generation uses BASIC Z for all section-height columns,
     including the inclined tail. Ownership boundaries are not free edges.
     Midplane carrythrough plates and web-interior columns cannot qualify.
+    Newly generated wings can supply known flange endpoints after projection.
     """
     edges = defaultdict(Counter); nodes = defaultdict(set); owners = defaultdict(set)
     labels = defaultdict(set); body = set()
@@ -89,6 +90,12 @@ def interface_nodes(model, roles):
         require(len(sides) == 1, f'Ambiguous upper/lower flange assignment at GRID {n}.')
         interfaces[n] = dict(kind='web_flange', side=choices[0][0], mid_z=float(np.mean([p[1] for p in choices])),
             components=sorted(owners[n]-{'fuselage'}), roles=sorted(labels[n]))
+    if known_wing_flanges is not None:
+        wing_roles = {'internal_wing_spar_web', 'internal_wing_rib_panel'}
+        interfaces = {n: value for n, value in interfaces.items() if not labels[n] & wing_roles}
+        for n, (side, mid_z) in known_wing_flanges.items():
+            interfaces[n] = dict(kind='web_flange', side=side, mid_z=mid_z,
+                components=sorted(owners[n]-{'fuselage'}), roles=sorted(labels[n]))
     profiles=SimpleNamespace(original=model,frame_profiles=[])
     if body: Builder.prepare_frame_profiles(profiles)
     stations=[p[0] for p in profiles.frame_profiles]

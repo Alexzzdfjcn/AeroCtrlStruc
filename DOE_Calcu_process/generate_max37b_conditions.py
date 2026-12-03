@@ -50,7 +50,8 @@ def read_flight_points(path):
         speed = mach * state["speed_of_sound_m_s"]
         points.append(dict(height=height, mach=mach, rho=state["density_kg_m3"],
                            sound=state["speed_of_sound_m_s"], q_kpa=0.5 * state["density_kg_m3"] * speed**2 / 1000.0,
-                           alphas=angle_list(row["alpha(deg)"], "Alpha"), betas=angle_list(row["beta(deg)"], "Beta")))
+                           alphas=angle_list(row["alpha(deg)"], "Alpha"), betas=angle_list(row["beta(deg)"], "Beta"),
+                           load_factor=number(row.get("n_z", 1.0), "n_z", positive=True)))
     return points
 
 

@@ -3,7 +3,7 @@
 """准备 MAX37B 三种舵偏的 Sculptor 外形、配平点工况及 CBAERO 输入。
 
 默认实际运行 Sculptor，但不启动 CBSETUP/CBAERO；--check 只读检查。
-副翼正偏转固定为 L=+10、R=-10 度。参考量及配平攻角继承同一零舵偏外形。
+副翼正偏转固定为 L=+10、R=-10 度。按指定质量重算1g升力平衡攻角，指定BASIC质心作为力矩参考点。
 """
 import argparse
 import filecmp
@@ -24,7 +24,7 @@ import batch_max37b_cbaero as batch
 from batch_sculptor_doe import (cas_nodes, find_executable, make_def, only_file,
                                 read_cases, read_text, run_bat)
 from cas2msh import convert_one
-from extract_cbaero_coefficients import calculate_alpha_trim, SUCCESS
+from extract_cbaero_coefficients import calculate_alpha_trim, SUCCESS, MASS_KG, GRAVITY_M_S2
 from max37b_common import (DATA_DIR, DEFAULT_DOE, DEFAULT_ROOT, MORPH_COLUMNS,
                           OUTPUT_HEADERS, integer, number, parameter_key,
                           read_shapes, read_table, record_stage, reject_input_overwrite)
@@ -36,10 +36,22 @@ DEFAULT_COEFFICIENTS = DEFAULT_ROOT / "results_analysis" / "MAX37B_DOE_BGparam_c
 DEFAULT_SETUP = DATA_DIR / "CBAERO" / "Batch_test" / "test_1" / "test_1.stp"
 RUNTIME = Path.home() / ".cache" / "codex-runtimes" / "codex-primary-runtime" / "dependencies"
 VARIANTS = (("De_m15", -15.0, 0.0), ("De_p15", 15.0, 0.0), ("Da_p10", 0.0, 10.0))
+DEFAULT_MASS_KG = 33949.75773706909
+DEFAULT_CG_M = (16.378175338875263, 0.00003662496666125486, 0.3702059075705487)
 
 
-def read_trim_points(shapes, conditions, coefficients):
-    """按全局序号、三参数及完整工况核对来源，再复核原 CL 的唯一升力平衡点。"""
+def cg_text(cg_m):
+    return "(" + ", ".join(repr(float(value)) for value in cg_m) + ")"
+
+
+def read_trim_points(shapes, conditions, coefficients, mass_kg=None, cg_m=None):
+    """核对原工况/CL来源；显式指定质量时重算，不沿用旧表的alpha_trim。"""
+    legacy = mass_kg is None
+    mass_kg = MASS_KG if legacy else number(mass_kg, "质量kg", positive=True)
+    if cg_m is not None:
+        if len(cg_m) != 3:
+            raise ValueError("BASIC质心必须有三个坐标")
+        cg_m = tuple(number(value, "BASIC质心m") for value in cg_m)
     cases_by_shape = read_conditions(conditions, shapes)
     _, original_rows = read_table(conditions, OUTPUT_HEADERS)
     _, extracted = read_table(coefficients, (*OUTPUT_HEADERS, "alpha_trim", "CL", "外形序号", "提取状态"))
@@ -74,15 +86,15 @@ def read_trim_points(shapes, conditions, coefficients):
         points = []
         for _, cases in groups.items():
             first = cases[0]
-            trim = number(rows[int(first["case_id"])]["alpha_trim"], f"{shape['name']} alpha_trim")
-            for case in cases:
-                value = number(rows[int(case["case_id"])]["alpha_trim"], "alpha_trim")
-                if not math.isclose(value, trim, rel_tol=0, abs_tol=1e-10):
-                    raise ValueError(f"同一外形/高度/Ma 的 alpha_trim 不一致：{shape['name']}")
             values = {int(case["case_id"]): (number(rows[int(case["case_id"])]["CL"], "CL"),) for case in cases}
-            checked, note = calculate_alpha_trim(cases, values)
-            if checked is None or not math.isclose(checked, trim, rel_tol=0, abs_tol=1e-8):
+            trim, note = calculate_alpha_trim(cases, values, mass_kg)
+            if trim is None:
                 raise ValueError(f"配平攻角无法由原始 β=0 升力曲线复现：{shape['name']} / Ma{first['mach']}；{note}")
+            if legacy:
+                for case in cases:
+                    value = number(rows[int(case["case_id"])]["alpha_trim"], "原alpha_trim")
+                    if not math.isclose(value, trim, rel_tol=0, abs_tol=1e-8):
+                        raise ValueError(f"原质量的alpha_trim无法复现：{shape['name']} / Ma{first['mach']}")
             point = dict(first, alpha_deg=trim, beta_deg=0.0)
             tag = project_tag(point["height_km"], point["mach"])
             template = shape["folder"] / "CBAERO" / tag / (shape["name"] + "_" + tag + ".cbaero")
@@ -94,6 +106,9 @@ def read_trim_points(shapes, conditions, coefficients):
             if len(axes[0]) != 1 or len(axes[1]) != 1 or not math.isclose(axes[0][0], point["mach"], abs_tol=1e-12) or not math.isclose(axes[1][0], point["q_bar"], rel_tol=1e-10):
                 raise ValueError(f"源 CBAERO 的 Ma/动压不匹配：{template}")
             point["template"] = template
+            point["mass_kg"] = mass_kg
+            if cg_m is not None:
+                point["cg_m"] = list(cg_m)
             points.append(point)
         result[shape["name"]] = points
     return result
@@ -180,7 +195,7 @@ def delta_cases(plans, points):
         shape = plan["shape"]
         for point in points[shape["name"]]:
             case = dict(point, case_id=str(len(rows)))
-            rows.append([len(rows), *shape["parameters"], case["sref"], case["cref"], case["bref"], "(0.0, 0.0, 0.0)",
+            rows.append([len(rows), *shape["parameters"], case["sref"], case["cref"], case["bref"], cg_text(case["cg_m"]),
                          case["height_km"], case["rho"], case["sound_speed"], case["mach"], case["q_kpa"],
                          case["alpha_deg"], 0.0, plan["delta_e"], plan["delta_a"]])
             projects.append((plan, case))
@@ -205,7 +220,7 @@ sh.getRange('A1:Q1').format.font = {name:'Arial',size:11,bold:true};
 sh.getRange('A1:Q1').format.wrapText = true;
 sh.getRange('A1:Q1').format.horizontalAlignment = 'center';
 sh.getRange('A1:Q1').format.rowHeight = 38;
-const widths = [8,20,20,17,18,18,18,28,13,19,18,12,24,20,17,18,18];
+const widths = [8,20,20,17,18,18,18,82,13,19,18,12,24,20,17,18,18];
 const formats = ['0','0.000000','0.000000','0.000000','0.000000','0.000000','0.000000','@',
                  '0.0','0.000000000','0.000000','0.0','0.000000000','0.000000000','0.0','0.0','0.0'];
 for (let i=0;i<17;i++) {
@@ -259,7 +274,7 @@ def write_workbook(output, rows, preview=None):
         with TemporaryDirectory(prefix="max37b_delta_excel_") as directory:
             staging = Path(directory)
             # mklink /J 不需要管理员权限；TemporaryDirectory 仅删除此临时联接。
-            subprocess.run([os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", "mklink", "/J",
+            subprocess.run([str(Path(os.environ.get("COMSPEC", "C:/Windows/System32/cmd.exe"))), "/d", "/c", "mklink", "/J",
                             str(staging / "node_modules"), str(modules)], check=True, capture_output=True)
             (staging / "build.mjs").write_text(WORKBOOK_BUILDER, encoding="utf-8")
             (staging / "data.json").write_text(json.dumps(dict(headers=OUTPUT_HEADERS, rows=rows), ensure_ascii=False), encoding="utf-8")
@@ -301,6 +316,8 @@ def main(argv=None):
     parser.add_argument("--coefficients", type=Path, default=DEFAULT_COEFFICIENTS)
     parser.add_argument("--output", type=Path, default=DATA_DIR / "MAX37B计算工况_Delta.xlsx")
     parser.add_argument("--setup-template", type=Path, default=DEFAULT_SETUP)
+    parser.add_argument("--mass-kg", type=float, default=DEFAULT_MASS_KG, help="1g升力平衡质量kg；从CL重算，不使用源表旧alpha_trim")
+    parser.add_argument("--cg", type=float, nargs=3, default=DEFAULT_CG_M, metavar=("X", "Y", "Z"), help="BASIC系质心m，作为本批CBAERO力矩参考点")
     parser.add_argument("--sculptor-exe", type=Path)
     parser.add_argument("--timeout", type=float, default=600.0, help="单个 Sculptor 外形的超时秒数")
     parser.add_argument("--check", action="store_true", help="只检查来源/冲突并列出数量，不写入或运行")
@@ -319,7 +336,7 @@ def main(argv=None):
         if output.suffix.lower() != ".xlsx" or not output.parent.is_dir():
             raise ValueError("工况输出必须是已有目录中的 .xlsx 文件")
         shapes = read_shapes(doe, source_root)
-        points = read_trim_points(shapes, conditions, coefficients)
+        points = read_trim_points(shapes, conditions, coefficients, args.mass_kg, args.cg)
         source = DATA_DIR / "sculptor" / "MA37B_Base"
         executable = find_executable(args.sculptor_exe, read_text(only_file(source, ".bat")))
         groups = {case["id"]: case["values"] for case in read_cases(doe, DATA_DIR / "MAX37B_sculptor_param.xlsx")}
@@ -334,14 +351,15 @@ def main(argv=None):
             if headers != OUTPUT_HEADERS or not rows_match([list(row.values()) for row in old], rows):
                 raise FileExistsError(f"工况表冲突，未覆盖：{output}")
         print(f"[检查] {len(shapes)} 个原始外形 -> {len(plans)} 个舵偏外形、{len(rows)} 个单工况项目", flush=True)
-        print("[口径] De=-15/+15 时 Da=0；Da=+10 时 De=0、左+10右-10；Alpha=源alpha_trim、Beta=0", flush=True)
+        print("[口径] De=-15/+15 时 Da=0；Da=+10 时 De=0、左+10右-10；Alpha=新质量重算alpha_trim、Beta=0", flush=True)
+        print(f"[质量/质心] mass={args.mass_kg:.17g} kg；rCGBASIC={cg_text(args.cg)} m；Alpha由原CL重新求L=mg", flush=True)
         if args.check:
             print("[完成] 只检查，未写入或启动程序。", flush=True)
             return 0
         root.mkdir(parents=True, exist_ok=True)
         started = True
         record_stage(root, "舵偏准备", [f"最终采用父级任务：{root}；状态：PREPARING_GEOMETRY",
-            f"来源：{doe} -> 变构参数；{coefficients} -> 23373.610793 kg、1g、β=0 的升力平衡攻角",
+            f"来源：{doe} -> 变构参数；{coefficients} -> 原CL；按mass={args.mass_kg:.17g}kg、1g、β=0重新求升力平衡攻角",
             "本次生成舵偏几何，随后准备工况/输入；CBAERO 求解由用户手动启动"])
         prepare_geometry(plans, inputs, shared, setup["signature"], args.timeout)
         project_plans = []
@@ -357,16 +375,25 @@ def main(argv=None):
         if batch.main(["--root", str(root), "--setup-template", str(setup_path), "--prepare-only", "--resume"]):
             raise RuntimeError("CBAERO 文本配置初始化失败，请查看 results_analysis/analysis_summary.json")
         write_content(bat, bat_bytes)
+        summary = dict(stage="MAX37B_DELTA_PREPARATION", state="PREPARED_NOT_RUN", mass_kg=args.mass_kg,
+                       cg_basic_m=list(args.cg), trim_definition="beta=0, delta_e=delta_a=0, q*Sref*CL=mass*g0; piecewise linear; no extrapolation",
+                       gravity_m_s2=GRAVITY_M_S2, moment_reference="specified_BASIC_CG", shape_count=len(shapes),
+                       deflected_shape_count=len(plans), case_count=len(rows), conditions=str(output),
+                       coefficients_source=str(coefficients), solver_started=False)
+        batch.atomic_write(root/"results_analysis/delta_preparation.json", (json.dumps(summary, ensure_ascii=False, indent=2)+"\n").encode("utf-8"))
+        description = root/"results_analysis/文件说明.txt"
+        description.write_text(description.read_text(encoding="utf-8") +
+            "delta_preparation.json：本次质量、BASIC质心、升力平衡口径及915项目准备状态；质量和质心供后续舵偏提取核对。\n", encoding="utf-8")
         record_stage(root, "舵偏准备", [
             f"最终采用父级任务：{root}；状态：PREPARED_NOT_RUN；{len(shapes)} 原外形/{len(plans)} 舵偏外形/{len(rows)} 项目及工况",
             f"入口：{Path(__file__).resolve()}；启动计算：{bat}",
-            f"来源：{doe} -> 编号及三变构参数；{conditions} -> 原始工况/参考量；{coefficients} -> alpha_trim",
+            f"来源：{doe} -> 编号及三变构参数；{conditions} -> 原始工况/参考量；{coefficients} -> 原CL；旧alpha_trim不沿用",
             f"来源：{source} -> 每次从同一原始 Sculptor 工程重新加载，变构后设置舵偏；不累加上一算例变形",
             f"来源：零舵偏项目各自 .cbaero -> 保留对应 Ma 的模型设置；{setup_path} -> 同拓扑面元设置",
             "De_m15：Delta_e=-15、Delta_a=0；De_p15：Delta_e=+15、Delta_a=0；Da_p10：Delta_e=0、Delta_a=+10（L=+10、R=-10）deg",
-            "Alpha=同一零舵偏外形/高度/Ma 的 alpha_trim（复核β=0、质量23373.610793kg、g=9.80665、L=mg）；Beta=0deg",
+            f"Alpha=同一零舵偏外形/高度/Ma 的新alpha_trim（β=0、质量{args.mass_kg:.17g}kg、g={GRAVITY_M_S2}、L=mg）；Beta=0deg",
             "alpha_trim 是既有升力平衡攻角；舵偏后不重新配平，也不表示俯仰力矩已经平衡",
-            "Sref/Cref/Bref及CG沿用对应零舵偏外形，便于同一参考量下比较舵效；CG=(0,0,0)m为共同力矩参考点",
+            f"Sref/Cref/Bref沿用对应零舵偏外形；新CBAERO力矩参考点为rCGBASIC={cg_text(args.cg)}m；源系数仍关于原点，不改写来源",
             "H为位势高度，rho/a/q已由原工况读取并用US1976核对；q(kPa)/100转bar；CAS毫米转MSH米，scale=1",
             f"工况输出：{output}；17列，序号从0连续；每外形的每个舵偏在各Ma仅1个工况，无Ma/q/alpha交叉组合",
             "目录：Sculptor_source/共用工程一份；原外形编号/De_m15、De_p15、Da_p10/分别为独立舵偏几何",

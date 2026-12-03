@@ -86,4 +86,6 @@ CL_required = mass * g0 / (q_kPa * 1000 * Sref)
 
 依赖openpyxl及同目录的common、工况读取和批处理模块，并通过批处理模块复用DATA\CBAERO\extract_cbaero_coefficients.py的read_dat。不要将同名外部解析脚本误删或替换。
 
+本入口保留历史零舵偏提取的固定质量口径。`calculate_alpha_trim(cases, values, mass_kg=...)` 已支持显式传入质量，供舵偏准备入口按当前质量重算；不会自动修改本入口的既有工作簿。当前33,949.75773706909 kg舵偏准备见对应README。
+
 求解入口见 [batch_max37b_cbaero_README.md](batch_max37b_cbaero_README.md)，工况表见 [generate_max37b_conditions_README.md](generate_max37b_conditions_README.md)。

@@ -1,0 +1,6 @@
+function actuator = ase5_actuator_parameters(options,initialPosition)
+%ASE5_ACTUATOR_PARAMETERS Convert the common actuator settings to SI units.
+actuator=struct('wn',2*pi*options.actuator_frequency_hz,'zeta',options.actuator_damping,...
+    'positionLimit',deg2rad(options.actuator_position_limit_deg),...
+    'rateLimit',deg2rad(options.actuator_rate_limit_deg_s),'initialPosition',initialPosition);
+end

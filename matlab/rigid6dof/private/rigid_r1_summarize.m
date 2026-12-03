@@ -1,0 +1,39 @@
+function result = rigid_r1_summarize(time,states,P,trim,design,cfg,trial)
+%RIGID_R1_SUMMARIZE Time-integral RMS and separately defined hold/return settling.
+n=numel(time); commands=zeros(n,2); thrust=zeros(n,1); flags=false(n,7);
+for j=1:n
+    commands(j,:)=rigid_r1_command(time(j),trial,cfg)';
+    [~,a]=rigid_r1_rhs(time(j),states(j,:)',P,trim,design,cfg,trial);
+    thrust(j)=a.control(3); flags(j,:)=[a.positionSaturated' a.rateSaturated' a.thrustSaturated a.integralClamped'];
+end
+attitudes=states(:,[8 7])-trim.x([8 7])';
+errors=commands-attitudes; amplitudes=deg2rad([cfg.pitch_command_deg cfg.roll_command_deg]);
+normalized=sqrt(trapz(time,errors.^2,1)/time(end))./amplitudes;
+active=1; if strcmp(trial,'roll'), active=2; end
+hold=time>=cfg.command_times_s(2) & time<cfg.command_times_s(3);
+overshoot=max(0,max(attitudes(hold,active))/amplitudes(active)-1)*100;
+settling=settle(time,abs(errors(:,active)),.02*amplitudes(active),cfg.command_times_s(2),cfg.command_times_s(3));
+returnSettling=settle(time,abs(errors(:,active)),.02*amplitudes(active),cfg.command_times_s(4),time(end)+cfg.dt_s);
+v=states(:,4:6); V=sqrt(sum(v.^2,2)); alpha=atan2(v(:,3),v(:,1)); beta=asin(v(:,2)./V);
+peak=rad2deg(max(abs(states(:,13:16)),[],1)); durations=trapz(time,double(flags),1);
+s=struct('trial',trial,'J_theta',normalized(1),'J_phi',normalized(2), ...
+    'J_active',normalized(active),'overshoot_pct',overshoot,'settling_hold_s',settling, ...
+    'settling_return_s',returnSettling,'elevator_peak_deg',peak(1),'elevator_rate_peak_deg_s',peak(2), ...
+    'aileron_peak_deg',peak(3),'aileron_rate_peak_deg_s',peak(4), ...
+    'elevator_margin_20_deg',cfg.elevator_position_limit_deg-peak(1), ...
+    'elevator_margin_30_deg',cfg.elevator_physical_limit_deg-peak(1), ...
+    'beta_peak_deg',rad2deg(max(abs(beta))),'alpha_min_deg',rad2deg(min(alpha)), ...
+    'alpha_max_deg',rad2deg(max(alpha)),'thrust_min_N',min(thrust),'thrust_max_N',max(thrust), ...
+    'elevator_position_sat_s',durations(1),'aileron_position_sat_s',durations(2), ...
+    'elevator_rate_sat_s',durations(3),'aileron_rate_sat_s',durations(4),'thrust_sat_s',durations(5), ...
+    'theta_integral_clamped_s',durations(6),'phi_integral_clamped_s',durations(7), ...
+    'finite',all(isfinite(states),'all'),'no_saturation',~any(flags(:,1:5),'all'), ...
+    'bounded',all(abs(states(:,8))<deg2rad(85)) && all(V>1 & V<2*P.speed0));
+result=struct('summary',s,'time',time,'states',states,'commands',commands,'thrust',thrust);
+end
+
+function value = settle(time,error,tolerance,start,stop)
+ix=find(time>=start & time<stop); bad=find(error(ix)>tolerance,1,'last'); value=NaN;
+if isempty(bad), value=0;
+elseif bad<numel(ix), value=time(ix(bad+1))-start; end
+end

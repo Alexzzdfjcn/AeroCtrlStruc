@@ -241,7 +241,7 @@ def atomic_write(path, data):
             stream.write(data)
         if temporary.read_bytes() != data:
             raise OSError(f"临时写入回读失败：{path}")
-        temporary.replace(path)
+        retry_windows_io(lambda: temporary.replace(path), f"更新文件 {path}")
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
@@ -710,7 +710,9 @@ def verify_reusable_result(project, record):
 
 def select_solver_mode(project, requested="auto"):
     if requested == "auto":
-        return "direct" if math.prod(map(len, project["axes"])) == 1 or max(project["axes"][0]) < 1 else "cases"
+        # 本机6.0.5的搜索指针表兼容层保护direct；-mp子进程不在其保护范围内。
+        # 不再按Mach优先启动cases，避免完整计算后析构崩溃，再重复求解全部工况。
+        return "direct"
     return requested
 
 
@@ -901,17 +903,18 @@ def save_summary(root, template, mode, records, state, error=None, solver=None):
                    projects=records, error=error)
     atomic_write(report/"analysis_summary.json", (json.dumps(content, ensure_ascii=False, indent=2)+"\n").encode("utf-8"))
     atomic_write(report/"文件说明.txt", "analysis_summary.json：本次CBAERO初始化/求解状态、项目工况数量、运行方式、日志路径和失败原因。\n求解日志在各项目目录的同名.solver.log；仅显式--resume时复用有正常完成记录且重新验收通过的结果。\n".encode("utf-8"))
-    record_stage(root, STAGE, [
+    lines = [
         f"状态：{state}；入口：{Path(__file__).resolve()}；初始化模式：{mode}",
         f"配置来源：{template['source'] if template else '各项目自己的同名STP及标签'}；主控工况、参考量、scale和MSH沿用各项目输入",
         f"项目数：{len(records)}；工况数：{sum(record['case_count'] for record in records)}；默认串行、原有求解设置",
         f"当前记录：通过 {sum(row['state'] == 'OUTPUT_CHECKS_PASSED' for row in records)}；失败 {sum(row['state'] == 'FAILED' for row in records)}；未运行 {sum(row['state'] == 'NOT_RUN' for row in records)}；本次复用 {sum(bool(row.get('reused')) for row in records)}",
-        "执行顺序：检查输入/冲突 -> 初始化 -> 按Ma自动选择直接/分发方式 -> 仅已识别退出析构异常可归档后单次改路重试 -> 原生输出验收",
+        "执行顺序：检查输入/冲突 -> 初始化 -> auto优先direct（已核实本机版本启用搜索表兼容层） -> 仅已识别退出析构异常可归档后单次改路重试 -> 原生输出验收",
         f"求解器：{solver if solver else '本次未启动'}；Windows采用独立隐藏控制台，隔离工作进程采集原生输出",
         "各项目原生结果及日志保留原目录；本次未列出的其它已有目录未参与；历史Sculptor完成记录不修改",
         f"本次状态与必要工况信息：{report/'analysis_summary.json'}；不表示气动方法或工程精度验收",
         f"失败原因：{error}" if error else "本次无失败记录",
-    ])
+    ]
+    retry_windows_io(lambda: record_stage(root, STAGE, lines), f"更新任务说明 {root/'任务说明.txt'}")
 
 
 def main(argv=None):
@@ -929,7 +932,7 @@ def main(argv=None):
     parser.add_argument("--gui-timeout", type=float, default=60)
     parser.add_argument("--solver-timeout", type=float, default=3600)
     parser.add_argument("--solver-mode", choices=("auto", "cases", "direct"), default="auto",
-                        help="默认auto：单工况direct；多工况亚声速direct、其余cases。已识别退出析构异常可单次改路复核；显式模式不自动重试")
+                        help="默认auto：所有Mach/工况数量均优先direct；仅已识别退出析构异常单次改用cases复核；显式模式不自动重试")
     parser.add_argument("--resume", action="store_true", help="重新验收并复用本批已正常完成的项目；不覆盖失败现场")
     args = parser.parse_args(argv)
     records, active, started, solver = [], None, False, None

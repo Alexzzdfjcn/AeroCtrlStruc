@@ -1,0 +1,138 @@
+; @CASE_ID@ Ma=@MACH@. Source Pointwise CAS is in mm.
+; The TUI version follows the reference Linux journal unless set by the launcher.
+/file/set-tui-version "@TUI@"
+/file/set-batch-options no yes yes no
+/file/start-transcript "fluent.trn"
+/file/read-case "@MESH@"
+/mesh/scale 0.001 0.001 0.001
+/mesh/check
+/mesh/repair-improve/allow-repair-at-boundaries no
+; Reference case: one quality-based smoothing run, 10 sweeps on the worst 0.1%.
+(rpsetvar 'smooth-mesh/boundary-nodes? #f)
+(rpsetvar 'smooth-mesh/only-marked-cells? #f)
+/mesh/smooth-mesh "quality based" 10 0.1
+(let ((method (rpgetvar 'smooth-mesh/method))
+      (sweeps (rpgetvar 'smooth-mesh/niter))
+      (percent (rpgetvar 'smooth-mesh/percent-worst-to-improve)))
+  (if (not (and (string=? method "quality based")
+                (= sweeps 10)
+                (< (abs (- percent 0.1)) 1e-8)
+                (not (rpgetvar 'smooth-mesh/boundary-nodes?))))
+      (error "MA37B mesh smoothing controls did not match the reference"))
+  (newline)
+  (display (format #f "MA37B_MESH_SMOOTHING ~a ~a ~a" method sweeps percent))
+  (newline))
+/mesh/check
+/mesh/quality
+/define/models/solver/density-based-implicit yes
+/define/models/energy yes
+/define/models/viscous/spalart-allmaras yes
+/define/materials/change-create air air yes ideal-gas no no yes sutherland three-coefficient-method 1.716e-05 273.11 110.56 no no no
+/define/operating-conditions/operating-pressure 0
+/define/boundary-conditions/set/pressure-far-field out () gauge-pressure no @PRESSURE_PA@ mach-number no @MACH@ temperature no @TEMPERATURE_K@ ni no @NI@ nj no @NJ@ nk no @NK@ turb-viscosity-ratio-profile no 9 q
+/report/reference-values/area @SREF_M2@
+/report/reference-values/length @CREF_M@
+/report/reference-values/density @DENSITY_KG_M3@
+/report/reference-values/velocity @VELOCITY_M_S@
+/report/reference-values/pressure @PRESSURE_PA@
+/report/reference-values/temperature @TEMPERATURE_K@
+/report/reference-values/list
+/solve/set/flux-type 1
+/solve/set/gradient-scheme no no
+/solve/set/discretization-scheme/amg-c 1
+/solve/set/discretization-scheme/nut 1
+/solve/set/courant-number 3
+/solve/set/advanced/explicit-under-relaxation-value 0.35
+/solve/set/under-relaxation/nut 0.5
+/solve/set/under-relaxation/turb-viscosity 0.8
+(rpsetvar 'nut/enh-wall-treatment? #t)
+(rpsetvar 'solid/relax 0.8)
+; Keep the reference targets for monitoring. The six-load window controls stopping.
+(rpsetvar 'residuals/scale? #t)
+(rpsetvar 'residuals/normalize? #f)
+/solve/monitors/residual/monitor? yes yes yes yes yes yes
+/solve/monitors/residual/check-convergence? yes yes yes yes yes yes
+/solve/monitors/residual/convergence-criteria 1e-6 1e-6 1e-6 1e-6 1e-6 1e-6
+/solve/monitors/residual/check-convergence? no no no no no no
+/solve/monitors/residual/print? yes
+/solve/monitors/residual/plot? @RESIDUAL_PLOT@
+@REPORTS@
+/solve/report-files/add six-components report-defs (fx-frd fy-frd fz-frd mx-frd my-frd mz-frd) frequency 1 file-name "forces_moments.out" q
+@COEFFICIENT_PLOTS@
+(rpsetvar 'hyb-init/niter 10)
+(rpsetvar 'hyb-init/residual-tolerance '(1e-6 1e-6))
+(rpsetvar 'hyb-init/turb-domain-averaged? #t)
+/solve/initialize/hyb-initialization
+; Solution Steering and FMG controls from the Fluent 24.1 reference case (3.cas).
+; Set after hybrid initialization. The first iterate call performs FMG once.
+(define ma37b-steering-settings
+  '((cpld/sol-steering/flow-type . "@FLOW_TYPE@")
+    (cpld/sol-steering/default? . #f)
+    (cpld/sol-steering/init-phase . 100)
+    (cpld/sol-steering/pre-iters . 100)
+    (cpld/sol-steering/upd-iters . 20)
+    (cpld/sol-steering/cfl-start . 5.0)
+    (cpld/sol-steering/cfl-max . 200.0)
+    (cpld/sol-steering/cfl-cutoff-limit-activate? . #t)
+    (cpld/sol-steering/cfl-outerloop-redux . 0.75)
+    (cpld/sol-steering/resd-drop . 0.0005)
+    (cpld/sol-steering/verbosity? . #f)
+    (cpld/rdq . 0.35)
+    (first-to-second-order-blending . 1.0)
+    (mg/grid-levels . 5)
+    (fmg-init/cfl . 0.75)
+    (fmg-init/conv-limit-on-level . (0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001))
+    (fmg-init/verbose? . #t)
+    (fmg-init/enable? . #t)
+    (cpld/sol-steering/max-fas-iterations-on-level . (1 100 200 400 500 1000 1000 1000 1000 1000 1000 1000))
+    (cpld/sol-steering/use-fmg? . #t)
+    (cpld/sol-steering? . #t)
+    (cpld/sol-steering/fmg-init-needed? . #t)))
+(define (ma37b-set-control setting)
+  (rpsetvar (car setting) (cdr setting))
+  (if (not (equal? (rpgetvar (car setting)) (cdr setting)))
+      (error "MA37B could not set Fluent control" (car setting))))
+(for-each ma37b-set-control ma37b-steering-settings)
+; These two controls are unavailable in Fluent 21.1. Legacy FMG keeps its
+; native defaults; never invent RP variables that the solver does not support.
+(for-each
+  (lambda (setting)
+    (if (rp-var-object (car setting))
+        (ma37b-set-control setting)
+        (begin
+          (display (format #f "MA37B_FMG_OPTION_UNAVAILABLE ~a" (car setting)))
+          (newline))))
+  '((fmg-init/viscous? . #f)
+    (fmg-init/final-fas-cycles . 1)))
+(begin (newline) (display "MA37B_STEERING_READY @FLOW_TYPE@") (newline))
+@HIGH_SPEED_NUMERICS@
+@SOLUTION_LIMITS@
+(define (ma37b-log-cfl step)
+  (newline)
+  (display (format #f "MA37B_CFL ~a ~a" step (rpgetvar 'cfl-number)))
+  (newline))
+; Log CFL while Fluent advances, including when it exits via a native checkpoint.
+(define (ma37b-monitor)
+  (let ((step (%inquire-iteration-count)))
+    (if (and (> step 0) (= (modulo step @CHECK_EVERY@) 0))
+        (ma37b-log-cfl step))))
+; Fluent 24.1 prompts for once?, frequency, when, then the command.
+/solve/execute-commands/add-edit ma37b-monitor no 1 "iteration" "(ma37b-monitor)"
+/solve/execute-commands/enable ma37b-monitor
+; Apply the Legacy format before an external checkpoint request can arrive.
+/file/cff-files? no
+/file/binary-files? yes
+(set! checkpoint/exit-filename "./exit-fluent")
+/solve/iterate @ITERATIONS@
+/solve/execute-commands/disable ma37b-monitor
+(if (not (and (rpgetvar 'cpld/sol-steering?)
+              (string=? (rpgetvar 'cpld/sol-steering/flow-type) "@FLOW_TYPE@")))
+    (error "MA37B Subsonic Solution Steering was disabled during iteration"))
+(let ((step (%inquire-iteration-count)))
+  (ma37b-log-cfl step)
+  (display (format #f "MA37B_ITERATIONS_DONE ~a LIMIT" step))
+  (newline))
+(rpsetvar 'sol/iterations @ITERATIONS@)
+/file/write-case-data "solution"
+(begin (newline) (display "MA37B_SAVE_DONE") (newline))
+/exit yes

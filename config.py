@@ -215,6 +215,7 @@ class ProjectConfig:
     conm2_id_offset: int = 9000001
     rbe3_id_offset: int = 10000001
     internal_structure_enabled: bool = False
+    shell_wingbox_generation_enabled: bool = False
     internal_structure_grid_id_offset: int = 11000001
     internal_structure_element_id_offset: int = 12000001
     internal_structure_property_id_offset: int = 13000001
@@ -812,9 +813,9 @@ class ProjectConfig:
         if not str(self.input_mesh).strip() and not str(self.input_dat).strip():
             raise ValueError("input_mesh or input_dat must be provided.")
         self.input_format = str(self.input_format).strip().lower() or "auto"
-        if self.input_format not in {"auto", "tecplot_dat", "fluent_ascii_case", "cbaero_fem"}:
+        if self.input_format not in {"auto", "tecplot_dat", "fluent_ascii_case", "cbaero_fem", "cbaero_msh"}:
             raise ValueError(
-                "input_format must be 'auto', 'tecplot_dat', 'fluent_ascii_case' or 'cbaero_fem'."
+                "input_format must be 'auto', 'tecplot_dat', 'fluent_ascii_case', 'cbaero_fem' or 'cbaero_msh'."
             )
         if not str(self.output_dir).strip():
             raise ValueError("output_dir must be provided.")
@@ -1270,6 +1271,11 @@ class ProjectConfig:
             normalized_spline_parent_map[child_name] = parent_name
         self.spline_component_parent_map = normalized_spline_parent_map
         self.internal_structure_enabled = bool(self.internal_structure_enabled)
+        self.shell_wingbox_generation_enabled = bool(self.shell_wingbox_generation_enabled)
+        if self.shell_wingbox_generation_enabled and (
+                not self.internal_structure_enabled or not self.wing_box_enabled
+                or self.structural_triangle_quad_merge_enabled):
+            raise ValueError('Nominal shell wing-box generation requires internal structure, wing boxes and triangular skin.')
         self.internal_structure_skin_connection_count = int(self.internal_structure_skin_connection_count)
         if self.internal_structure_skin_connection_count < 3:
             raise ValueError("internal_structure_skin_connection_count must be >= 3.")

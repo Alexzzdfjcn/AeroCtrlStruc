@@ -120,10 +120,14 @@ def extract_project(inputfile, shape, cases, record):
     return {int(case["case_id"]): tuple(values[condition_key(case)][c] for c in COEFFICIENTS) for case in cases}
 
 
-def calculate_alpha_trim(cases, values):
-    """同一外形/高度/Ma 下，以 β=0 的 CL 曲线求唯一的 L=mg 交点（度）。"""
+def calculate_alpha_trim(cases, values, mass_kg=MASS_KG, load_factor=1.0):
+    """同一外形/高度/Ma 下，以 β=0 的 CL 曲线求唯一的 L=n_z*mg 交点（度）。"""
+    if not math.isfinite(mass_kg) or mass_kg <= 0:
+        raise ValueError("升力平衡质量必须为正的有限数值")
+    if not math.isfinite(load_factor) or load_factor <= 0:
+        raise ValueError("升力平衡载荷因子必须为正的有限数值")
     first = cases[0]
-    required_cl = MASS_KG * GRAVITY_M_S2 / (first["q_bar"] * 100000.0 * first["sref"])
+    required_cl = load_factor * mass_kg * GRAVITY_M_S2 / (first["q_bar"] * 100000.0 * first["sref"])
     curve = sorted((case["alpha_deg"], values[int(case["case_id"])][0])
                    for case in cases if case["beta_deg"] == 0)
     if len(curve) < 2:
@@ -133,7 +137,7 @@ def calculate_alpha_trim(cases, values):
         at0 = math.isclose(cl0, required_cl, rel_tol=1e-10, abs_tol=1e-12)
         at1 = math.isclose(cl1, required_cl, rel_tol=1e-10, abs_tol=1e-12)
         if at0 and at1:
-            return None, "alpha_trim 留空：β=0 存在满足 L=mg 的平坦区间，攻角不唯一"
+            return None, "alpha_trim 留空：β=0 存在满足 L=n_z*mg 的平坦区间，攻角不唯一"
         if at0:
             roots.append(alpha0)
         if at1:
@@ -147,9 +151,9 @@ def calculate_alpha_trim(cases, values):
     if len(unique) == 1:
         return unique[0], ""
     if not unique:
-        return None, (f"alpha_trim 留空：现有攻角范围内无 β=0 的1g升力平衡点；所需 CL={required_cl:.9g}，"
+        return None, (f"alpha_trim 留空：现有攻角范围内无 β=0 的{load_factor:g}g升力平衡点；所需 CL={required_cl:.9g}，"
                       f"样本 CL 范围 [{min(cl for _, cl in curve):.9g}, {max(cl for _, cl in curve):.9g}]；不外推")
-    return None, "alpha_trim 留空：β=0 存在多个 L=mg 交点（deg）：" + ", ".join(f"{alpha:.9g}" for alpha in unique)
+    return None, "alpha_trim 留空：β=0 存在多个 L=n_z*mg 交点（deg）：" + ", ".join(f"{alpha:.9g}" for alpha in unique)
 
 
 def collect(conditions, doe, root, first=None):
