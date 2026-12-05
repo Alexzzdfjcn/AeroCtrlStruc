@@ -19,7 +19,7 @@ spec = importlib.util.spec_from_file_location('ma37b_cluster_batch', RUNNER)
 batch = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(batch)
 
-VALUE_OPTIONS = ('nproc','gui','plot_coefficients','plot_every','monitor_coefficients','monitor_every',
+VALUE_OPTIONS = ('fmg', 'nproc','gui','plot_coefficients','plot_every','monitor_coefficients','monitor_every',
                  'iterations','min_iterations','window','tol','check_every','idle_timeout','tui_version')
 
 

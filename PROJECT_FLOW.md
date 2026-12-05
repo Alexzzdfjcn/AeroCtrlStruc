@@ -4,6 +4,8 @@
 
 内部承力盒单层化、内部板减网格及30 km、Ma4、10°配平使用独立配置`project_config_internal_plate_revision.json`，入口`internal_plate_revision`。准备／求解命令、来源保护、实际采用状态及GUI文件见[内部板修订说明](docs/internal_plate_revision.md)。原1g与既有颤振任务保持原采用关系。
 
+论文研究顺序以[总设计流程](E:/Project/PanxDissertation/大论文/大论文笔记本/气动-结构-控制一体化设计工作流程.md)为准：第3章先以 `(Lhead,Hbody,Wbody,x_ns)` 完成固定构型气动—质量优化与独立回代，再锁定采用外形 `x_g*` 及共享硬件开展翼尾变构—控制协同；第4、5章沿用该固定外形基准，分别进行静气弹与ASE继承及设计。`main.py` 的结构分析分派属于技术入口，不替代上述研究阶段；固定构型优化、Knee回代及九点筛查的独立入口见[当前索引](organize.md)。
+
 ## 解释器
 
 本项目固定使用：

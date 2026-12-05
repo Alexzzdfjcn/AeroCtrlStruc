@@ -83,11 +83,11 @@
     (fmg-init/cfl . 0.75)
     (fmg-init/conv-limit-on-level . (0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001))
     (fmg-init/verbose? . #t)
-    (fmg-init/enable? . #t)
+    (fmg-init/enable? . @FMG_ENABLED@)
     (cpld/sol-steering/max-fas-iterations-on-level . (1 100 200 400 500 1000 1000 1000 1000 1000 1000 1000))
-    (cpld/sol-steering/use-fmg? . #t)
+    (cpld/sol-steering/use-fmg? . @FMG_ENABLED@)
     (cpld/sol-steering? . #t)
-    (cpld/sol-steering/fmg-init-needed? . #t)))
+    (cpld/sol-steering/fmg-init-needed? . @FMG_ENABLED@)))
 (define (ma37b-set-control setting)
   (rpsetvar (car setting) (cdr setting))
   (if (not (equal? (rpgetvar (car setting)) (cdr setting)))
@@ -105,6 +105,7 @@
   '((fmg-init/viscous? . #f)
     (fmg-init/final-fas-cycles . 1)))
 (begin (newline) (display "MA37B_STEERING_READY @FLOW_TYPE@") (newline))
+(begin (newline) (display "MA37B_FMG_ENABLED @FMG_ENABLED@") (newline))
 @HIGH_SPEED_NUMERICS@
 @SOLUTION_LIMITS@
 (define (ma37b-log-cfl step)

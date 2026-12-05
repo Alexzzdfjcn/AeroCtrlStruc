@@ -118,6 +118,7 @@ bash ./run_fluent_cluster.sh --mach 0.6 4 --extract-only
 | `--plot-every` | 正整数，20步 | GUI曲线刷新间隔，不改变每步监控文件。 |
 | `--monitor-coefficients` | top3/all/off，默认top3 | 终端显示窗口峰峰值：最大三项/全部六项/关闭。 |
 | `--monitor-every` | 正整数，50步 | 终端峰峰值显示间隔；1可逐步显示，不改变停止检查时机。 |
+| `--fmg` | on/off，默认on | 传递FMG初始化开关；off保留Hybrid初始化，求解流程单独标记，不自动覆盖已保存结果。 |
 | `--iterations` | 整数，2000步 | 单工况迭代上限。 |
 | `--min-iterations` | 整数，1000步 | 允许提前停止的最小迭代数。 |
 | `--window` | 整数，200步 | 六分量稳定性连续窗口长度。 |

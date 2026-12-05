@@ -86,7 +86,6 @@ class ProjectConfig:
     stage1_wide_mach_pathfinding: dict[str, Any] = field(default_factory=dict)
     shell_thickness_revision: dict[str, Any] = field(default_factory=dict)
     internal_plate_revision: dict[str, Any] = field(default_factory=dict)
-    skinless_mass_retained_sol103: dict[str, Any] = field(default_factory=dict)
     beam_plate_concept_sol103: dict[str, Any] = field(default_factory=dict)
     skin_flange_connection_revision: dict[str, Any] = field(default_factory=dict)
     current_structure_15km_ase: dict[str, Any] = field(default_factory=dict)
@@ -510,6 +509,10 @@ class ProjectConfig:
     def from_dict(cls, data: dict[str, Any], config_path: str | Path | None = None) -> "ProjectConfig":
         payload = dict(data)
         analysis_solution = str(payload.get("analysis_solution", "")).strip().lower()
+        if analysis_solution == "skinless_mass_retained_sol103":
+            raise ValueError("skinless_mass_retained_sol103 is retired; see docs/project_cleanup.md.")
+        # Historical generation configs may include this obsolete settings block.
+        payload.pop("skinless_mass_retained_sol103", None)
         if analysis_solution:
             payload["sol101_enabled"] = analysis_solution == "sol101"
             payload["sol103_enabled"] = analysis_solution in {"sol103", "sol103_then_sol144", "sol103_then_sol145", "sol145_soft_verification", "sol145_rigid_elastic_validation", "sol145_aero_mesh_convergence"}
@@ -698,9 +701,7 @@ class ProjectConfig:
             settings(self)
             return
         if self.analysis_solution == 'skinless_mass_retained_sol103':
-            from Nastran.skinless_sol103 import settings
-            settings(self)
-            return
+            raise ValueError("skinless_mass_retained_sol103 is retired; see docs/project_cleanup.md.")
         if self.analysis_solution == 'stage1_wide_mach_pathfinding':
             from Nastran.stage1_wide_mach_pathfinding import settings
             settings(self)

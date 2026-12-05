@@ -1,5 +1,37 @@
 # AeroCtrlStruc 项目交接状态
 
+## 2026-12-05 变构Fluent返回结果与刚性回代
+
+服务器28例最终MONITOR_CONVERGED；仅M00 Ma1.4_ALPHA_p5首轮3000步未达标（最大窗口1.467427265e-4），关闭FMG后1506步达9.196959694e-5。已只读核验28组服务器原生cas/dat、初始化/CFL、末步载荷与监控；返回CSV与原生六分量最大差0。必要116份监控/元数据/journal及首次重算证据取回ModelDesign原算例相对目录，原下载CSV及汇总保留。
+
+新入口DOE_Calcu_process/evaluate_ma37b_morph_fluent_validation.py调用既有MATLAB配平和默认R1；同3A共享硬件完成9工况×正/负割线诊断=18项。原条件下正向8/9、负向4/9通过；质量/惯量检查差0，参考量往返1.39e-17，M00未改工况回放差1.6e-14。71项相关Python测试通过；无新Fluent/Pointwise/Sculptor/Nastran求解。
+
+M08 Ma1.4正向回代SM=-0.001166974、Cnβ,dynamic=-0.015734919，均未过原约束；负向也未通过。M00 Ma4负向割线预测载荷配平-31.037°、严格1g-28.482°，超20°且外推超过-15°样本；M01 Ma8/12及M00 Ma12的负向诊断出现默认R1饱和。诊断不等同于真实飞行器必然不可行，也不等同于所有控制器均不可行。正向有限覆盖包络名义增幅0.6216%依赖负舵偏外推，不能记为已验证变构收益；负向轨无完整五工况K_A。
+
+既有x_b_star采用记录和九点历史结果不覆盖；下一步先补核固定底座Ma4的实际负舵偏配平，暂不据名义包络推进连续优化。建议局部α=8.9185595/10.9185595/12.9185595°、δe=-20/-10/0°，复用已有REF及中心-15°，共8例拟新增；仅生成建议清单，尚未生成新几何或求解。报告与逐工况表见[Fluent回代报告](output/MA37B_Morph_Fluent_Validation/results_analysis/fluent_validation_report.md)，参数见[使用说明](docs/ma37b_morph_fluent_validation.md)。
+
+## 2026-12-04 冻结外形变构 Fluent 验证已提交
+
+已按本轮用户授权准备并上传独立任务 MA37B_Morph_Fluent_Validation：27例新增验证＋1例M00 Ma1.4_ALPHA_p5复核，共28例／10网格。9份新Pointwise外流场网格与1份底座Zero网格复用均通过回读；65项相关Python测试通过，测试未调用真实求解器。底座固定外形、4t质量布置及原采用记录保持。
+
+服务器 10.181.116.53:3389 的 /home/panx/Documents/MA37B_Morph_Fluent_Validation 已通过32文件内容校验及远端输入检查，以nohup启动，顺序进程PID 272070。已确认首例原生迭代和Fluent -t128，状态RUNNING，尚非全部求解或科学验收完成。每次仅1例128线程；底座复核→第一批12例→第二批15例，均上限3000步，1000步后每50步检查200步窗口，tol=1e-4。全部首轮结束后，未满足监控收敛且无明确输入／网格错误的算例关闭FMG从头重算一次；原记录归档，二轮仍失败如实保留。Ma8/12经用户选择沿用底座常比热理想气体口径。
+
+入口、全部参数、状态和来源见[计算说明](docs/ma37b_morph_fluent_validation.md)；本地包及启动记录见 E:/Project/PanxDissertation/ModelDesign/Aerodynamic_calculation/MA37B_Morph_Fluent_Validation/results_analysis。服务器日志 nohup_fluent_validation.log，当前状态以 results_analysis/analysis_summary.json 的sequence为准。本轮授权仅涉及Fluent验证与必要Pointwise准备，不恢复历史取消的Nastran／ASE任务。
+
+## 2026-12-04 第三章固定构型优化流程澄清
+
+第三章先行固定构型优化明确采用 `x_g=(Lhead,Hbody,Wbody)`，翼尾保持参考状态 `x_m0`、结构参数保持 `x_s0`，联合考虑共同非结构质量布置 `x_w`，现有实现为 `(Lhead,Hbody,Wbody,x_ns)` 四维设计。现有优化、Knee回代及 `x_b_star.json` 离散采用记录属于此环节，不归为第2章一般准备，也不以新增翼尾固定优化替代。优化预测点、原生回代点与最终采用点继续分记。
+
+第三章后半锁定 `(x_g*,x_s0,x_w^R*)`，开展翼尾 `x_m` 与控制 `x_c` 的固定／变构、顺序／协同对照；第4、5章沿用 `x_g*`，按路线A更新硬件和策略，长期固定参照为 `(x_g*,x_m0)`。本次同步现行大纲、总流程及项目文档，不改变模型、代码、配置、数值结果或采用记录，不触发求解。详见[当前索引](organize.md)、[大纲](E:/Project/PanxDissertation/大论文/大论文笔记本/大论文框架1202.md)及[总流程](E:/Project/PanxDissertation/大论文/大论文笔记本/气动-结构-控制一体化设计工作流程.md)。
+
+## 2026-12-04 项目整理与当前使用入口
+
+本节为当前导航；下文按日期保留历史，不作为自动执行或恢复已取消任务的授权。当前固定底座登记见output/MA37B_Base_knee_backsubstitution/results_analysis/x_b_star.json：ADOPTED_DISCRETE_BASELINE，裸结构31535.26710577486 kg，另有4000 kg非结构质量位于BASIC [7.350,0,0] m。4D优化、R1闭环、Knee回代及2026-12-03九点变构筛查为当前第3章入口；九点状态仍为SCREENING_9PT_COMPLETED_WITH_LIMITATIONS。旧33949.757737 kg锁定构型和5S+5A ASE作为独立验证储备保留，不替换新底座。
+
+2026-12-04按用户批准的具体方案，删除633个过时原生结果大文件，释放42.196438 GiB；保留当前主线、来源依赖、必要历史对照、复现输入和原生文本。无蒙皮专用调度/报告移除，旧配置单份保留在output/MA37_skinless_mass_retained_sol103/project_config_skinless_mass_retained_sol103.json，共享skinless_model及质量/连接检查继续保留。默认project_config.json仍为skin_flange_connection_revision，未更换默认模型。
+
+220项综合回归中219项通过，另36项收尾专项全部通过；旧ASE配平括区测试在未修改747f626源码下也出现相同错误，登记为既有问题，未改动其模型或判据。清理不是求解或科学验收，不改变历史采用关系。当前入口、完整参数与结果分类见[organize.md](organize.md)；具体清理和复查限制见[docs/project_cleanup.md](docs/project_cleanup.md)。
+
 ## 2026-11-14 最新0号Ma4／5S＋5A ASE数值基线完成
 
 按用户决定采用最新0号锁定结构及统一33949.757737kg质量／CG／惯量，Ma4有推力平飞＋重算LQR，真实机身框GRID11031172作为暂定IMU。30km需要升降舵45.602°且迎角超样本，按用户授权改用标准大气更高动压点：几何高度25098.799833m，q28122.996166Pa，V1193.820170m/s；刚弹配平alpha5.918790°、de10.010948°、推力235017.975N。CBAERO静系数冻结于原Ma4／30km样本，未验证高度Reynolds效应。

@@ -25,7 +25,7 @@ WALLS = {
     "elev", "fuslage", "l_aileron", "l_m_wing", "l_tail",
     "l_wing", "r_aileron", "r_m_wing", "r_tail", "r_wing",
 }
-VARIANTS = ("Zero", "De_p15", "Da_p10")
+VARIANTS = ("Zero", "De_p15", "Da_p10", "De_m15")
 
 # 来源：Aerodynamic_calculation/PW/MA37B.glf，坐标和长度均为 mm。
 GLYPH = r'''

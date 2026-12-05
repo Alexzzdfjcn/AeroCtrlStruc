@@ -46,12 +46,14 @@ REPORTS = ("fx-frd", "fy-frd", "fz-frd", "mx-frd", "my-frd", "mz-frd")
 LOADS = ("FX_FRD_N", "FY_FRD_N", "FZ_FRD_N", "MX_FRD_Nm", "MY_FRD_Nm", "MZ_FRD_Nm")
 STATES = {
     "REF": "Zero", "ALPHA_p5": "Zero", "BETA_p5": "Zero",
-    "DE_p15": "De_p15", "DA_p10": "Da_p10",
+    "DE_p15": "De_p15", "DA_p10": "Da_p10", "DE_m15": "De_m15",
 }
+REQUIRED_STATES = ("REF", "ALPHA_p5", "BETA_p5", "DE_p15", "DA_p10")
 DERIVATIVES = {
     "ALPHA_p5": ("alpha_deg", "alpha", ("CX", "CZ", "Cm")),
     "BETA_p5": ("beta_deg", "beta", ("CY", "Cl", "Cn")),
     "DE_p15": ("delta_e_deg", "delta_e", ("CX", "CZ", "Cm")),
+    "DE_m15": ("delta_e_deg", "delta_e_negative", ("CX", "CZ", "Cm")),
     "DA_p10": ("delta_a_deg", "delta_a", ("CY", "Cl", "Cn")),
 }
 CASE_FIELDS = (
@@ -208,6 +210,7 @@ def make_journal(case, settings, template, gui="on", plot_coefficients="off", pl
                   HIGH_SPEED_NUMERICS=("/solve/set/high-speed-numerics/enable? yes"
                                       if flow_type(case) == "hypersonic" else ""),
                   SOLUTION_LIMITS=MA12_LIMITS_JOURNAL if case["mach"] == 12. else "",
+                  FMG_ENABLED="#f" if settings.get("fmg") == "off" else "#t",
                   MESH=LOCAL_MESH,
                   ITERATIONS=str(settings["iterations"]), CHECK_EVERY=str(settings["check_every"]),
                   RESIDUAL_PLOT="yes" if gui == "on" else "no")
@@ -447,9 +450,12 @@ def normalize_checkpoint(work, iteration, transcript):
     return names
 
 
-def check_cfl_history(transcript, iteration, check_every, checkpoint=False):
-    if not STEERING_MARKER.search(transcript) or not FMG_LEVEL_ONE.search(transcript):
-        raise ValueError("日志缺少 Subsonic Solution Steering 或 FMG 初始化完成记录")
+def check_cfl_history(transcript, iteration, check_every, checkpoint=False, fmg=True):
+    initialized = (bool(FMG_LEVEL_ONE.search(transcript)) if fmg else
+                   bool(re.search(r"^MA37B_FMG_ENABLED #f\s*$", transcript, re.M))
+                   and not FMG_LEVEL_ONE.search(transcript))
+    if not STEERING_MARKER.search(transcript) or not initialized:
+        raise ValueError("日志缺少Solution Steering或对应FMG开关的初始化证据")
     history = {int(step): float(value) for step, value in CFL_MARKER.findall(transcript)}
     expected = set(range(check_every, iteration, check_every))
     if not checkpoint:
@@ -524,7 +530,8 @@ def finalize_saved_run(work, status, transcript, *, recover=False):
         status["iteration"] = iteration
         status["status"] = "SAVED_STEERING_INVALID"
     status["min_courant"], status["max_courant"] = check_cfl_history(
-        transcript, iteration, settings["check_every"], checkpoint=mode == "MONITOR")
+        transcript, iteration, settings["check_every"], checkpoint=mode == "MONITOR",
+        fmg=settings.get("fmg") != "off")
     if mode == "LIMIT":
         status["status"] = "SAVED_MONITOR_INVALID"
     if not rows or rows[-1][0] != iteration:
@@ -735,8 +742,8 @@ def export_results(cases, selected_ids, elapsed):
         result = dict(reference)
         result.update({s + "_status": group.get(s, {}).get("status", "NOT_RUN") for s in STATES})
         result["complete_five_states"] = (
-            all(result[s + "_status"] in SAVED for s in STATES)
-            and len({r["solver_profile"] for r in group.values()}) == 1
+            all(result[s + "_status"] in SAVED for s in REQUIRED_STATES)
+            and len({group[s]["solver_profile"] for s in REQUIRED_STATES if s in group}) == 1
         )
         if reference["status"] in SAVED:
             for component in ("CX", "CZ", "Cm"):
@@ -812,6 +819,7 @@ def build_parser():
     parser.add_argument("--end", type=int, help="结束工况序号（工况表序号，包含此项）")
     parser.add_argument("--retry-failed", action="store_true",
                         help="归档并重试没有已保存流场的 FAILED/INTERRUPTED 工况")
+    parser.add_argument("--fmg", choices=("on", "off"), default="on", help="FMG初始化开关；off保留Hybrid初始化")
     parser.add_argument("--iterations", type=int, default=2000, help="单工况迭代上限")
     parser.add_argument("--min-iterations", type=int, default=1000, help="允许提前停止的最小迭代号")
     parser.add_argument("--window", type=int, default=200, help="连续监控窗口长度")
@@ -891,6 +899,8 @@ def main(argv=None):
         settings = {k: getattr(args, k) for k in
                     ("iterations", "min_iterations", "window", "tol", "check_every", "tui_version")}
         settings["solver_profile"] = SOLVER_PROFILE
+        if args.fmg == "off":
+            settings.update(fmg="off", solver_profile=SOLVER_PROFILE + "_no_fmg")
         template = (ROOT / TEMPLATE).read_text(encoding="utf-8")
         if args.check:
             missing = set()

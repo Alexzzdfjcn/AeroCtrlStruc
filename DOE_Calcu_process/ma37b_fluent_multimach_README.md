@@ -82,6 +82,7 @@ bash ./run_fluent_batch.sh [Ma选择] [工况筛选] [核数/界面] [迭代控�
 
 | 参数 | 类型/单位 | 默认值 | 作用与限制 |
 |---|---|---:|---|
+| `--fmg` | `on` / `off` | on | FMG初始化开关；off保留Hybrid初始化及Solution Steering，从网格重算时使用。求解流程标识与on分开记录，不自动替换已有结果。 |
 | `--iterations` | 整数，迭代步 | 2000 | 单工况迭代上限；例如 `--iterations 4000`。 |
 | `--min-iterations` | 整数，迭代步 | 1000 | 达到该步数后才允许按六分量稳定性条件提前停止。 |
 | `--window` | 整数，连续迭代步 | 200 | 稳定性窗口必须包含连续、完整的六分量监控行。 |
@@ -299,3 +300,13 @@ PY
 本次journal将旧版可能缺失的fmg-init/viscous?和fmg-init/final-fas-cycles改为存在性检查后设置，未提供时打印MA37B_FMG_OPTION_UNAVAILABLE并使用原生初始化设置。Flow Type、FMG、CFL和原保存/监控检查继续保留；服务器v211运行时使用--tui-version 21.1。
 
 集群入口新增--output summary/stream，默认summary只显示工况结果摘要；完整输出按节点追加到results_analysis/cluster_logs/任务范围/节点.log，可在其它终端tail -f分别查看。既有FAILED/INTERRUPTED无流场目录用--retry-failed按规则归档重试。具体上传文件、参数和单工况/全批重试命令见集群运行说明.md。
+
+## 负升降舵扩展状态
+
+清单明确包含DE_m15时，使用De_m15网格并额外导出CX/CZ/Cm_delta_e_negative_per_rad；以REF到−15°的单边割线计算。原五状态完整性仍只检查REF/ALPHA_p5/BETA_p5/DE_p15/DA_p10；负舵偏缺项不改变原五状态定义。正负两侧导数分别保留，不互相覆盖。仅有DE_m15而无REF的组只导出原生六分量，须与同构型原参考点成对后再求导数。
+
+关闭FMG的指定重算示例：
+
+~~~bash
+bash ./run_fluent_batch.sh --case MA37B_Fluent_0_Ma0p6_REF --rerun --fmg off -n 128 --iterations 3000 --tol 1e-4 --gui off
+~~~

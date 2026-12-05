@@ -1,5 +1,7 @@
 # 固定构型4D Universal Kriging优化使用说明
 
+本入口对应第三章前半的固定构型气动—质量配平优化：前三维 `x_g=(Lhead,Hbody,Wbody)` 为跨工况共享的全机固定外形参数，第四维 `x_ns` 为共同非结构质量预算下的安装位置；翼尾保持本数据集的参考状态，结构参数保持基准设置。独立回代后采用的 `x_g*` 与质量布置供第三章后半的翼尾变构—控制研究继承，现有计算是第三章先行优化成果。预测优选、实际回代和最终采用分别记录，采用信息见[项目索引](../organize.md)。
+
 ## 任务与前置条件
 
 入口为`matlab/rigid6dof/run_base_fixed_4d_optimization.m`，配置为仓库根目录`project_config_base_fixed_4d_kriging_optimization.json`。本任务独立于历史`run_base_fixed_optimization.m`，不修改原核心函数、原始输入、历史优化或评估结果。仅使用指定的新版五工况融合工作簿和全部61份实算结构质量JSON；不读取旧评估MAT作为训练数据，不调用Nastran、CBAERO或Fluent。
