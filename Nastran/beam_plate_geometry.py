@@ -11,6 +11,9 @@ from shapely.ops import polygonize, unary_union
 from Nastran.beam_shell_connections import rigid_patch_matrix
 from Nastran.structure_sections import SKIN_PIDS, beam_axes
 
+# This historical equivalent-plate concept reserves PID 11/12 for internal panels.
+SKIN_PIDS = {name: pid for name, pid in SKIN_PIDS.items() if pid <= 10}
+
 
 def require(value, message):
     if not value:

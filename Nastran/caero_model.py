@@ -729,6 +729,8 @@ def _hinge_coordinate(patch: CaeroPatch, cid: int) -> list[object]:
     if axis[1] < 0.0:
         axis *= -1.0
     local_z = np.asarray([0.0, 0.0, 1.0]) if abs(float(np.dot(axis, [0.0, 0.0, 1.0]))) <= 0.95 else np.asarray([1.0, 0.0, 0.0])
+    local_z -= np.dot(local_z, axis) * axis
+    local_z /= np.linalg.norm(local_z)
     local_x = np.cross(axis, local_z)
     local_x /= np.linalg.norm(local_x)
     return ["CORD2R", cid, 0, *origin, *(origin + local_z), *(origin + local_x)]

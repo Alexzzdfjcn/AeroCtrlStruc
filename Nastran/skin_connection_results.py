@@ -28,6 +28,8 @@ def region_responses(model, baseline, current, variant):
             raise ValueError('Native GRID order changed between mechanical variants.')
         positions = {int(n): i for i, n in enumerate(ids)}
         for name, nodes in groups.items():
+            if not nodes:
+                continue
             ix = [positions[n] for n in nodes]
             a, b = reference[ix].astype(float), field[ix].astype(float)
             difference = np.linalg.norm(b-a, axis=1)

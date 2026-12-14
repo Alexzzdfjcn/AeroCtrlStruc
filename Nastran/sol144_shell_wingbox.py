@@ -27,7 +27,7 @@ MODE_COUNT = 20
 GROUPS = {
     '主翼及变形翼': ('l_wing', 'r_wing', 'l_m_wing', 'r_m_wing'),
     '平尾': ('l_tail', 'r_tail'),
-    '操纵面': ('l_aileron', 'r_aileron', 'elev'),
+    '操纵面': ('l_aileron', 'r_aileron', 'elev', 'l_rudder', 'r_rudder'),
     '机身': ('fuselage',),
 }
 

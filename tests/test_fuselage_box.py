@@ -333,6 +333,43 @@ class SurfaceSectionTest(unittest.TestCase):
         self.assertIn(5,{n.nid for n in model.beam_nodes})
         self.assertNotIn(4,{n.nid for n in model.beam_nodes})
 
+    def test_tail_carrythrough_stringer_snaps_to_center_tie_without_slit(self):
+        model = EquivalentBeamModel([],[],[],[],[],[])
+        # Span 4.69263 has odd 5th decimal so 0.5*span differs from round(0.5*span, 5) by 5e-6 m.
+        half_span = 2.346315
+        coords = [(20.,-half_span,.5),(20.,-half_span,.8),(20.,half_span,.5),(20.,half_span,.8),
+                  (22.,-half_span,.5),(22.,-half_span,.8),(22.,half_span,.5),(22.,half_span,.8)]
+        model.beam_nodes = [BeamNode(i+1, p, 'fixture', 0) for i, p in enumerate(coords)]
+        model.beam_properties = [
+            BeamProperty(30, 1, .024, .0006, .00024, .00084, 'internal_horizontal_tail_root_carrythrough_cap'),
+            BeamProperty(31, 1, .002, 2e-5, 1e-5, 3e-5, 'internal_fuselage_secondary_longeron'),
+        ]
+        model.internal_shell_properties = [InternalShellProperty(20, 1, .004, 'internal_horizontal_tail_root_carrythrough_web')]
+        for ids in ([1,3,4,2], [5,7,8,6], [1,5,7,3], [2,4,8,6]):
+            for tri in (ids[:3], [ids[0], ids[2], ids[3]]):
+                model.internal_shell_elements.append(InternalShellElement(
+                    len(model.internal_shell_elements)+1, 20, tri, 'internal_horizontal_tail_root_carrythrough_web'))
+        for i, (ga, gb) in enumerate([(1,3),(2,4),(5,7),(6,8)]):
+            model.beam_elements.append(BeamElement(100+i, 30, ga, gb, (0,0,1), 'internal_horizontal_tail_root_carrythrough_cap'))
+        for nid, p in enumerate([(20.,0.,.5),(20.,0.,.8),(22.,0.,.5),(22.,0.,.8),(21.,0.,.5),(21.,0.,.8)], 9):
+            model.beam_nodes.append(BeamNode(nid, p, 'fixture_center', 0))
+        for i, (ga, gb) in enumerate([(9,13),(13,11),(10,14),(14,12)], 200):
+            model.beam_elements.append(BeamElement(i, 30, ga, gb, (0,0,1), 'internal_horizontal_tail_root_carrythrough_frame_tie'))
+        for ids in [(1,2,5,6),(3,4,7,8),(9,10,11,12)]:
+            model.internal_structure_station_rows.append(dict(
+                structure_kind='horizontal_tail_root_carrythrough',
+                front_lower_grid=ids[0], front_upper_grid=ids[1],
+                rear_lower_grid=ids[2], rear_upper_grid=ids[3]))
+        config = SimpleNamespace(fuselage_longitudinal_box_enabled=True,
+            fuselage_longitudinal_box_target_edge=.3, fuselage_longitudinal_box_stringer_spacing=.5,
+            aircraft_axis_map={'longitudinal':'x','lateral':'y','vertical':'z'})
+        refine_tail_carrythrough(model, config)
+        panels = [e for e in model.internal_shell_elements if e.component_name.endswith('carrythrough_web')]
+        edges = {tuple(sorted((a, b))) for e in panels for a, b in zip(e.node_ids, e.node_ids[1:]+e.node_ids[:1])}
+        stringers = [e for e in model.beam_elements if e.component_name.endswith('carrythrough_stringer')]
+        self.assertGreater(len(stringers), 0)
+        self.assertEqual(sum(tuple(sorted((e.ga, e.gb))) not in edges for e in stringers), 0)
+
 
 if __name__ == '__main__':
     unittest.main()

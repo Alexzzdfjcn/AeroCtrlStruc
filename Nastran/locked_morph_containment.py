@@ -9,17 +9,26 @@ from pyNastran.bdf.bdf import read_bdf
 from Nastran.fuselage_box import SurfaceSections
 from Nastran.locked_morph_dual import dump, read_roles
 from Nastran.beam_plate_concept import write_csv
+from Nastran.structure_sections import SKIN_PIDS
+
+
+def skin_elements(model, config=None):
+    configured = getattr(config, 'component_pid_map', None)
+    pids = set(configured.values()) if configured else set(SKIN_PIDS.values())
+    return [e for e in model.elements.values() if e.type in ('CTRIA3', 'CQUAD4') and e.pid in pids]
 
 
 class ClosedSurfaceMargin:
     """Signed exact nearest-triangle distance on a verified closed oriented skin."""
-    def __init__(self,model):
+    def __init__(self,model,config=None):
         import vtk
         from vtk.util.numpy_support import numpy_to_vtk,numpy_to_vtkIdTypeArray
-        ids=sorted({n for e in model.elements.values() if e.pid<=10 for n in e.node_ids});index={n:i for i,n in enumerate(ids)}
-        xyz=np.array([model.nodes[n].xyz for n in ids]);faces=np.array([[3]+[index[n] for n in e.node_ids] for e in model.elements.values() if e.pid<=10],dtype=np.int64)
+        skin=skin_elements(model,config)
+        if not skin:raise ValueError('Actual outer skin is empty.')
+        ids=sorted({n for e in skin for n in e.node_ids});index={n:i for i,n in enumerate(ids)}
+        xyz=np.array([model.nodes[n].xyz for n in ids]);faces=np.array([v for e in skin for v in [len(e.node_ids),*[index[n] for n in e.node_ids]]],dtype=np.int64)
         points=vtk.vtkPoints();points.SetData(numpy_to_vtk(xyz,deep=True));cells=vtk.vtkCellArray()
-        cells.SetCells(len(faces),numpy_to_vtkIdTypeArray(faces.ravel(),deep=True))
+        cells.SetCells(len(skin),numpy_to_vtkIdTypeArray(faces,deep=True))
         poly=vtk.vtkPolyData();poly.SetPoints(points);poly.SetPolys(cells)
         clean=vtk.vtkCleanPolyData();clean.SetInputData(poly);clean.ToleranceIsAbsoluteOn();clean.SetAbsoluteTolerance(1e-7);clean.Update()
         if not vtk.vtkSelectEnclosedPoints.IsSurfaceClosed(clean.GetOutput()):
@@ -34,10 +43,11 @@ class ClosedSurfaceMargin:
 
 def check_case(case, config):
     model=read_bdf(case/'main_sol103.bdf',xref=False,debug=False)
-    surface=ClosedSurfaceMargin(model);roles=read_roles(case/'results_analysis/structural_property_roles.csv')
+    surface=ClosedSurfaceMargin(model,config);roles=read_roles(case/'results_analysis/structural_property_roles.csv')
+    skin_ids={e.eid for e in skin_elements(model,config)}
     samples=[];pids=[];eids=[]
     for e in model.elements.values():
-        if e.pid<=10:continue
+        if e.eid in skin_ids:continue
         points=np.array([model.nodes[n].xyz for n in e.node_ids])
         if e.type=='CTRIA3':values=np.vstack([points,(points+np.roll(points,-1,axis=0))/2,points.mean(axis=0)])
         else:values=np.array([points[0]+t*(points[1]-points[0]) for t in np.linspace(0,1,5)])
@@ -48,7 +58,7 @@ def check_case(case, config):
     if not np.isfinite(unique_margin).all():raise ValueError('Nonfinite closed-surface containment distance.')
     margin=unique_margin[inverse];failed=margin < -config.internal_structure_containment_tolerance
     # Independent concave section intersections check the inside/outside sign.
-    skin=[SimpleNamespace(node_refs=e.node_ids) for e in model.elements.values() if e.pid<=10]
+    skin=[SimpleNamespace(node_refs=e.node_ids) for e in skin_elements(model,config)]
     sections=SurfaceSections(SimpleNamespace(elements=skin,node_by_ref=lambda n:SimpleNamespace(xyz=model.nodes[n].xyz)),config)
     probe=np.unique(np.r_[np.linspace(0,len(unique)-1,200,dtype=int),np.flatnonzero(unique_margin < -config.internal_structure_containment_tolerance)])
     checked=0
@@ -75,7 +85,7 @@ def repair_reference_frame_envelope(model, roles, config):
     """Inset only already-outside frame nodes; recheck their incident beam chords."""
     frame_pids={pid for pid,role in roles.items() if role=='internal_fuselage_frame'}
     longeron_pids={pid for pid,role in roles.items() if role=='internal_fuselage_secondary_longeron'}
-    skin=[SimpleNamespace(node_refs=e.node_ids) for e in model.elements.values() if e.pid<=10]
+    skin=[SimpleNamespace(node_refs=e.node_ids) for e in skin_elements(model,config)]
     surface=SurfaceSections(SimpleNamespace(elements=skin,node_by_ref=lambda n:SimpleNamespace(xyz=model.nodes[n].xyz)),config)
     beams=[e for e in model.elements.values() if e.pid in frame_pids|longeron_pids]
     candidates={n for e in beams for n in e.node_ids if surface.margin(model.nodes[n].xyz)<-config.internal_structure_containment_tolerance}

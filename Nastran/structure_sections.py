@@ -24,7 +24,7 @@ TARGET_PREFIXES = ('internal_wing', 'internal_control_surface',
                    'internal_horizontal_tail', 'internal_tail')
 SKIN_PIDS = {'elev': 1, 'fuselage': 2, 'l_aileron': 3, 'l_m_wing': 4,
              'l_tail': 5, 'l_wing': 6, 'r_aileron': 7, 'r_m_wing': 8,
-             'r_tail': 9, 'r_wing': 10}
+             'r_tail': 9, 'r_wing': 10, 'l_rudder': 11, 'r_rudder': 12}
 
 
 def rectangle_section(area: float, aspect_ratio: float = 5.0) -> dict:
@@ -331,7 +331,9 @@ def _owners(source):
 
 def _surface_groups(model):
     return {name: Surface(model, [e for e in model.elements.values()
-             if e.type == 'CTRIA3' and e.pid == pid]) for name, pid in SKIN_PIDS.items()}
+             if e.type == 'CTRIA3' and e.pid == pid]) for name, pid in SKIN_PIDS.items()
+             if name not in ('l_rudder', 'r_rudder') or any(
+                 e.type == 'CTRIA3' and e.pid == pid for e in model.elements.values())}
 
 
 def _model_mass(model):

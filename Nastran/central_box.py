@@ -503,18 +503,27 @@ def refine_tail_carrythrough(model, config, mesh=None):
             lines.append(LineString(ordered))
         rails=[]
         if face_name in ('lower','upper'):
+            tie_values=[]
             for beam in model.beam_elements:
                 if beam.component_name != 'internal_horizontal_tail_root_carrythrough_frame_tie':continue
                 point=np.asarray(nodes[beam.ga].xyz)
                 v=np.dot(point-quad[0],quad[3]-quad[0])/np.dot(quad[3]-quad[0],quad[3]-quad[0])
                 if 1e-6<v<1-1e-6:
-                    lines.append(LineString([(0,v*size[1]),(size[0],v*size[1])]))
+                    value=float(v*size[1])
+                    if not any(abs(value-existing)<2e-5 for existing in tie_values):
+                        tie_values.append(value)
+                        lines.append(LineString([(0,value),(size[0],value)]))
             for x,_ in frame_sections:
                 u=(x-quad[0,longitudinal])/(quad[1,longitudinal]-quad[0,longitudinal])
                 if 1e-6<u<1-1e-6:lines.append(LineString([(u*size[0],0),(u*size[0],size[1])]))
             for v in np.linspace(0,1,max(1,int(ceil(size[1]/spacing)))+1):
-                value=float(round(v*size[1],5));rails.append(value)
-                lines.append(LineString([(0,value),(size[0],value)]))
+                value=float(round(v*size[1],5))
+                near=[existing for existing in tie_values if abs(value-existing)<2e-5]
+                if near:
+                    value=near[0]
+                else:
+                    lines.append(LineString([(0,value),(size[0],value)]))
+                rails.append(value)
         vertices,triangles=_pslg_mesh(polygon,lines,area=local_edge*local_edge/2,max_vertices=10000)
         ids=[node(mapped(p)).nid for p in vertices]
         for tri in triangles:panel([ids[i] for i in tri],originals[0].pid,role)

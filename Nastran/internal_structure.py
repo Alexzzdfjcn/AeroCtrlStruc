@@ -449,6 +449,49 @@ def _wing_box_surface_patch(
     return selected
 
 
+def _control_box_section(nodes, triangles, span_fraction, spars, minimum_height, config,
+                         signed_span=False):
+    geometry = _wing_station_geometry(nodes, span_fraction, config, triangles, signed_span=signed_span)
+    x_min, x_max, lateral, _ = geometry
+    chord = x_max - x_min
+    positions = [x_min + fraction * chord for fraction in spars]
+    bounds = [_surface_vertical_bounds(triangles, x, lateral, config) for x in positions]
+    if all(b is not None and b[1] - b[0] >= minimum_height for b in bounds):
+        return geometry, list(zip(positions, bounds)), False
+    # Canted skins can have disjoint XY footprints; retain one continuous ray-valid chord interval.
+    search = [x_min + index / 100.0 * chord for index in range(1, 100)]
+    longitudinal, transverse, vertical = _aircraft_axis_indices(config)
+    points = np.asarray(triangles)
+    xy = points[:, :, [longitudinal, transverse]]
+    matrix = np.stack((xy[:, 1] - xy[:, 0], xy[:, 2] - xy[:, 0]), axis=2)
+    usable = abs(np.linalg.det(matrix)) > 1.0e-14
+    probes = np.column_stack((search, np.full(len(search), lateral)))
+    uv = np.einsum('tij,ptj->pti', np.linalg.inv(matrix[usable]), probes[:, None] - xy[usable, 0])
+    weights = np.concatenate((1.0 - uv.sum(axis=2, keepdims=True), uv), axis=2)
+    hits = weights.min(axis=2) >= -1.0e-8
+    heights = np.sum(weights * points[usable, :, vertical][None], axis=2)
+    lower = np.min(np.where(hits, heights, np.inf), axis=1, initial=np.inf)
+    upper = np.max(np.where(hits, heights, -np.inf), axis=1, initial=-np.inf)
+    valid = (hits.sum(axis=1) >= 2) & (upper - lower >= minimum_height)
+    runs = []
+    for index in np.flatnonzero(valid):
+        if runs and runs[-1][-1] == index - 1:
+            runs[-1].append(index)
+        else:
+            runs.append([index])
+    if not runs:
+        return None
+    run = max(runs, key=len)
+    positions = [min(max(x, search[run[0]]), search[run[-1]]) for x in positions]
+    minimum_width = max(2.0 * config.internal_structure_min_clearance, 0.02 * chord)
+    if any(b - a < minimum_width for a, b in zip(positions, positions[1:])):
+        return None
+    bounds = [_surface_vertical_bounds(triangles, x, lateral, config) for x in positions]
+    if any(b is None or b[1] - b[0] < minimum_height for b in bounds):
+        return None
+    return geometry, list(zip(positions, bounds)), True
+
+
 def _fuselage_station_geometry(
     nodes: list[PreparedNode],
     x_fraction: float,
@@ -1697,16 +1740,40 @@ def augment_with_internal_structure(
                 config,
                 bool(control_box_layout["preserve_boundary_corners"]) and not centered_control,
             )
+            control_triangles = surface_triangles_by_component[component_name]
+            minimum_height = max(
+                2.0 * config.internal_structure_min_clearance,
+                component_by_name[component_name].thickness + float(control_box_layout["web_thickness"]),
+            ) / 0.9 * (1.0 + 1.0e-8)
+            section_cache = {}
+            def control_section(fraction):
+                if fraction not in section_cache:
+                    section_cache[fraction] = _control_box_section(
+                        control_nodes, control_triangles, fraction, control_spars,
+                        minimum_height, config, signed_span=centered_control,
+                    )
+                return section_cache[fraction]
+            adjusted_stations = set()
+            for fraction in control_stations:
+                section = control_section(fraction)
+                if section is None:
+                    direction = 1.0 if fraction < 0.5 else -1.0
+                    for step in range(1, 51):
+                        candidate = round(fraction + direction * step / 100.0, 12)
+                        if not 0.0 < candidate < 1.0 or direction * (candidate - 0.5) > 0.0:
+                            break
+                        section = control_section(candidate)
+                        if section is not None:
+                            fraction = candidate
+                            break
+                    if section is None:
+                        raise ValueError(f'Control surface {component_name} has no ray-valid internal box section.')
+                adjusted_stations.add(fraction)
+            control_stations = sorted(adjusted_stations)
             parent_component = config.beam_component_parent_map.get(component_name)
             parent_nodes = all_shell_nodes_by_component.get(parent_component, [])
             control_geometries = [
-                _wing_station_geometry(
-                    control_nodes,
-                    span_fraction,
-                    config,
-                    surface_triangles_by_component[component_name],
-                    signed_span=centered_control,
-                )
+                control_section(span_fraction)[0]
                 for span_fraction in control_stations
             ]
             if centered_control:
@@ -1739,8 +1806,8 @@ def augment_with_internal_structure(
                 x_min, x_max, lateral, _ = geometry
                 chord = x_max - x_min
                 row: dict[float, list[BeamNode]] = {}
-                for spar_fraction in control_spars:
-                    longitudinal = x_min + spar_fraction * chord
+                _, columns, repaired_section = control_section(span_fraction)
+                for spar_fraction, (longitudinal, exact_bounds) in zip(control_spars, columns):
                     lower_patch = _wing_box_surface_patch(
                         control_nodes,
                         longitudinal,
@@ -1760,12 +1827,6 @@ def augment_with_internal_structure(
                         config,
                     )
                     vertical_index = _aircraft_axis_indices(config)[2]
-                    exact_bounds = _surface_vertical_bounds(
-                        surface_triangles_by_component[component_name],
-                        longitudinal,
-                        lateral,
-                        config,
-                    )
                     if exact_bounds is None:
                         lower_vertical = sum(node.xyz[vertical_index] for node in lower_patch) / len(lower_patch)
                         upper_vertical = sum(node.xyz[vertical_index] for node in upper_patch) / len(upper_patch)
@@ -1868,10 +1929,24 @@ def augment_with_internal_structure(
                     elif chord_index == station_chord_divisions:
                         rib_grid.append(rear)
                     else:
+                        if repaired_section:
+                            longitudinal = front[0].xyz[_aircraft_axis_indices(config)[0]] + chord_ratio * (
+                                rear[0].xyz[_aircraft_axis_indices(config)[0]]
+                                - front[0].xyz[_aircraft_axis_indices(config)[0]]
+                            )
+                            bounds = _surface_vertical_bounds(control_triangles, longitudinal, lateral, config)
+                            if bounds is None:
+                                raise ValueError(f'Control surface {component_name} rib crosses a ray-invalid chord gap.')
+                            rib_lower, rib_upper, _ = _inset_surface_bounds(
+                                bounds[0], bounds[1], component_by_name[component_name].thickness,
+                                float(control_box_layout["web_thickness"]), config,
+                            )
                         rib_grid.append(
                             [
                                 add_uncoupled_node(
-                                    tuple(
+                                    _axis_xyz(longitudinal, lateral, rib_lower + height_index
+                                              / control_height_divisions * (rib_upper - rib_lower), config)
+                                    if repaired_section else tuple(
                                         front[height_index].xyz[axis]
                                         + chord_ratio
                                         * (rear[height_index].xyz[axis] - front[height_index].xyz[axis])
@@ -1991,19 +2066,12 @@ def augment_with_internal_structure(
                             (1.0 - ratio) * control_stations[interval_index]
                             + ratio * control_stations[interval_index + 1]
                         )
-                        local_x_min, local_x_max, local_lateral, _ = _wing_station_geometry(
-                            control_nodes, local_span_fraction, config,
-                            surface_triangles_by_component[component_name],
-                            signed_span=centered_control,
-                        )
+                        section = control_section(local_span_fraction)
+                        if section is None:
+                            raise ValueError(f'Control surface {component_name} spar crosses a ray-invalid span gap.')
+                        (local_x_min, local_x_max, local_lateral, _), columns, _ = section
                         local_chord = local_x_max - local_x_min
-                        longitudinal = local_x_min + spar_fraction * local_chord
-                        exact_bounds = _surface_vertical_bounds(
-                            surface_triangles_by_component[component_name],
-                            longitudinal,
-                            local_lateral,
-                            config,
-                        )
+                        longitudinal, exact_bounds = columns[control_spars.index(spar_fraction)]
                         if exact_bounds is None:
                             interpolated_lower = tuple(
                                 spar_a[0].xyz[axis]
