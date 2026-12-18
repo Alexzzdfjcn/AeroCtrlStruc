@@ -1,2 +1,0 @@
-bending_x10：property_parameters.csv为弯曲比例及不变板厚/m；modal_frequencies.csv为50阶Hz频率；modal_strain_energy.csv为构件应变能与λ/2核验；section_motion.csv为扣除整体运动的截面平移/转角。elastic_mode_*.png和modal_overview.png为前20阶弹性振型，图中注明显示倍数。
-本次状态：COMPLETED_WITH_TARGET_NOT_MET；原生：PASS；数值：PASS。

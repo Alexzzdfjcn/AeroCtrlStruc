@@ -7,19 +7,20 @@ addpath(fullfile(pwd,'matlab'));
 setup_aeroctrlstruc();
 ```
 
-初始化只添加五个正式模块及共享包的父目录，不递归添加结果、测试或 `private` 目录。原来的 `addpath('matlab/模块名')` 用法继续有效，已有公开函数和 SLX 文件均保持原名、原位置及原输入输出。
+初始化只添加 `MA37B_RT` 第 3～5 章现行模块及共享函数目录，不递归添加结果、测试或 `private` 目录。原来的 `addpath('matlab/模块名')` 用法继续有效，已有公开函数均保持原名、原位置及原输入输出。
 
 | 目录 | 职责与主要入口 |
 |---|---|
-| `ma37b_multifidelity` | 五个Mach/高度配对工况的系数融合；`run_ma37b_5mach_fusion`，保留单工况入口和预测接口 |
-| `rigid6dof` | 旧质量口径的 12 状态刚性 Euler/Simulink 模型；`run_max37b_rigid6dof`、`run_max37b_lqr` |
-| `rigid6dof` 的 Base 独立入口 | 融合气动61构型×5工况、共同0号惯量的配平与本体操稳筛查；`run_base_fusion_assessment` |
-| `sixdof` | 603 状态四元数六自由度与局部 ASE 滑翔模型；`run_current_sixdof` |
-| `ase_5s5a` | 锁定 0 号共同硬件的 5S/5A ASE；`open_ase5_baseline` 及独立核验入口 |
-| `ase_performance` | 已组装连续 ASE 矩阵的谱、回路、阵风和边界指标；`run_current_ase_performance` |
+| `rt_base_opt` | 第 3 章基准硬件 4 维混合代理与三通道 LQI 优化；`run_rt_base_fixed_opt`、`rt_backsubstitution_eval` |
+| `rt_morph_coopt` | 第 3 章 12 分区翼面三维变构—控制协同优化与闭环指标；`rtm_matlab_simulate`、`verify_rt_morph_ch3_coopt` |
+| `rt_morph_backsub` | 第 3 章变构采纳策略原生 Fluent 回代复验；`verify_rt_morph_backsub` |
+| `ch4_static` | 第 4 章静气弹协同优化、Step 8/9 原生校核与报告；`run_ch4_coopt`、`ch4_verify_native_backsub`、`ch4_step9_aero_backsub_eval` |
+| `ch5_rt_ase` | 第 5 章三通道伺服弹性与物理阵风协同优化及复验；`ch5_rt_ase_run_m2`、`ch5_rt_hardware_reference` |
+| `rigid6dof` | 共享通用 Kriging 代理拟合与预测函数；`universal_kriging_fit`、`universal_kriging_predict` |
+| `ma37b_multifidelity` | 共享五工况多保真校正预测函数；`ma37b_predict_correction` |
 | `+aeroctrl` | 跨模块的 Simulink 临时缓存管理；不含飞机模型参数 |
 
-`ase_5s5a/private` 保存本模块共用的旋转、叉乘和作动器参数转换；`ma37b_multifidelity/private` 保存训练与模型选择实现。这些函数由所属模块自动解析，不直接加入路径。两套六自由度模型的状态、质量、气动来源和用途不同，继续独立保留。
+`rt_base_opt` 与 `rt_morph_coopt` 复用了 `rigid6dof` 下的通用 Kriging 函数及 `ma37b_multifidelity` 下的校正预测函数；其余已归档旧版 10 区/单点模块留存于 Git 历史提交 `0cc0219`。
 
 运行隔离回归与全体 `.m` 语法检查：
 
@@ -27,6 +28,6 @@ setup_aeroctrlstruc();
 results = runtests_aeroctrlstruc();
 ```
 
-此入口运行解析算例与基础设施回归，需要 Control System Toolbox 和 Simulink；不会自动重跑正式仿真、气动融合、Nastran 或 CBAERO。原来的 `runtests_ase_performance` 继续可用，只检查通用 ASE 模块。
+此入口运行现行 `tests/matlab` 中的第 5 章回归用例与语法检查，不会自动重跑正式仿真、气动融合、Nastran 或 CBAERO。
 
-完整文件职责、SLX 引用关系、输入输出来源、兼容方式、整理记录与已知输入问题见 [MATLAB 架构与整理说明](../docs/matlab_architecture.md)。正式运行前尤其应核对该说明中的气动力矩参考点冲突。
+完整历史模块演进与接口说明见 [MATLAB 架构与整理说明](../docs/matlab_architecture.md)。

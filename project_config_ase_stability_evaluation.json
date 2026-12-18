@@ -1,9 +1,0 @@
-{
-  "analysis_solution": "ase_stability_evaluation",
-  "output_dir": "output/MA37_ase_stability_evaluation",
-  "unit_system": "SI",
-  "q_inf": 8971.365,
-  "ase_stability_evaluation": {
-    "source_dir": "output/MA37_ase"
-  }
-}

@@ -1,2 +1,0 @@
-PointID,Velocity,DynamicPressure,ParameterValue,ScanParameter,SigmaMax,AbsoluteDampingMargin,SigmaMaxElastic,ZetaMinElastic,Stability
-1,1180.27797403629,135652.245002039,1180.27797403629,velocity,0.0462079248581529,-0.0462079248581529,-0.000345394114262376,6.33439590713442e-07,UNSTABLE

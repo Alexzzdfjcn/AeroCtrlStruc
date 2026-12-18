@@ -1,9 +1,0 @@
-父级任务：MA37_current_15km_ase_performance_matlab；最终对象：当前15km/Ma4单点ASE指标；状态：COMPLETED_WITH_SCOPE_LIMITATIONS
-MATLAB入口：matlab/ase_performance/run_current_ase_performance.m；配置：project_config_ase_performance_matlab.json。
-来源网格：7296气动box；本轮不生成网格，不启动原生求解器，无新的原生求解容差。
-本次数值判据：物理根匹配相对尺度容差1e-06；稳定性实部容差1e-08 s^-1；当前特征方程归一化残差<1e-10。
-报告：results_analysis/performance_report.md；状态与指标：results_analysis/analysis_summary.json。
-来源：E:\Project\PanxDissertation\AeroCtrlStruc\output\MA37_current_structure_Ma4_15km_1g_ase\results_analysis；使用SI ASE矩阵、原生匹配后的极点分类及输入输出/状态索引。
-来源结构、SOL103/144/145原生文件本次未参与求解；未将历史其他速度、控制器或阵风结果视为复用。
-执行顺序：源验收与索引检查→特征值/模态留数→扫描/回路/阵风输入门槛→表图和优化接口。
-实际一级目录results_analysis用于本次全部表、图、MAT及报告；无jobs/models/时间戳目录；原生求解器调用数为0。

@@ -1,8 +1,0 @@
-analysis_summary.json：准备、原生、数值、几何和前15阶目标状态，单位SI。
-fuselage_grid_changes.csv：内部节点原/新坐标m及移动距离；fuselage_connections.csv：同截面蒙皮三角形、RBE3支持及轴线内缩m。
-skin_regions.csv、selection_evidence.csv：完整板区与定位证据；质量和属性参数均按实际输入。
-各算例子目录：50阶Hz频率、分部应变能、局部运动诊断和前20阶图。图中注明MASS显示倍数。
-panel_bulge_review.csv：确认板区扣除边界刚体运动及调和延拓后的内部法向鼓包/全机平移峰值。
-panel_bulge_comparison.png：三个独立模型各自前15阶的鼓包统计，不代表逐阶身份对应。
-first_15_elastic_modes.csv、mass_properties.csv、mass_moment_checks.csv：最终前15阶、材料质量矩及原生质量矩核对。
-geometry_low_modes_report.md：本轮中文说明、结果及限制。

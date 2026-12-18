@@ -1,8 +1,0 @@
-analysis_summary.json：准备、原生、数值、工程目标和来源保护状态。
-skin_regions.csv、selection_energy_coverage.csv：固定板区、面积/m²、原单元编号及基准能量覆盖，未确认混合能量候选单独列出。
-mass_moment_checks.csv：基准及两档质量/kg、质心/m、完整惯量/kg·m²的独立积分与原生核对。
-baseline_modal_frequencies.csv、baseline_section_motion.csv：只读基准模态和截面运动。
-reference_mode_comparison.csv、reference_mode_*.png：物理身份、截面运动曲线、构件能量差和1%频率目标。
-selected_skin_regions.png：两档共用的上/下翼面及尾端封板选区。
-bending_x10、bending_x100：各档属性、50阶频率/Hz、应变能、截面运动及前20阶振型。图中显示倍数不代表实际幅值。
-skin_bending_report.md：本轮中文方法、结果及适用范围。

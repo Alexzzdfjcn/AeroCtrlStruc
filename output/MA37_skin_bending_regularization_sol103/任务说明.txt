@@ -1,8 +1,0 @@
-最终任务：MA37_skin_bending_regularization_sol103；固定原三维蒙皮网格；50阶MASS、SHFSCL=8、MSC默认容差。
-状态：COMPLETED_WITH_TARGET_NOT_MET；原生：PASS；数值：PASS；工程目标：NOT_MET。
-来源：E:\Project\PanxDissertation\AeroCtrlStruc\output\MA37_skin_flange_connection_sol103\structure.bdf → 结构继承与基准原生只读复用，基准4 GB不重算；新两档16 GB。
-入口skin_bending_regularization_sol103；无--run只准备，--run串行运行bending_x10和bending_x100，各目录唯一结构BDF和主输入，原生F06/F04/log/OP2直接保存于对应目录。
-results_analysis为综合结果，子目录为各档必要表图；报告results_analysis/skin_bending_report.md。
-bending_x10：COMPLETED_WITH_TARGET_NOT_MET；GUI BDF：E:\Project\PanxDissertation\AeroCtrlStruc\output\MA37_skin_bending_regularization_sol103\bending_x10\main_sol103.bdf；GUI OP2：E:\Project\PanxDissertation\AeroCtrlStruc\output\MA37_skin_bending_regularization_sol103\bending_x10\main_sol103.op2
-bending_x100：COMPLETED_WITH_TARGET_NOT_MET；GUI BDF：E:\Project\PanxDissertation\AeroCtrlStruc\output\MA37_skin_bending_regularization_sol103\bending_x100\main_sol103.bdf；GUI OP2：E:\Project\PanxDissertation\AeroCtrlStruc\output\MA37_skin_bending_regularization_sol103\bending_x100\main_sol103.op2
-原结构、简化模型、配平、颤振和ASE历史目录本次未参与求解，采用关系不变。

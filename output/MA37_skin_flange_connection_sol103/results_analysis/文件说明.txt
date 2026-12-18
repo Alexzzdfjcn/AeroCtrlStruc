@@ -1,6 +1,0 @@
-analysis_summary.json：本次准备、原生、数值和工程状态。
-skin_connections.csv：更换、新增和移除的蒙皮连接，含节点、蒙皮三角形、m单位偏置、秩与刚体误差。
-modal_frequencies.csv：全部原生模态、Hz频率、刚体识别、位移和应变能说明。modal_strain_energy.csv：构件分组应变能及λ/2核验。
-model_planform.png、model_3d.png、local_skin_interfaces.png：原网格、内部结构及单三角形连接示例。
-modal_overview.png、elastic_mode_*.png：前20阶弹性振型，颜色取各阶主要平移方向，图中注明显示倍数。
-skin_flange_modal_report.md：本轮中文方法、结果和适用范围。
