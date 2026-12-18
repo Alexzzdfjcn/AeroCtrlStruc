@@ -1,0 +1,363 @@
+{
+  "schema": "ch5_rt_ase_m1_v1",
+  "solver_enabled": true,
+  "handoff": "E:\\Project\\PanxDissertation\\AeroCtrlStruc\\output\\MA37B_RT_Ch4_Static_Aeroelastic\\results_analysis\\ch4_to_ch5_rt_handoff.json",
+  "ch4_root": "E:\\Project\\PanxDissertation\\AeroCtrlStruc",
+  "source_case": "E:\\Project\\PanxDissertation\\AeroCtrlStruc\\output\\MA37B_RT_Ch4_Static_Aeroelastic\\step8_backsubstitution\\M00_ref_S",
+  "output_dir": "output/MA37B_RT_Ch5_ASE/m1_modal_baseline",
+  "local_scratch": "D:/SCRATCH/MA37B_RT_Ch5_ASE",
+  "conditions": [
+    {
+      "mach": 0.6,
+      "height_km": 5,
+      "n_z": 1,
+      "E_GPa": 70,
+      "sigma_allow_MPa": 233.333333,
+      "aero_method": "dlm",
+      "rho_kg_m3": 0.73611554739915164,
+      "speed_m_s": 192.31763666552268,
+      "q_nom_Pa": 13613.011823412731,
+      "sigma_w_m_s": 3,
+      "U_ref_m_s": 14.7,
+      "profile_s": [
+        1,
+        1.5,
+        8,
+        8.5,
+        15
+      ]
+    },
+    {
+      "mach": 1.4,
+      "height_km": 13,
+      "n_z": 1,
+      "E_GPa": 70,
+      "sigma_allow_MPa": 233.333333,
+      "aero_method": "zona51",
+      "rho_kg_m3": 0.26548293191026939,
+      "speed_m_s": 413.09729091270009,
+      "q_nom_Pa": 22652.247771667109,
+      "sigma_w_m_s": 2.2,
+      "U_ref_m_s": 15.5,
+      "profile_s": [
+        1,
+        1.5,
+        8,
+        8.5,
+        15
+      ]
+    },
+    {
+      "mach": 4,
+      "height_km": 29,
+      "n_z": 1,
+      "E_GPa": 56,
+      "sigma_allow_MPa": 186.666667,
+      "aero_method": "zona51",
+      "rho_kg_m3": 0.021041955420462832,
+      "speed_m_s": 1204.5438782324202,
+      "q_nom_Pa": 15265.159627408166,
+      "sigma_w_m_s": 1.2,
+      "U_ref_m_s": 12,
+      "profile_s": [
+        1,
+        1.5,
+        8,
+        8.5,
+        15
+      ]
+    },
+    {
+      "mach": 8,
+      "height_km": 44,
+      "n_z": 0.89,
+      "E_GPa": 35,
+      "sigma_allow_MPa": 116.666667,
+      "aero_method": "piston",
+      "rho_kg_m3": 0.0021644194425935108,
+      "speed_m_s": 2597.1240860059038,
+      "q_nom_Pa": 7299.5624879676889,
+      "sigma_w_m_s": 0.8,
+      "U_ref_m_s": 9,
+      "profile_s": [
+        1,
+        1.5,
+        10.5,
+        11,
+        20
+      ]
+    },
+    {
+      "mach": 12,
+      "height_km": 52,
+      "n_z": 0.75,
+      "E_GPa": 35,
+      "sigma_allow_MPa": 116.666667,
+      "aero_method": "piston",
+      "rho_kg_m3": 0.00076686263573777025,
+      "speed_m_s": 3937.060022893631,
+      "q_nom_Pa": 5943.3547593891217,
+      "sigma_w_m_s": 0.5,
+      "U_ref_m_s": 6,
+      "profile_s": [
+        1,
+        1.5,
+        10.5,
+        11,
+        20
+      ]
+    }
+  ],
+  "thrust_N": 0,
+  "modal": {
+    "rigid": 6,
+    "mirror_min": 0.95,
+    "mirror_area_min": 0.95,
+    "lifting_amplitude_min": 0.05,
+    "reference_E_GPa": 70,
+    "imu_targets_m": [
+      7,
+      16.5,
+      24
+    ],
+    "mass_relative_tolerance": 1E-6,
+    "inertia_norm_tolerance": 0.001,
+    "elastic_count": 12,
+    "selection": "lowest_global_elastic",
+    "lifting_area_norm_min": 0.1
+  },
+  "actuator": {
+    "labels": [
+      "ELEV",
+      "AIL",
+      "RUDDER"
+    ],
+    "frequency_Hz": 20,
+    "damping_ratio": 0.7,
+    "position_deg": [
+      40,
+      20,
+      30
+    ],
+    "rate_deg_s": [
+      60,
+      60,
+      60
+    ],
+    "trim_elevator_deg": 20,
+    "extrapolation_elevator_deg": 15
+  },
+  "command": {
+    "alpha_deg": 2,
+    "phi_deg": 5
+  },
+  "gust": {
+    "L_w_m": 533.4,
+    "gradient_base_m": [
+      9,
+      25,
+      45,
+      75,
+      107
+    ],
+    "gradient_rule": "five fixed gradients plus V/(2*f1); preserve six values even if tuning falls outside [9,107]",
+    "x_ref_basic_m": 10,
+    "gust_input": "alpha_g=w_g/V; positive upward gust; delay along BASIC +x (aft)",
+    "normalization": "Q per dynamic pressure and unit alpha_g; B_g divided by V for m/s input"
+  },
+  "rfa": {
+    "form": "DECOUPLED_REAL_HC_STABLE_REAL_COMPLEX_GUST",
+    "gust_complex_blocks": [
+      2,
+      4,
+      6,
+      8,
+      10,
+      12,
+      16,
+      20,
+      24
+    ],
+    "gust_real_poles": 2,
+    "lag_counts": [
+      12,
+      16,
+      20,
+      24
+    ],
+    "rms_tolerance": 0.01,
+    "point_tolerance": 0.05,
+    "structural_damping": [
+      0,
+      0.01
+    ],
+    "external_A2_zero": true,
+    "pk_frequency_relative_tolerance": 0.01,
+    "pk_damping_ratio_absolute_tolerance": 0.0001,
+    "pk_damping_ratio_relative_tolerance": 0.05,
+    "pk_growth_absolute_tolerance_per_s": 0.001,
+    "pk_growth_relative_tolerance": 0.05,
+    "pk_minimum_mac": 0.99
+  },
+  "hardware": {
+    "mass_struct_max_kg": 31665.307232326591,
+    "group_baseline_mass_kg": [
+      1803.4951947425518,
+      977.70468155824869,
+      313.88926356739893,
+      518.0964609933792
+    ],
+    "nonstructural_mass_kg": 4000,
+    "stations_m": [
+      6.614,
+      6.849,
+      7.54,
+      8.457
+    ],
+    "structures": {
+      "S0": [
+        1.0543,
+        0.5186,
+        1.0091,
+        1.5
+      ],
+      "S1": [
+        1.0543,
+        0.63,
+        1.0091,
+        1.5
+      ],
+      "S2": [
+        0.95,
+        0.8,
+        1.0091,
+        1.5
+      ],
+      "S3": [
+        0.98,
+        0.65,
+        1.25,
+        1.5
+      ]
+    },
+    "candidates": [
+      {
+        "id": "D3_01",
+        "structure": "S0",
+        "x_w_m": 6.614
+      },
+      {
+        "id": "D3_02",
+        "structure": "S0",
+        "x_w_m": 6.849
+      },
+      {
+        "id": "D3_03",
+        "structure": "S0",
+        "x_w_m": 7.54
+      },
+      {
+        "id": "D3_04",
+        "structure": "S0",
+        "x_w_m": 8.457
+      },
+      {
+        "id": "D3_05",
+        "structure": "S1",
+        "x_w_m": 6.849
+      },
+      {
+        "id": "D3_06",
+        "structure": "S2",
+        "x_w_m": 6.849
+      },
+      {
+        "id": "D3_07",
+        "structure": "S3",
+        "x_w_m": 6.849
+      },
+      {
+        "id": "D3_08",
+        "structure": "S1",
+        "x_w_m": 7.54
+      },
+      {
+        "id": "D3_09",
+        "structure": "S2",
+        "x_w_m": 6.614
+      },
+      {
+        "id": "D3_10",
+        "structure": "S3",
+        "x_w_m": 8.457
+      }
+    ]
+  },
+  "objective": {
+    "w_k": [
+      0.2,
+      0.2,
+      0.2,
+      0.2,
+      0.2
+    ],
+    "omega_m": 0.4,
+    "omega_g": 0.6,
+    "gamma_M": 0.5,
+    "gamma_w": 0.5,
+    "w_ref_m": [
+      0.0066546669042837235,
+      0.01280388487283677,
+      0.00638289750528674,
+      0.01113446760585436,
+      0.012069132459265925
+    ],
+    "M_ref_Nm": [
+      20097.047231031876,
+      13985.229628683916,
+      3231.4272016547889,
+      2106.2429557584919,
+      1356.5051842236637
+    ],
+    "normalization_status": "M2_NATIVE_REFERENCES_FROZEN"
+  },
+  "gates": {
+    "gm_min_dB": 6,
+    "pm_min_deg": 45,
+    "L_peak_el_max_dB": -6,
+    "q_flutter_ratio_min": 1.44,
+    "mode_damping_loss_max": 0.001,
+    "low_mach_damping_min": 0.005,
+    "lyapunov_residual_max": 1E-8,
+    "mesh_relative_max": 0.05
+  },
+  "aero": {
+    "subdivision": 7,
+    "pilot_subdivision": 6,
+    "frequency_count": 28,
+    "collocation_fraction": {
+      "dlm": 0.75,
+      "zona51": 0.95
+    },
+    "export_validation": "NATIVE_QHJ_J_BY_H_VERIFIED"
+  },
+  "remote": {
+    "host": "10.181.116.53",
+    "port": 6002,
+    "username": "panx",
+    "password_environment": "MA37B_SSH_PASSWORD",
+    "remote_root": "/home/panx/Documents/Nastran/MA37B_RT_Ch5_ASE",
+    "remote_workspace_root": "/home/panx/Documents/Nastran/workspace",
+    "remote_scratch_root": "/tmp/panx_ch5_rt_scratch",
+    "nastran_bin": "/opt/MSC.Software/MSC_Nastran/2024.2/bin/nast20242",
+    "matlab_bin": "/opt/matlab/MATLAB/R2026b/bin/matlab",
+    "max_total_threads": 72,
+    "max_parallel_tokens": 32,
+    "max_licenses": 32,
+    "smp_per_job": 3,
+    "max_workers": 24,
+    "memory_per_job": "10gb",
+    "timeout_seconds": 7200
+  },
+  "m2_output_dir": "output/MA37B_RT_Ch5_ASE/m2_pilot_and_inheritance"
+}

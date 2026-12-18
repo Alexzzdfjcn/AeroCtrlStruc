@@ -1,0 +1,149 @@
+"""Training/holdout-only candidate selection; final blind remains sealed by default."""
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+
+from Nastran.ch5_rt_ase.config import CONFIG,load_config
+from Nastran.ch5_rt_ase.ms_rfa import _fit_rank,evaluate,block_errors,fit_decoupled
+from Nastran.ch5_rt_ase.pilot_runner import configure_scratch,CASES
+
+
+def export_hybrid_packet(config,directory):
+    from scipy.io import loadmat,savemat
+    from Nastran.ch5_rt_ase.config import T_FRD,require
+    from Nastran.ch5_rt_ase.modal_basis import thermal_operators
+    directory=Path(directory)
+    final=json.loads((directory/'rfa_final_validation.json').read_text())
+    require(final['status']=='PASS','Only a blind-validated RFA can export a hybrid packet.')
+    data=np.load(directory/'physical_gaf.npz'); model=dict(np.load(directory/'ms_holdout_selected.npz'))
+    modal=loadmat(directory.parent/'results_analysis/modal_basis.mat')
+    summary=json.loads((directory.parent/'results_analysis/modal_baseline_summary.json').read_text(encoding='utf-8'))
+    condition=next(c for c in config['conditions'] if c['mach']==float(data['mach']))
+    frequency,wrbm=thermal_operators(modal['frequency_Hz'],modal['wrbm_Nm'],condition['E_GPa'])
+    arms=np.array([T_FRD@(np.asarray(summary['points'][name]['xyz_basic_m'])-modal['cg_basic_m'].ravel())
+                   for name in ('imu_fwd','imu_mid','imu_aft')]).T
+    packet=dict(**model,cref_m=float(data['cref_m']),qbar_Pa=condition['q_nom_Pa'],
+        Qhg0=data['Q0'][:,-1:],x_ref_basic_m=float(data.get('x_ref_basic_m',0)),
+        frequency_Hz=frequency,E_GPa=condition['E_GPa'],reference_E_GPa=70.,
+        native_basis_valid=bool(modal['native_basis_valid'].item()),wrbm_native_valid=bool(modal['wrbm_native_valid'].item()),
+        tip_up_m=-modal['tip_relative_frd'][:,2,:],wrbm_Nm=wrbm,
+        imu_slopes_frd_all=modal['imu_slopes_frd'],imu_displacement_frd_all=modal['imu_displacement_frd'],
+        imu_arm_frd_m_all=arms,cg_basic_m=modal['cg_basic_m'],mode_ids=modal['mode_ids'])
+    savemat(directory/'validated_hybrid_packet.mat',packet,do_compression=True)
+    return packet
+
+
+def finalize_case(config,directory):
+    """Consume the sealed blind split once, only after holdout acceptance."""
+    from scipy.io import savemat
+    from Nastran.ch5_rt_ase.ms_rfa import realize_joint,recovery_error,gust_out_of_band_audit
+    directory=Path(directory)
+    target=directory/'rfa_final_validation.json'
+    if target.is_file():
+        return json.loads(target.read_text())
+    audit=json.loads((directory/'rfa_holdout_validation.json').read_text())
+    if audit['status']!='HOLDOUT_PASS_PENDING_FINAL_BLIND':
+        return dict(status='BLOCKED_HOLDOUT_FAIL',final_blind_evaluations=0)
+    data=np.load(directory/'physical_gaf.npz')
+    model=dict(np.load(directory/'ms_holdout_selected.npz'))
+    mask=data['roles']=='final_blind'
+    error=block_errors(data['Q'][mask],evaluate(model,1j*data['k'][mask]),18)
+    gust_oob=gust_out_of_band_audit(model,float(data['k'].max())) if 'Ag' in model else dict(bounded=True)
+    passed=all(e['rms_relative']<=.01 and e['point_max_relative']<=.05 for e in error.values()) and gust_oob['bounded']
+    target.write_text(json.dumps(dict(status='BLIND_EVALUATED_PENDING_REALIZATION',final_blind_evaluations=1,
+                                     final_blind=error,order=audit['order']),indent=2)+'\n',encoding='utf-8')
+    condition=next(c for c in config['conditions'] if c['mach']==float(data['mach']))
+    mass,stiffness=data['M_phys'],data['K_phys_E0']*condition['E_GPa']/70
+    tau=float(data['cref_m'])/(2*condition['speed_m_s'])
+    packets={}; realized=[]
+    for zeta in (0.,.01):
+        packet=realize_joint(mass,stiffness,model,condition['q_nom_Pa'],tau,zeta)
+        check=recovery_error(packet,mass,stiffness,model,condition['q_nom_Pa'],tau,data['k'][data['roles']=='holdout'])
+        passed=passed and check<1e-6
+        packets[str(zeta)]=dict(frequency_recovery_error=float(check),state_count=len(packet['A']))
+        realized.append((zeta,packet))
+    if passed:
+        for zeta,packet in realized:
+            savemat(directory/f'validated_state_zeta{int(zeta*100):02d}.mat',
+                    dict(**model,A=packet['A'],B_delta=packet['B_delta'],B_g=packet['B_g']/condition['speed_m_s'],
+                         M_phys=mass,K_phys=stiffness,tau=tau,mach=condition['mach'],
+                         E_GPa=condition['E_GPa'],zeta_s=zeta,cref_m=float(data['cref_m']),
+                         qbar=condition['q_nom_Pa'],gust_input_units='m/s'),do_compression=True)
+    result=dict(status='PASS' if passed else 'FAIL',final_blind_evaluations=1,final_blind=error,
+                order=audit['order'],realization=packets,gust_out_of_band=gust_oob,
+                x_ref_basic_m=float(data.get('x_ref_basic_m',0.)),
+                static_zero_error=float(np.linalg.norm(evaluate(model,[0])[0]-data['Q0'])))
+    target.write_text(json.dumps(result,indent=2)+'\n',encoding='utf-8')
+    if passed:
+        export_hybrid_packet(config,directory)
+    return result
+
+
+def fit_case(directory,decoupled=False,config=None):
+    directory = Path(directory)
+    if (directory/'rfa_final_validation.json').is_file():
+        return json.loads((directory/'rfa_holdout_validation.json').read_text())
+    data = np.load(directory/'physical_gaf.npz')
+    k,q,roles = data['k'],data['Q'],data['roles']
+    if decoupled:
+        settings={}
+        if directory.name.startswith('gaf_'):
+            config=load_config() if config is None else config
+            condition=next(c for c in config['conditions'] if c['mach']==float(data['mach']))
+            settings['mechanical']=dict(mass=data['M_phys'],stiffness=data['K_phys_E0']*condition['E_GPa']/70,
+                pressure=condition['q_nom_Pa'],tau=float(data['cref_m'])/(2*condition['speed_m_s']),cref=float(data['cref_m']))
+            settings['gust_training']=dict(np.load(directory/'gust_training_kernel.npz'))
+            settings['gust_blocks']=tuple(config['rfa']['gust_complex_blocks'])
+        model,result=fit_decoupled(k,q,roles,data['Q0'],**settings)
+        np.savez_compressed(directory/'ms_holdout_selected.npz',**model)
+        result.update(case=directory.parent.name,condition=directory.name,
+                      candidates=[dict(order=result['order'],holdout=result['holdout'])],x_ref_basic_m=float(data['x_ref_basic_m']))
+        (directory/'rfa_holdout_validation.json').write_text(json.dumps(result,indent=2)+'\n',encoding='utf-8')
+        return result
+    train,holdout = roles=='train',roles=='holdout'
+    candidates = []
+    selected = None
+    for rank in (12,16,20,24):
+        model,history = _fit_rank(k[train],q[train],data['Q0'],rank)
+        error = block_errors(q[holdout],evaluate(model,1j*k[holdout]),18)
+        score = max(max(e['rms_relative']/.01,e['point_max_relative']/.05) for e in error.values())
+        candidates.append(dict(order=rank,score=score,holdout=error,training_objective=history[-1]))
+        if selected is None or (score<=1 and selected[0]>1) or (score<=1 and rank<selected[1]) or (selected[0]>1 and score<selected[0]):
+            selected = score,rank,model
+    score,rank,model = selected
+    np.savez_compressed(directory/'ms_holdout_selected.npz',**model)
+    result = dict(status='HOLDOUT_PASS_PENDING_FINAL_BLIND' if score<=1 else 'HOLDOUT_FAIL',
+                  order=rank,holdout_score=score,candidates=candidates,final_blind_evaluations=0,
+                  case=directory.parent.name,condition=directory.name)
+    (directory/'rfa_holdout_validation.json').write_text(json.dumps(result,indent=2)+'\n',encoding='utf-8')
+    return result
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--config',type=Path,default=CONFIG)
+    parser.add_argument('--case',choices=CASES,action='append',dest='cases')
+    parser.add_argument('--finalize',action='store_true',help='Evaluate final blind once for holdout-passing locked models.')
+    args = parser.parse_args(argv)
+    config = load_config(args.config)
+    configure_scratch(config)
+    root = Path(config['m2_output_dir'])
+    results = []
+    for path in sorted(root.glob('*/*/physical_gaf.npz')):
+        if path.parent.name.startswith('gaf_') and not path.parent.name.startswith('gaf_sub'+str(config['aero']['subdivision'])+'_'):
+            continue
+        if args.cases and path.parent.parent.name not in args.cases:
+            continue
+        result = fit_case(path.parent,decoupled=config['rfa']['form'].startswith('DECOUPLED'),config=config)
+        if args.finalize and result['holdout_score']<=1:
+            result['final_validation']=finalize_case(config,path.parent)
+        results.append(result)
+        print(json.dumps({k:result[k] for k in ('case','condition','status','order','holdout_score')}),flush=True)
+    (root/'results_analysis/rfa_holdout_summary.json').write_text(json.dumps(results,indent=2)+'\n',encoding='utf-8')
+    return 0 if results and all(r['holdout_score']<=1 and (not args.finalize or r['final_validation']['status']=='PASS') for r in results) else 2
+
+
+if __name__=='__main__':
+    raise SystemExit(main())
