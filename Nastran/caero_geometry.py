@@ -117,8 +117,20 @@ def _inscribed_strips(region, y0, y1, mean_chord):
             raise ValueError('A CAERO strip crosses outside its actual Zone.')
         result.append((ys[0], ys[1], *es[0], *es[1], polygon))
     occupied = region.intersection(box(region.bounds[0]-1, y0, region.bounds[2]+1, y1))
-    error = occupied.boundary.hausdorff_distance(unary_union([s[-1] for s in result]).boundary)
+    error = _polygonal_boundary(occupied).hausdorff_distance(_polygonal_boundary(unary_union([s[-1] for s in result])))
     return result, error
+
+
+def _polygonal_boundary(geom):
+    """Return boundary of polygonal component(s), handling Shapely GeometryCollection cleanly."""
+    if geom.geom_type == 'GeometryCollection':
+        polys = [g for g in geom.geoms if g.geom_type in ('Polygon', 'MultiPolygon') and not g.is_empty]
+        if not polys:
+            raise ValueError('No polygonal region available for CAERO boundary check.')
+        geom = unary_union(polys)
+    if geom.boundary is None or geom.boundary.is_empty:
+        raise ValueError('Empty polygonal boundary for CAERO strip.')
+    return geom.boundary
 
 
 def _fit_summary(original, strips, mean_chord):
@@ -128,7 +140,7 @@ def _fit_summary(original, strips, mean_chord):
             'missing_area_ratio': original.difference(mesh_region).area/original.area,
             'outside_area_ratio': mesh_region.difference(original).area/original.area,
             'overlap_area_ratio': (sum(s[-1].area for s in strips)-mesh_region.area)/original.area,
-            'boundary_fit_error_ratio': original.boundary.hausdorff_distance(mesh_region.boundary)/mean_chord}
+            'boundary_fit_error_ratio': _polygonal_boundary(original).hausdorff_distance(_polygonal_boundary(mesh_region))/mean_chord}
 
 
 def _fit_stations(original, stations, mean_chord, distance):
