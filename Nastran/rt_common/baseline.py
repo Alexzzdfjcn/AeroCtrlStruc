@@ -7,8 +7,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+# Current worktree root (for local outputs and in-repo code).
 REPO_ROOT = Path(__file__).resolve().parents[2]
-MAIN_REPO_ROOT = Path("E:/Project/PanxDissertation/AeroCtrlStruc")
+# Upstream frozen-data root: defaults to REPO_ROOT when frozen Ch3 handoffs exist locally,
+# otherwise falls back to MA37B_MAIN_REPO_ROOT or the primary checkout path (for isolated worktrees).
+_DEFAULT_MAIN_REPO = (
+    REPO_ROOT
+    if (REPO_ROOT / "output/MA37B_RT_Morph_Ch3_AeroCtrl_CoOpt").is_dir()
+    else Path("E:/Project/PanxDissertation/AeroCtrlStruc")
+)
+MAIN_REPO_ROOT = Path(os.environ.get("MA37B_MAIN_REPO_ROOT") or _DEFAULT_MAIN_REPO)
 MODEL_DESIGN_ROOT = Path(
     os.environ.get("MA37B_MODEL_DESIGN_ROOT")
     or "E:/Project/PanxDissertation/ModelDesign/Aerodynamic_calculation"

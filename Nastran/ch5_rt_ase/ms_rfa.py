@@ -332,8 +332,8 @@ def fit_output_rows(k,q,zero,rank,dc_derivative=None):
     return dict(polynomial=poly,D=D,E=E,beta=np.array(all_beta))
 
 
-def preserve_training_poles(model,k,samples,mass,stiffness,pressure,tau):
-    """Tangential polynomial correction using only a training-kernel interpolant."""
+def _training_pole_targets(k,samples,mass,stiffness,pressure,tau):
+    """Compute reference elastic poles and mode shapes from training Qhh natural cubic splines."""
     from scipy.interpolate import CubicSpline
     band=np.asarray(k)>1e-3
     waves=np.asarray(k)[band];data=samples[band,:,:18]
@@ -357,7 +357,46 @@ def preserve_training_poles(model,k,samples,mass,stiffness,pressure,tau):
             if abs(updated-pole)<1e-9:break
             pole=.5*(pole+updated)
         targets.append(updated);vectors.append(shape/np.sqrt(np.real(shape.conj()@mass@shape)))
-    targets=np.asarray(targets)
+    return np.asarray(targets),vectors,interpolation
+
+
+def audit_training_poles(model,k,samples,mass,stiffness,pressure,tau):
+    """Read-only audit of MS-PK MAC and MS-p off-axis growth/damping against training splines."""
+    targets,vectors,_=_training_pole_targets(k,samples,mass,stiffness,pressure,tau)
+    training_macs=[]
+    max_msp_growth_rel=0.
+    max_msp_damping_abs=0.
+    training_msp_pass=True
+    mode_rows=[]
+    for idx,(p,v) in enumerate(zip(targets,vectors),1):
+        x=solve_pk(p,mass,np.zeros_like(mass),stiffness,model,pressure,tau,'MS-PK')['vector']
+        mac=float(abs(v.conj()@mass@x)**2/np.real((v.conj()@mass@v)*(x.conj()@mass@x)))
+        training_macs.append(mac)
+        rp=solve_pk(p,mass,np.zeros_like(mass),stiffness,model,pressure,tau,'MS-p')['pole']
+        g_err=abs(rp.real-p.real);g_lim=max(1e-3,.05*abs(p.real))
+        d_err=abs(rp.real/abs(rp)-p.real/abs(p));d_lim=max(1e-4,.05*abs(p.real/abs(p)))
+        g_rel=float(g_err/max(abs(p.real),1e-12))
+        max_msp_growth_rel=max(max_msp_growth_rel,g_rel)
+        max_msp_damping_abs=max(max_msp_damping_abs,float(d_err))
+        sign_ok=bool(np.sign(rp.real)==np.sign(p.real))
+        mode_ok=bool(g_err<=g_lim and d_err<=d_lim and sign_ok)
+        training_msp_pass=training_msp_pass and mode_ok
+        mode_rows.append(dict(mode=idx,target_growth=float(p.real),msp_growth=float(rp.real),
+                              growth_abs_err=float(g_err),damping_abs_err=float(d_err),
+                              mac=mac,sign_match=sign_ok,pass_msp=mode_ok))
+    return dict(
+        minimum_training_mac=float(min(training_macs)),
+        training_msp_pass=bool(training_msp_pass),
+        maximum_training_msp_growth_relative=float(max_msp_growth_rel),
+        maximum_training_msp_damping_abs=float(max_msp_damping_abs),
+        target_poles=[[float(p.real),float(p.imag)] for p in targets],
+        modes=mode_rows,
+    )
+
+
+def preserve_training_poles(model,k,samples,mass,stiffness,pressure,tau):
+    """Tangential polynomial correction using only a training-kernel interpolant."""
+    targets,vectors,interpolation=_training_pole_targets(k,samples,mass,stiffness,pressure,tau)
     # Match off-diagonal training coupling only for near-degenerate (<1% freq gap) elastic pairs.
     for i in range(len(targets)):
         for j in range(i+1,len(targets)):
@@ -389,24 +428,14 @@ def preserve_training_poles(model,k,samples,mass,stiffness,pressure,tau):
                      (-roots.real/abs(roots)+targets.real/abs(targets))]
     optimized=least_squares(errors,initial,x_scale='jac',max_nfev=20,ftol=1e-11,gtol=1e-11,xtol=1e-11)
     install(optimized.x)
-    training_macs=[]
-    max_msp_growth_rel=0.
-    training_msp_pass=True
-    for p,v in zip(targets,vectors):
-        x=solve_pk(p,mass,np.zeros_like(mass),stiffness,model,pressure,tau,'MS-PK')['vector']
-        training_macs.append(float(abs(v.conj()@mass@x)**2/np.real((v.conj()@mass@v)*(x.conj()@mass@x))))
-        rp=solve_pk(p,mass,np.zeros_like(mass),stiffness,model,pressure,tau,'MS-p')['pole']
-        g_err=abs(rp.real-p.real);g_lim=max(1e-3,.05*abs(p.real))
-        d_err=abs(rp.real/abs(rp)-p.real/abs(p));d_lim=max(1e-4,.05*abs(p.real/abs(p)))
-        max_msp_growth_rel=max(max_msp_growth_rel,float(g_err/max(abs(p.real),1e-12)))
-        training_msp_pass=training_msp_pass and bool(g_err<=g_lim and d_err<=d_lim and np.sign(rp.real)==np.sign(p.real))
+    audit=audit_training_poles(model,k,samples,mass,stiffness,pressure,tau)
     return model,dict(source='Native TCUB (Re Q and Im Q/k natural splines), elastic-band training Qhh only',
         maximum_normalized_pole_error=float(abs(errors(optimized.x)).max()),
-        minimum_training_mac=float(min(training_macs)),
-        training_msp_pass=bool(training_msp_pass),
-        maximum_training_msp_growth_relative=float(max_msp_growth_rel),
+        minimum_training_mac=audit['minimum_training_mac'],
+        training_msp_pass=audit['training_msp_pass'],
+        maximum_training_msp_growth_relative=audit['maximum_training_msp_growth_relative'],
         diagonal_A1_correction=optimized.x[:12].tolist(),diagonal_A2_correction=optimized.x[12:].tolist(),
-        target_poles=[[float(p.real),float(p.imag)] for p in targets])
+        target_poles=audit['target_poles'])
 
 
 def _fit_rank(k, q, zero, rank, iterations=80,initializer='random',row_power=1.,control_quadratic=False,dc_derivative=None):

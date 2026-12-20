@@ -8,7 +8,12 @@ import shlex
 from pathlib import Path
 
 from Nastran.ch5_rt_ase.config import require, output_path
-from Nastran.rt_common.cluster import ClusterNodeClient, get_ssh_password, validate_node_budget
+from Nastran.rt_common.cluster import (
+    ClusterNodeClient,
+    DEFAULT_MAX_PARALLEL_TOKENS,
+    get_ssh_password,
+    validate_node_budget,
+)
 
 
 def password_from_environment(config):
@@ -18,7 +23,13 @@ def password_from_environment(config):
 def resource_plan(config, jobs, smp=None):
     remote = config['remote']
     smp = remote['smp_per_job'] if smp is None else smp
-    plan = validate_node_budget(remote, jobs, smp, max_licenses=remote['max_licenses'])
+    plan = validate_node_budget(
+        remote,
+        jobs,
+        smp,
+        max_licenses=remote['max_licenses'],
+        default_max_parallel_tokens=DEFAULT_MAX_PARALLEL_TOKENS,
+    )
     return dict(workers=plan['workers'], smp_per_job=plan['smp'], total_threads=plan['total_threads'])
 
 

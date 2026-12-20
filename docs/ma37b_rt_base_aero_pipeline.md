@@ -60,7 +60,7 @@ $py = 'D:/anaconda3/envs/pyNastran/python.exe'
 & $py -B -X utf8 DOE_Calcu_process/ma37b_rt_base_aero_pipeline.py reference
 & $py -B -X utf8 DOE_Calcu_process/ma37b_rt_base_aero_pipeline.py coefficients
 & $py -B -X utf8 DOE_Calcu_process/ma37b_rt_base_aero_pipeline.py check
-& $py -B -X utf8 -m unittest tests.test_ma37b_rt_base_aero_pipeline tests.test_rudder_twist_12zone
+& $py -B -X utf8 tests/run_tests.py --all -k ma37b_rt_base_aero_pipeline -k rudder_twist_12zone -v
 ```
 
 本机外部程序位置沿用实际安装：Sculptor通过现有`find_executable`查找；CBAERO默认`D:/cbaero/CBAERO/cbaero605-cygwin/bin/cbaero.exe`，实际以通用批处理查找结果为准；Pointwise使用`D:/Program Files/Cadence/FidelityPointwise2023.2.2/win64/bin/tclsh.exe`。Pointwise子进程先使用当前`CDS_LIC_FILE`，缺省时只读Windows用户/机器环境中的同名值。Python需具备仓库现有NumPy、SciPy、pyNastran及openpyxl；工作簿由本机缓存的`@oai/artifact-tool`导出，openpyxl仅用于回读。

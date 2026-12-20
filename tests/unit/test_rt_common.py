@@ -336,6 +336,175 @@ class WiringTests(unittest.TestCase):
         self.assertEqual(c_mknee.connect_args, ("h6001",))
         self.assertEqual(c_mknee.connect_kwargs["username"], "u6001")
 
+    def test_retired_solutions_blocked_before_output_entry_writes(self) -> None:
+        import main as entry_main
+        from config import ProjectConfig, RETIRED_ANALYSIS_SOLUTIONS
+
+        for expected in (
+            "ase_native_low_k_validation",
+            "ase_rfa_validation",
+            "ase_rfa_weighted_validation",
+            "sol145_benchmark",
+            "sol144_cbaero_hybrid",
+            "skin_flange_connection_revision",
+        ):
+            self.assertIn(expected, RETIRED_ANALYSIS_SOLUTIONS)
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "should_not_exist"
+            for sol in (
+                "ase_native_low_k_validation",
+                "ase_rfa_validation",
+                "ase_rfa_weighted_validation",
+                "sol145_benchmark",
+                "sol144_cbaero_hybrid",
+                "skin_flange_connection_revision",
+            ):
+                cfg = ProjectConfig(analysis_solution=sol, output_dir=str(out_dir))
+                with self.assertRaisesRegex(ValueError, "retired"):
+                    cfg.validate()
+                with self.assertRaisesRegex(ValueError, "retired"):
+                    entry_main.run_case_from_config(cfg, run_sol144=False)
+                self.assertFalse(out_dir.exists(), f"output_entry touched {out_dir} for retired {sol}")
+
+    def test_default_project_config_and_solution_override_order(self) -> None:
+        import main as entry_main
+        from config import ProjectConfig
+
+        default_cfg = ProjectConfig.from_json(baseline.REPO_ROOT / "project_config.json")
+        self.assertEqual(default_cfg.analysis_solution, "sol103")
+        self.assertEqual(default_cfg.output_dir, "output/MA37B_RT_default_baseline")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            retired_json = Path(tmp) / "retired.json"
+            payload = default_cfg.to_dict()
+            payload["analysis_solution"] = "skin_flange_connection_revision"
+            retired_json.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "retired"):
+                ProjectConfig.from_json(retired_json)
+            captured = {}
+
+            def fake_run(cfg, *, run_sol144=False):
+                captured["solution"] = cfg.analysis_solution
+                captured["sol103"] = cfg.sol103_enabled
+                return {"status": "OK"}
+
+            with patch.object(entry_main, "run_case_from_config", side_effect=fake_run):
+                res = entry_main.run_case(retired_json, solution="sol103")
+            self.assertEqual(res, {"status": "OK"})
+            self.assertEqual(captured, {"solution": "sol103", "sol103": True})
+
+    def test_node_hard_caps_default_tokens_and_policy_from_registry(self) -> None:
+        custom_3389 = {"node": "3389", "max_total_threads": 128, "max_parallel_tokens": 128, "max_workers": 64}
+        budget = cluster.validate_node_budget(custom_3389, jobs=50, smp=4)
+        self.assertEqual(budget["total_threads"], 64)
+        self.assertEqual(budget["workers"], 16)
+        tightened = {"node": "3389", "max_total_threads": 32, "max_parallel_tokens": 32, "max_workers": 32}
+        self.assertEqual(cluster.validate_node_budget(tightened, jobs=50, smp=4)["total_threads"], 32)
+        omitted_tokens = {"node": "6002", "max_total_threads": 72, "max_workers": 32}
+        self.assertEqual(
+            cluster.validate_node_budget(
+                omitted_tokens,
+                jobs=30,
+                smp=3,
+                default_max_parallel_tokens=cluster.DEFAULT_MAX_PARALLEL_TOKENS,
+            )["total_threads"],
+            30,
+        )
+        from Nastran.ch5_rt_ase.remote_runner import resource_plan
+        self.assertEqual(
+            resource_plan(
+                {"remote": {"node": "6002", "max_total_threads": 72, "max_workers": 32, "max_licenses": 32, "smp_per_job": 3}},
+                jobs=30,
+            )["total_threads"],
+            30,
+        )
+
+        fake_paramiko = MagicMock()
+        c_def = _FakeSSHClient()
+        fake_paramiko.SSHClient.return_value = c_def
+        fake_paramiko.RejectPolicy.return_value = "REJECT"
+        fake_paramiko.AutoAddPolicy.return_value = "AUTO"
+        with patch.dict(sys.modules, {"paramiko": fake_paramiko}):
+            cluster.open_ssh_client(
+                {"host": "h", "port": 6002, "username": "u", "default_host_key_policy": "reject"},
+                password="secret",
+            )
+        self.assertEqual(c_def.policy, "REJECT")
+
+    def test_m6_remote_matlab_upload_manifest_authorization_and_empty_targets(self) -> None:
+        from Nastran.ch5_rt_ase import m6_symmetric_pipeline as m6
+        from Nastran.ch5_rt_ase.m2_fit import audit_rfa_cache_entry
+
+        with self.assertRaisesRegex(ValueError, "--run"):
+            m6._generate_rigid_references_6002(["PF_D_star"], run=False, solver_enabled=True)
+        with self.assertRaisesRegex(ValueError, "solver_enabled"):
+            m6._generate_rigid_references_6002(["PF_D_star"], run=True, solver_enabled=False)
+
+        uploaded: list[str] = []
+        downloaded: list[str] = []
+        matlab_scripts: list[str] = []
+
+        class FakeNodeClient:
+            def __init__(self, node: str) -> None:
+                self.node = node
+
+            def upload(self, local: Path, rel: str) -> None:
+                uploaded.append(rel)
+
+            def download(self, rel: str, local: Path) -> None:
+                downloaded.append(rel)
+
+            def close(self) -> None:
+                pass
+
+        with patch.object(m6.dnr, "NodeClient", FakeNodeClient), \
+             patch.object(m6, "_run_remote_6002_matlab", side_effect=lambda body, name, timeout=600: matlab_scripts.append(body)):
+            m6._generate_rigid_references_6002(["PF_D_star"], run=True, solver_enabled=True)
+        self.assertIn("m6_symmetric_c5_closing/matlab_src/ch5_rt_m6_reference.m", uploaded)
+        self.assertIn("m6_symmetric_c5_closing/matlab_src/ch5_rt_build_reference.m", uploaded)
+        self.assertIn("which('ch5_rt_build_reference')", matlab_scripts[0])
+
+        with self.assertRaisesRegex(ValueError, "at least one hypersonic target"):
+            m6.stage_piston_fit({"solver_enabled": True}, [])
+        with self.assertRaisesRegex(ValueError, "at least one low/mid-Mach target"):
+            m6.stage_collect_finish_pk({"solver_enabled": True}, ["PM_D_star_Ma8p0"])
+
+        sample_tasks = [
+            {"relative_case": "m6/PF_D_star/gaf/k01", "deck": "main_sol145.bdf"},
+            {"relative_case": "m6/PM_D_star_Ma0p6/gaf/k01", "deck": "main_sol145.bdf"},
+        ]
+        filtered = m6._filter_tasks_by_shapes(sample_tasks, ["PM_D_star_Ma0p6"])
+        self.assertEqual(len(filtered), 1)
+        self.assertIn("PM_D_star_Ma0p6", filtered[0]["relative_case"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            gaf_dir = Path(tmp) / "gaf_sub7_Ma0p6"
+            gaf_dir.mkdir()
+            (gaf_dir / "rfa_final_validation.json").write_text('{"status": "PASS"}', encoding="utf-8")
+            (gaf_dir / "rfa_holdout_validation.json").write_text('{"status": "HOLDOUT_PASS_PENDING_FINAL_BLIND", "order": 12, "holdout_score": 0.5}', encoding="utf-8")
+            res = audit_rfa_cache_entry(gaf_dir, require_training_msp=True)
+            self.assertFalse(res["reusable"])
+            self.assertEqual(res["status"], "NEEDS_REVERIFY")
+            (gaf_dir / "rfa_holdout_validation.json").write_text(
+                '{"status": "HOLDOUT_PASS_PENDING_FINAL_BLIND", "order": 12, "holdout_score": 0.5, "pole_preservation": {"training_msp_pass": true}}',
+                encoding="utf-8",
+            )
+            res_ok = audit_rfa_cache_entry(gaf_dir, require_training_msp=True)
+            self.assertTrue(res_ok["reusable"])
+            self.assertEqual(res_ok["status"], "PASS")
+            self.assertTrue(res_ok["training_msp_pass"])
+
+    def test_doe_fluent_package_isolated_subprocess_import(self) -> None:
+        import subprocess
+
+        proc = subprocess.run(
+            [sys.executable, "-B", "-c", "import DOE_Calcu_process.ma37b_rt_fluent_package as pkg; assert pkg.STATES"],
+            cwd=str(baseline.REPO_ROOT),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, f"Isolated import failed:\n{proc.stderr}")
+
 
 if __name__ == "__main__":
     unittest.main()

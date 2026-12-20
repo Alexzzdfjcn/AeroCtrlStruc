@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +22,7 @@ from Nastran.rt_common.baseline import (
     REPO_ROOT,
     RHO_MAT,
     SAFETY_FACTOR,
+    SCULPTOR_EXE,
     SIGMA_YIELD_RT_PA,
     SIZING_GROUPS,
     X_G_STAR_MM,
@@ -53,7 +53,6 @@ FLUENT_16_CSV = (
     / "MA37B_RT_Morph_DOE_Fluent_5Mach_6states_Ma0p6_1p4_4_8_12_model_coefficients.csv"
 )
 SCULPTOR_SOURCE_DIR = MORPH_DOE_61_ROOT / "Sculptor_source"
-from Nastran.rt_common.baseline import SCULPTOR_EXE  # noqa: E402,F401
 
 # Read-only Chapter 3 co-optimization outputs
 CH3_COOPT_DIR = MAIN_REPO_ROOT / "output" / "MA37B_RT_Morph_Ch3_AeroCtrl_CoOpt" / "results_analysis"

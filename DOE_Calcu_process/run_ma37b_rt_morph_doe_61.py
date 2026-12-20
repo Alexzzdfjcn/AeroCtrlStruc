@@ -30,17 +30,25 @@ FLUENT = DATA/'MA37B_RT_Morph_DOE_Fluent_5Mach_6states'
 FREEZE = PROJECT/'output/MA37B_RT_Base_knee_backsubstitution/results_analysis/x_b_star_rt.json'
 REFERENCE = DATA/'MA37B_RT_Base_Knee_Validation'
 NATIVE = DATA/'MA37B_RT_Base_Knee_Fluent_5Mach_6states'
-REMOTE = get_node_spec('3389')['remote_roots']['fluent_morph_doe']
+_DEFAULT_REMOTE = get_node_spec('3389')['remote_roots']['fluent_morph_doe']
+REMOTE = _DEFAULT_REMOTE
 PARAMETERS = ('m_wing_SF_deg', 'm_wing_TW_deg', 'm_wing_HL')
 BOUNDS = ((-40., 40.), (-15., 15.), (0., 2500.))
 NODES = {}
 for _node_id in ('3389', '6001', '6002'):
     _spec = get_node_spec(_node_id)
     _entry = dict(workers=int(_spec['fluent_workers']), nproc=int(_spec['fluent_nproc']),
-                  reserve_cores=int(_spec['fluent_reserve_cores']), fluent_bin=_spec['fluent_bin'])
+                  reserve_cores=int(_spec['fluent_reserve_cores']), fluent_bin=_spec['fluent_bin'],
+                  remote_root=_spec['remote_roots']['fluent_morph_doe'])
     if _spec.get('license_server'):
         _entry['license_server'] = _spec['license_server']
     NODES[_node_id] = _entry
+
+
+def node_remote_root(node):
+    if REMOTE != _DEFAULT_REMOTE:
+        return REMOTE
+    return NODES[str(node)]['remote_root']
 STAGES = ('plan', 'geometry', 'mass', 'zero', 'reference', 'delta', 'fastpanel', 'coefficients',
           'fluent-prepare', 'fluent-deploy', 'fluent-status', 'fluent-extract', 'fluent-merge', 'check')
 read, save, require = reuse.read, reuse.save, reuse.require
@@ -173,7 +181,7 @@ def split_manifest(cases):
             queues[i % len(queues)].extend(group)
         nodes[node] = dict(geometry_ids=gids, cases=len(selected), meshes=sorted({c['mesh'] for c in selected}),
             workers=[dict(worker=i, nproc=cfg['nproc'], case_ids=q) for i, q in enumerate(queues)],
-            fluent_bin=cfg['fluent_bin'], remote_root=REMOTE, reserve_cores=cfg['reserve_cores'])
+            fluent_bin=cfg['fluent_bin'], remote_root=cfg['remote_root'], reserve_cores=cfg['reserve_cores'])
         if cfg.get('license_server'):
             nodes[node]['license_server'] = cfg['license_server']
     assigned = [cid for s in nodes.values() for w in s['workers'] for cid in w['case_ids']]
@@ -427,7 +435,7 @@ for _ in range(12):
 processes=[s for v,s in records if int(v[0]) in pids]
 running_fluent=[s for v,s in records if int(v[0]) in pids and ('/fluent' in v[3] or '/fl_mpi' in v[3])]
 print(json.dumps(dict(node=%r,sampled_utc=time.strftime('%%Y-%%m-%%dT%%H:%%M:%%SZ',time.gmtime()),states=states,processes=processes,fluent_processes=running_fluent)))
-""" % (REMOTE, node)
+""" % (node_remote_root(node), node)
     value = json.loads(remote_python(client, code))
     save(FLUENT/'results_analysis'/('server_status_'+node+'.json'), value)
     return value
@@ -435,6 +443,7 @@ print(json.dumps(dict(node=%r,sampled_utc=time.strftime('%%Y-%%m-%%dT%%H:%%M:%%S
 
 def deploy_node(client, node, plan):
     cfg = dict(NODES[node])
+    remote_root = cfg['remote_root']
     if plan['spec'].get('workers'):
         cfg.update(nproc=max(w['nproc'] for w in plan['spec']['workers']),
                    reserve_cores=plan['spec'].get('reserve_cores', cfg['reserve_cores']))
@@ -442,7 +451,7 @@ def deploy_node(client, node, plan):
 r=pathlib.Path(%r); parent=r.parent
 print(json.dumps(dict(python=list(sys.version_info[:3]),cores=os.cpu_count(),disk_free=shutil.disk_usage(str(parent)).free,
  fluent_executable=os.access(%r,os.X_OK),existing=[p.name for p in r.iterdir()] if r.exists() else [])))
-""" % (REMOTE, cfg['fluent_bin'])
+""" % (remote_root, cfg['fluent_bin'])
     env = json.loads(remote_python(client, probe))
     require(env['python'] >= [3, 8] and env['fluent_executable'], '远端Python/Fluent路径不符')
     require(env['cores'] >= cfg['nproc']+cfg['reserve_cores'], '远端总核数不足以保留空闲核')
@@ -451,14 +460,14 @@ print(json.dumps(dict(python=list(sys.version_info[:3]),cores=os.cpu_count(),dis
     manifest = p.base.json_bytes(plan['manifest'])
     with client.open_sftp() as sftp:
         if env['existing']:
-            with sftp.open(REMOTE+'/cases_manifest.json', 'rb') as stream:
+            with sftp.open(remote_root+'/cases_manifest.json', 'rb') as stream:
                 require(stream.read() == manifest, '目标目录非空且不属于本批输入，停止上传')
-        reuse.deploy.mkdirs(sftp, REMOTE)
-        with sftp.open(REMOTE+'/cases_manifest.json', 'wb') as stream:
+        reuse.deploy.mkdirs(sftp, remote_root)
+        with sftp.open(remote_root+'/cases_manifest.json', 'wb') as stream:
             stream.write(manifest)
         for i, relative in enumerate(plan['files'], 1):
             local = FLUENT/relative
-            target = REMOTE+'/'+relative
+            target = remote_root+'/'+relative
             reuse.deploy.mkdirs(sftp, str(Path(target).parent).replace('\\', '/'))
             # 重传前比较输入；已启动目录的输入不覆盖。
             exists = False
@@ -482,9 +491,9 @@ bad=[s for s,h in expected.items() if digest(r/s)!=h]
 assert not bad,bad
 actual=sum(p.is_file() for p in r.rglob('*'))
 print(json.dumps(dict(files=len(expected),remote_files=actual,sha256='PASS')))
-""" % (REMOTE, hashes)
+""" % (remote_root, hashes)
     checked = json.loads(remote_python(client, check))
-    log = reuse.deploy.execute(client, 'cd '+shlex.quote(REMOTE)+' && python3 -B run_fluent_batch.py --all-mach --check')
+    log = reuse.deploy.execute(client, 'cd '+shlex.quote(remote_root)+' && python3 -B run_fluent_batch.py --all-mach --check')
     (FLUENT/'results_analysis'/('remote_check_'+node+'.log')).write_text(log, encoding='utf-8')
     launch = """import subprocess,pathlib,json,os
 r=pathlib.Path(%r);env=os.environ.copy();env.pop('MA37B_SSH_PASSWORD',None)
@@ -493,7 +502,7 @@ with (r/'results_analysis'/%r).open('ab') as log:
  p=subprocess.Popen(['nohup','python3','-u',str(r/'watch_and_launch_fluent.py'),'--node',%r,'--reserve-cores',%r],
   cwd=str(r),env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True,close_fds=True)
 print(json.dumps(dict(pid=p.pid,nohup=True)))
-""" % (REMOTE, 'watchdog_'+node+'.log', node, str(cfg['reserve_cores']))
+""" % (remote_root, 'watchdog_'+node+'.log', node, str(cfg['reserve_cores']))
     launched = json.loads(remote_python(client, launch))
     return dict(node=node, environment=env, upload=checked, expected_cases=plan['spec']['cases'],
                 watchdog=launched, status='WATCHDOG_ARMED', reserve_cores=cfg['reserve_cores'], nproc=cfg['nproc'])
@@ -515,10 +524,11 @@ def remote_action(stage, nodes, secret):
                 remote_extract(client, node)
                 target = FLUENT/'results_analysis'/('node_'+node)
                 target.mkdir(exist_ok=True)
+                remote_root = node_remote_root(node)
                 with client.open_sftp() as sftp:
-                    for name in sftp.listdir(REMOTE+'/results_analysis'):
+                    for name in sftp.listdir(remote_root+'/results_analysis'):
                         if name.endswith(('.csv', '.json')):
-                            sftp.get(REMOTE+'/results_analysis/'+name, str(target/name))
+                            sftp.get(remote_root+'/results_analysis/'+name, str(target/name))
                 results.append(dict(node=node, status='EXTRACTED'))
         finally:
             client.close()
@@ -553,7 +563,7 @@ with (r/batch.MANIFEST).open(encoding='utf-8') as stream:
  assert all(states==set(batch.REQUIRED_STATES) for states in groups.values()),'六状态组不完整'
  batch.export_results(cases,ids,0.)
 print(json.dumps(dict(node=%r,cases=len(cases),status='EXTRACTED')))
-""" % (REMOTE, node, node)
+""" % (node_remote_root(node), node, node)
     return json.loads(remote_python(client, code).splitlines()[-1])
 
 

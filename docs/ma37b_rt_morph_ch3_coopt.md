@@ -16,7 +16,7 @@
 # 仅重绘两张几何图
 & 'D:\anaconda3\envs\pyNastran\python.exe' -B -X utf8 DOE_Calcu_process/plot_ma37b_rt_morph_ch3_geometry_comparison.py --dpi 300
 # 离线单测及正式产物一致性
-& 'D:\anaconda3\envs\pyNastran\python.exe' -B -X utf8 -m unittest discover -s tests -p 'test_ma37b_rt_morph_ch3_coopt.py' -v
+& 'D:\anaconda3\envs\pyNastran\python.exe' -B -X utf8 tests/run_tests.py --all -k ma37b_rt_morph_ch3_coopt -v
 ```
 
 独立MATLAB入口为：

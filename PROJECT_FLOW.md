@@ -2,8 +2,6 @@
 
 > 本文保留早期 Tecplot/外部压力路径的操作说明。当前 `MA37B_RT` 建模约定与跨章冻结真源见 [docs/ma37b_rt_modeling_conventions.md](docs/ma37b_rt_modeling_conventions.md)，现行 MATLAB 7 模块架构见 [docs/matlab_architecture.md](docs/matlab_architecture.md)，不要将下述旧默认值直接套用于当前模型。
 
-内部承力盒单层化、内部板减网格及30 km、Ma4、10°配平使用独立配置`project_config_internal_plate_revision.json`，入口`internal_plate_revision`。准备／求解命令、来源保护、实际采用状态及GUI文件见[内部板修订说明](docs/internal_plate_revision.md)。原1g与既有颤振任务保持原采用关系。
-
 论文研究顺序以[总设计流程](E:/Project/PanxDissertation/大论文/大论文笔记本/气动-结构-控制一体化设计工作流程.md)为准：第 3 章先以 $(L_{\mathrm{head}}, H_{\mathrm{body}}, W_{\mathrm{body}}, x_{\mathrm{ns}})$ 完成固定构型气动—质量优化与独立回代，再锁定采用外形 $x_g^*$ 及共享硬件开展翼面变构—三通道控制协同；第 4、5 章沿用该固定外形基准，分别进行静气弹与 ASE 继承及设计。`main.py` 的结构分析分派属于技术入口，不替代上述研究阶段；现行 `MA37B_RT` 口径与交接真源见 [docs/ma37b_rt_modeling_conventions.md](docs/ma37b_rt_modeling_conventions.md)，MATLAB 模块与测试入口见 [docs/matlab_architecture.md](docs/matlab_architecture.md)。
 
 ## 解释器
@@ -12,14 +10,16 @@
 
 `D:\anaconda3\envs\pyNastran\python.exe`
 
-入口脚本 `main.py`、`batch_process.py`、`test.py` 会自动切换到该解释器。  
+入口脚本 `main.py`、`batch_process.py` 会自动切换到该解释器。
 VS Code 工作区默认解释器也已固定到该环境。
 
-推荐命令：
+推荐命令（默认 `project_config.json` 已对齐 `MA37B_RT` 12 分区独立隔离基准，输出至 `output/MA37B_RT_default_baseline`）：
 
-- `D:\anaconda3\envs\pyNastran\python.exe main.py --config project_config.json`
+- `D:\anaconda3\envs\pyNastran\python.exe main.py --config project_config.json`（不带 `--run` 仅生成 BDF，不启动求解器）
 - `D:\anaconda3\envs\pyNastran\python.exe batch_process.py --configs project_config.json`
-- `D:\anaconda3\envs\pyNastran\python.exe -m unittest discover -s tests`
+- 快速纯单元测试（`tests/unit/`，默认 `--fast`，约 10 s 内）：`D:\anaconda3\envs\pyNastran\python.exe tests/run_tests.py --fast`
+- 仅集成测试（`tests/integration/`）：`D:\anaconda3\envs\pyNastran\python.exe tests/run_tests.py --integration`
+- 全量 Python 回归（支持 `-v` 与可重复 `-k <pattern>`）：`D:\anaconda3\envs\pyNastran\python.exe tests/run_tests.py --all`（或 `python -m unittest discover -s tests`）
 
 ## 配置文件
 
@@ -194,12 +194,4 @@ Tecplot 当前假定原始坐标含义为：
 - 改 DMIJ 写出：`Nastran/dmij_writer.py`
 - 改样条耦合：`Nastran/spline_writer.py`
 - 改批处理：`batch_process.py`
-
-
-## CBAERO面元载荷与SOL144混合配平
-
-```text
-python main.py --config project_config_sol144_cbaero_hybrid.json --solution sol144_cbaero_hybrid --run
-```
-
-[运行说明与输出目录](docs/cbaero_hybrid.md)。本轮为Ma=4、攻角0°，设置`control_effect_source="caero"`；仅MA_elev_0的CBTPS FEM/LOD提供全表面基准压力，九个CAERO1/ZONA51升力面计算舵偏直接增量及弹性反馈。输出到固定的`output/MA37_CBAERO_CAEROcontrol_Ma4_AoA0_sol144`，原两点差分结果保持原状。
+- 已退役历史分析入口（如 `internal_plate_revision`、`sol144_cbaero_hybrid`、`skin_flange_connection_revision` 等）已在 `config.py` 与 `Nastran/output_layout.py` 统一阻断，详见 [docs/project_cleanup.md](docs/project_cleanup.md)。

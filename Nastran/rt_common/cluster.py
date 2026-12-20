@@ -15,6 +15,31 @@ from Nastran.rt_common.baseline import REPO_ROOT
 
 DEFAULT_CLUSTER_NODES_JSON = REPO_ROOT / "cluster_nodes.json"
 DEFAULT_PASSWORD_ENVS = ("MA37B_SSH_PASSWORD", "CH4_SSH_PASSWORD")
+AUTHORIZED_NODE_THREAD_CAPS: dict[str, int] = {
+    "3389": 64,
+    "6002": 72,
+    "6001": 56,
+}
+DEFAULT_MAX_PARALLEL_TOKENS = 32
+
+
+def effective_max_threads(spec: dict[str, Any]) -> int:
+    """Return configured max_total_threads clamped to the node's authorized hard ceiling."""
+    node = str(spec.get("node") or spec.get("port") or "unknown")
+    configured = int(spec["max_total_threads"])
+    _require(configured > 0, f"Invalid max_total_threads={configured} for node {node}.")
+    hard_cap = AUTHORIZED_NODE_THREAD_CAPS.get(node)
+    return min(configured, hard_cap) if hard_cap is not None else configured
+
+
+def effective_max_parallel_tokens(spec: dict[str, Any], *, default: int | None = DEFAULT_MAX_PARALLEL_TOKENS) -> int | None:
+    """Return configured max_parallel_tokens, falling back to default when omitted."""
+    raw = spec.get("max_parallel_tokens")
+    if raw is None:
+        return default
+    tokens = int(raw)
+    _require(tokens >= 0, f"Invalid max_parallel_tokens={tokens!r}.")
+    return tokens
 
 
 def _require(condition: bool, message: str) -> None:
@@ -116,6 +141,7 @@ def validate_node_budget(
     *,
     max_workers: int | None = None,
     max_licenses: int | None = None,
+    default_max_parallel_tokens: int | None = None,
     path: str | Path | None = None,
 ) -> dict[str, int]:
     """Validate and compute concurrent workers and total thread count within node caps."""
@@ -129,16 +155,20 @@ def validate_node_budget(
     if max_licenses is not None:
         _require(isinstance(max_licenses, int) and not isinstance(max_licenses, bool) and max_licenses > 0,
                  f"Invalid max_licenses={max_licenses!r} for node {node}.")
-    max_total_threads = int(spec["max_total_threads"])
+    max_total_threads = effective_max_threads(spec)
     _require(1 <= smp <= max_total_threads, f"Invalid smp={smp} for node {node}.")
     _require(jobs >= 0, "jobs must be nonnegative.")
     cap_workers = int(spec["max_workers"]) if max_workers is None else min(max_workers, int(spec["max_workers"]))
     if max_licenses is not None:
         cap_workers = min(cap_workers, max_licenses)
     workers = min(jobs, cap_workers, max_total_threads // smp)
-    max_tokens = spec.get("max_parallel_tokens")
+    max_tokens = effective_max_parallel_tokens(spec, default=default_max_parallel_tokens)
     if smp > 1 and max_tokens is not None:
-        workers = min(workers, int(max_tokens) // smp)
+        workers = min(workers, max_tokens // smp)
+    hard_cap = AUTHORIZED_NODE_THREAD_CAPS.get(node)
+    if hard_cap is not None:
+        _require(workers * smp <= hard_cap,
+                 f"Authorized thread cap ({hard_cap}) exceeded for node {node}: {workers} * {smp}")
     _require(workers * smp <= max_total_threads,
              f"Node {node} thread cap ({max_total_threads}) exceeded: {workers} * {smp}")
     _require(not jobs or workers > 0, f"smp={smp} exceeds budget on node {node}.")
@@ -149,23 +179,28 @@ def open_ssh_client(
     node_spec_or_id: str | dict[str, Any],
     *,
     password: str,
-    host_key_policy: str = "reject",
+    host_key_policy: str | None = None,
     timeout: int = 30,
     keepalive: int = 30,
     load_system_host_keys: bool = True,
     path: str | Path | None = None,
 ):
-    """Open a Paramiko SSHClient using lazy import and the caller's explicit host key policy."""
+    """Open a Paramiko SSHClient using lazy import and configured or explicit host key policy."""
     import paramiko
 
     if not password:
         raise RuntimeError("SSH password must be non-empty.")
-    _require(host_key_policy in ("reject", "auto"), f"Unsupported host_key_policy: {host_key_policy!r}")
     spec = get_node_spec(node_spec_or_id, path=path) if isinstance(node_spec_or_id, str) else node_spec_or_id
+    resolved_policy = (
+        str(spec.get("default_host_key_policy") or "reject").strip().lower()
+        if host_key_policy is None
+        else str(host_key_policy).strip().lower()
+    )
+    _require(resolved_policy in ("reject", "auto"), f"Unsupported host_key_policy: {resolved_policy!r}")
     client = paramiko.SSHClient()
     if load_system_host_keys:
         client.load_system_host_keys()
-    policy = paramiko.RejectPolicy() if host_key_policy == "reject" else paramiko.AutoAddPolicy()
+    policy = paramiko.RejectPolicy() if resolved_policy == "reject" else paramiko.AutoAddPolicy()
     client.set_missing_host_key_policy(policy)
     try:
         client.connect(
@@ -241,7 +276,7 @@ class ClusterNodeClient:
         remote_root: str | None = None,
         password: str | None = None,
         password_env: tuple[str, ...] | str = DEFAULT_PASSWORD_ENVS,
-        host_key_policy: str = "reject",
+        host_key_policy: str | None = None,
         timeout: int = 30,
         keepalive: int = 30,
         load_system_host_keys: bool = True,

@@ -206,9 +206,10 @@ Step 8 原生复演输入显式启用 `allow_native_edge_retune=true`。因此 `
 $py = 'D:\anaconda3\envs\pyNastran\python.exe'
 $ml = 'D:\Program Files\MATLAB\R2026b\bin\matlab.exe'
 
-# 仅查看参数；离线测试的全部产物进入 TemporaryDirectory
+# 仅查看参数；离线测试的全部产物进入 TemporaryDirectory（纯单测 / 全量）
 & $py -B -m Nastran.ch4_step8_backsub_and_report --help
-& $py -B -m unittest tests/test_ch4_static_aeroelastic.py -v
+& $py -B tests/run_tests.py --fast -k ch4_static -v
+& $py -B tests/run_tests.py --all -k ch4_static -v
 
 # Step 3：准备、正式计算、只读核对现有结果
 & $py -B -m Nastran.ch4_step3_baseline_verify --ref-xns 8.55

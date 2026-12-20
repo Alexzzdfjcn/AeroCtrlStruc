@@ -13,8 +13,8 @@ Round 2 采用按频率选取最低 12 阶全局升力面／全机弹性模态�
 | `project_config_ch5_rt_ase.json` | 五工况、阵风、硬件候选、权重与资源参数 |
 | `Nastran/ch5_rt_ase/` | 配置、模态、面板／阵风、活塞、MS-RFA、远程准备与就绪检查 |
 | `matlab/ch5_rt_ase/` | 三通道混合模型、控制／滤波、阵风、时域、动压与判决 |
-| `tests/test_ch5_rt_ase_core.py` | Python 零求解单测与只读几何检查 |
-| `tests/matlab/test_ch5_rt_ase.m` | MATLAB 构造模型验证 |
+| `tests/unit/test_ch5_rt_ase_core_unit.py`、`tests/integration/test_ch5_rt_ase_core_integration.py` | Python 零求解单测与只读几何/结果集成检查（统一入口 `tests/run_tests.py`） |
+| `tests/matlab/test_ch5_rt_ase.m`、`tests/matlab/test_ch5_rt_c5_units.m` | MATLAB 构造模型与 C5 单元验证 |
 | `output/MA37B_RT_Ch5_ASE/m1_modal_baseline/` | 固定的 M1 模态摸底输出；重复执行更新同名文件 |
 | `output/MA37B_RT_Ch5_ASE/m2_pilot_and_inheritance/` | 七构型原生复验、气动力、降阶与综合验收；各物理算例独立固定目录 |
 
@@ -29,7 +29,8 @@ Round 3 使用独立对齐的 V 尾／方向舵宏面、严格位于全部面板
 ```powershell
 D:/anaconda3/envs/pyNastran/python.exe -X utf8 -B -m Nastran.ch5_rt_ase.modal_basis --config project_config_ch5_rt_ase.json
 D:/anaconda3/envs/pyNastran/python.exe -X utf8 -B -m Nastran.ch5_rt_ase.pilot_runner --config project_config_ch5_rt_ase.json
-D:/anaconda3/envs/pyNastran/python.exe -X utf8 -B -m unittest discover -s tests -p "test_ch5_rt_ase*.py" -v
+D:/anaconda3/envs/pyNastran/python.exe -X utf8 -B tests/run_tests.py --fast -k ch5_rt_ase -v
+D:/anaconda3/envs/pyNastran/python.exe -X utf8 -B tests/run_tests.py --all -k ch5_rt_ase -v
 ```
 
 | 入口 | 参数及别名 | 类型、默认值与实际行为 |

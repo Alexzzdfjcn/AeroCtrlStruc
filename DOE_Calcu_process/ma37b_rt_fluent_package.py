@@ -10,12 +10,18 @@ import tempfile
 import numpy as np
 from scipy.spatial import cKDTree
 
-import ma37b_rt_base_aero_pipeline as p
-import prepare_ma37b_fluent_meshes as mesher
-
-_PROJECT=Path(__file__).resolve().parents[1]
+_HERE=Path(__file__).resolve().parent
+_PROJECT=_HERE.parent
 if str(_PROJECT) not in sys.path:
     sys.path.insert(0,str(_PROJECT))
+if __package__:
+    from . import ma37b_rt_base_aero_pipeline as p
+    from . import prepare_ma37b_fluent_meshes as mesher
+else:
+    if str(_HERE) not in sys.path:
+        sys.path.insert(0,str(_HERE))
+    import ma37b_rt_base_aero_pipeline as p
+    import prepare_ma37b_fluent_meshes as mesher
 from Nastran.rt_common.cluster import get_node_spec
 
 STATES=(('REF','Zero',0.,0.,0.,0.,0.),('ALPHA_p5','Zero',5.,0.,0.,0.,0.),
@@ -48,10 +54,11 @@ def split_manifest(cases):
         else:
             queues=[[c['case_id'] for c in selected[i::n]] for i in range(n)]
         gids=list(dict.fromkeys(c['geometry_id'] for c in selected))
+        node_spec=get_node_spec(node)
         nodes[node]=dict(geometry_ids=gids,cases=len(selected),meshes=sorted({c['mesh'] for c in selected}),
             workers=[dict(worker=i,case_ids=queues[i],nproc=nproc) for i in range(n)],
-            fluent_bin=get_node_spec(node)['fluent_bin'],
-            remote_root=REMOTE)
+            fluent_bin=node_spec['fluent_bin'],
+            remote_root=node_spec['remote_roots']['fluent_base'])
     assigned=[cid for spec in nodes.values() for w in spec['workers'] for cid in w['case_ids']]
     if len(assigned)!=len(cases) or set(assigned)!={c['case_id'] for c in cases}:
         raise ValueError('三节点工况分配有重复或遗漏')

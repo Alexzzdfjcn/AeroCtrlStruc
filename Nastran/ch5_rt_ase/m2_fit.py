@@ -6,8 +6,57 @@ from pathlib import Path
 import numpy as np
 
 from Nastran.ch5_rt_ase.config import CONFIG,load_config
-from Nastran.ch5_rt_ase.ms_rfa import _fit_rank,evaluate,block_errors,fit_decoupled
+from Nastran.ch5_rt_ase.ms_rfa import _fit_rank,audit_training_poles,evaluate,block_errors,fit_decoupled
 from Nastran.ch5_rt_ase.pilot_runner import configure_scratch,CASES
+
+
+def audit_rfa_cache_entry(directory,*,require_training_msp=True):
+    """Inspect existing RFA validation files without modifying historical artifacts."""
+    directory=Path(directory)
+    final_path=directory/'rfa_final_validation.json'
+    hold_path=directory/'rfa_holdout_validation.json'
+    if not final_path.is_file() or not hold_path.is_file():
+        return dict(reusable=False,status='MISSING',training_msp_pass=None,reason='Missing RFA validation files.')
+    final=json.loads(final_path.read_text(encoding='utf-8'))
+    hold=json.loads(hold_path.read_text(encoding='utf-8'))
+    if final.get('status')!='PASS':
+        return dict(reusable=False,status='FAIL',training_msp_pass=final.get('training_msp_pass'),
+                    reason=f"Final validation status is {final.get('status')!r}.")
+    pole_pres=hold.get('pole_preservation') if isinstance(hold.get('pole_preservation'),dict) else {}
+    pole_audit=hold.get('pole_audit') if isinstance(hold.get('pole_audit'),dict) else {}
+    msp_val=final.get('training_msp_pass')
+    if msp_val is None and 'training_msp_pass' in pole_pres:
+        msp_val=pole_pres.get('training_msp_pass')
+    if msp_val is None and 'training_msp_pass' in pole_audit:
+        msp_val=pole_audit.get('training_msp_pass')
+    if require_training_msp and directory.name.startswith('gaf_'):
+        if msp_val is None:
+            return dict(reusable=False,status='NEEDS_REVERIFY',training_msp_pass=None,
+                        reason='Legacy RFA cache lacks training_msp_pass record.')
+        if not bool(msp_val):
+            return dict(reusable=False,status='FAIL',training_msp_pass=False,
+                        reason='Recorded training_msp_pass is False.')
+    return dict(reusable=True,status='PASS',training_msp_pass=bool(msp_val) if msp_val is not None else None,
+                reason='OK',hold=hold,final=final)
+
+
+def verify_rfa_training_msp_offline(config,directory):
+    """Strictly read-only offline evaluation of training_msp_pass on an existing GAF RFA cache."""
+    directory=Path(directory)
+    data=np.load(directory/'physical_gaf.npz')
+    model=dict(np.load(directory/'ms_holdout_selected.npz'))
+    roles=data['roles']
+    train=roles=='train'
+    mach=float(data['mach'])
+    condition=next(c for c in config['conditions'] if abs(float(c['mach'])-mach)<1e-9)
+    mass=data['M_phys']
+    stiffness=data['K_phys_E0']*float(condition['E_GPa'])/70.0
+    tau=float(data['cref_m'])/(2.0*float(condition['speed_m_s']))
+    hc_model=dict(polynomial=model['polynomial'][:,:,:21],D=model['D'],E=model['E'][:,:21],beta=model['beta'])
+    audit=audit_training_poles(hc_model,data['k'][train],data['Q'][train],mass,stiffness,
+                               float(condition['q_nom_Pa']),tau)
+    audit.update(case=directory.parent.name,condition=directory.name,mach=mach)
+    return audit
 
 
 def export_hybrid_packet(config,directory):
@@ -71,10 +120,16 @@ def finalize_case(config,directory):
                          M_phys=mass,K_phys=stiffness,tau=tau,mach=condition['mach'],
                          E_GPa=condition['E_GPa'],zeta_s=zeta,cref_m=float(data['cref_m']),
                          qbar=condition['q_nom_Pa'],gust_input_units='m/s'),do_compression=True)
+    pole_pres=audit.get('pole_preservation') if isinstance(audit.get('pole_preservation'),dict) else {}
+    pole_audit=audit.get('pole_audit') if isinstance(audit.get('pole_audit'),dict) else {}
     result=dict(status='PASS' if passed else 'FAIL',final_blind_evaluations=1,final_blind=error,
                 order=audit['order'],realization=packets,gust_out_of_band=gust_oob,
                 x_ref_basic_m=float(data.get('x_ref_basic_m',0.)),
                 static_zero_error=float(np.linalg.norm(evaluate(model,[0])[0]-data['Q0'])))
+    if 'training_msp_pass' in pole_pres:
+        result['training_msp_pass']=bool(pole_pres['training_msp_pass'])
+    elif 'training_msp_pass' in pole_audit:
+        result['training_msp_pass']=bool(pole_audit['training_msp_pass'])
     target.write_text(json.dumps(result,indent=2)+'\n',encoding='utf-8')
     if passed:
         export_hybrid_packet(config,directory)
@@ -84,6 +139,11 @@ def finalize_case(config,directory):
 def fit_case(directory,decoupled=False,config=None,*,ranks=None):
     directory = Path(directory)
     if (directory/'rfa_final_validation.json').is_file():
+        cache = audit_rfa_cache_entry(directory, require_training_msp=bool(decoupled))
+        if cache['reusable']:
+            return cache['hold']
+        if cache['status'] == 'NEEDS_REVERIFY':
+            raise ValueError(f"{directory}: {cache['reason']}")
         return json.loads((directory/'rfa_holdout_validation.json').read_text())
     data = np.load(directory/'physical_gaf.npz')
     k,q,roles = data['k'],data['Q'],data['roles']

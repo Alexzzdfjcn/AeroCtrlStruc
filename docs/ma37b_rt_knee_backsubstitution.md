@@ -125,7 +125,7 @@ MATLAB函数只接受必填的 `stage_a` 或 `stage_b` 单字符串，无额外�
 ## 离线验证
 
 ```powershell
-& D:/anaconda3/envs/pyNastran/python.exe -B -X utf8 -m unittest tests.test_ma37b_rt_knee_backsubstitution -v
+& D:/anaconda3/envs/pyNastran/python.exe -B -X utf8 tests/run_tests.py --fast -k ma37b_rt_knee_backsubstitution -v
 ```
 
 单测使用临时目录和mock，检查默认干跑、参数范围、五套舵偏控制组、隔离作用域恢复、30例与三队列、远端空目录保护、凭据环境移除和阶段 B导入失败夹具。MATLAB执行 `verify_rt_base_fixed_opt`，并对 `matlab/rt_base_opt/*.m` 全量运行 `checkcode`。文档与阶段报告复用 `run_ma37b_rt_base_fixed_opt.lint_vnote` 检查定界符及数学符号。

@@ -71,9 +71,53 @@ class DualNodeRunnerTests(unittest.TestCase):
 
             task = {"relative_case": "m6/PM_D_star_Ma0p6/pk_sweep_sub7_Ma0p6", "deck": "main_sol145.bdf", "required": []}
             with mock.patch.object(dnr, "NodeClient", FakeClient):
-                dnr.submit_batch("3389", root, "m6", [task], "test_pk", smp=4, max_workers=1)
+                with self.assertRaises(ValueError):
+                    dnr.submit_batch("3389", root, "m6", [task], "test_pk", smp=4, max_workers=1)
+                with self.assertRaises(ValueError):
+                    dnr.submit_batch("3389", root, "m6", [task], "test_pk", smp=4, max_workers=1, run=True, solver_enabled=False)
+                dnr.submit_batch("3389", root, "m6", [task], "test_pk", smp=4, max_workers=1, run=True)
             self.assertIn("m6/PM_D_star_Ma0p6/pk_sweep_sub7_Ma0p6/main_sol145.bdf", uploaded)
             self.assertIn("m6/PM_D_star_Ma0p6/pk_sweep_sub7_Ma0p6/native_basis_replay.op4", uploaded)
+
+    def test_collect_batch_redownloads_same_size_artifact_on_new_epoch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            case = root / "PM_D_star_Ma0p6/sol103"
+            case.mkdir(parents=True)
+            (case / "solver_state.json").write_text(
+                '{"status": "PASS", "started_epoch": 100.0, "finished_epoch": 120.0}\n',
+                encoding="utf-8",
+            )
+            (case / "main_sol103.op2").write_bytes(b"OLD4")
+            downloaded: list[str] = []
+
+            class FakeCollectClient:
+                def __init__(self, node: str) -> None:
+                    self.node = node
+
+                def read_json(self, rel: str):
+                    return {"status": "PASS", "started_epoch": 200.0, "finished_epoch": 225.0}
+
+                def stat_size(self, rel: str) -> int | None:
+                    if rel.endswith("main_sol103.op2"):
+                        return 4  # Same byte size as stale local file!
+                    if rel.endswith("solver_state.json"):
+                        return 60
+                    return None
+
+                def download(self, rel: str, dst: Path) -> None:
+                    downloaded.append(rel)
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    dst.write_bytes(b"NEW4")
+
+                def close(self) -> None:
+                    pass
+
+            task = {"relative_case": "m6/PM_D_star_Ma0p6/sol103", "deck": "main_sol103.bdf", "required": ["main_sol103.op2"]}
+            with mock.patch.object(dnr, "NodeClient", FakeCollectClient):
+                dnr.collect_batch("3389", root, "m6", [task])
+            self.assertIn("m6/PM_D_star_Ma0p6/sol103/main_sol103.op2", downloaded)
+            self.assertEqual((case / "main_sol103.op2").read_bytes(), b"NEW4")
 
 
 if __name__ == "__main__":

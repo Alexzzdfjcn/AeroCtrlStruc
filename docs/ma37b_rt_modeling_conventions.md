@@ -34,7 +34,7 @@
 
 ## 3. 第 5 章 `m6_symmetric_c5_closing` 收尾增补（2026-12）
 
-在前述第 5 章 `sub7` 精细网格、交接硬件 $x_s^{S*} = [1.0543, 0.5186, 1.0091, 1.5000]$ 与 $x_w^{D*} = 8.457\ \mathrm{m}$ 基础上，`m6_symmetric_c5_closing` 流水线（见 `Nastran/ch5_rt_ase/m6_symmetric_pipeline.py`、`symmetrize_structure.py`、`piston_unsteady.py` 与 `matlab/ch5_rt_ase/run_ch5_rt_m6_c5_eval.m`）完成结构对称化、高超非定常活塞力矩标定及 `C5a` 闭环收尾验证：
+在前述第 5 章 `sub7` 精细网格与锁定共享硬件 `D3_04`（$x_s^{D*} = [1.0543, 0.5186, 1.0091, 1.5000]$、$x_w^{D*} = 8.457\ \mathrm{m}$）基础上，`m6_symmetric_c5_closing` 流水线（见 `Nastran/ch5_rt_ase/m6_symmetric_pipeline.py`、`symmetrize_structure.py`、`piston_unsteady.py` 与 `matlab/ch5_rt_ase/run_ch5_rt_m6_c5_eval.m`）完成结构对称化、高超非定常活塞力矩标定及 `C5a` 闭环收尾验证：
 
 - **结构镜像对称化与纯化模态。** 围绕 $y = 0$ 对称面执行网格与 `RBE3` 镜像对称化后，六构型弹性模态基底全部恢复为 `6S/6A/0MIXED`，首阶弹性频率由非对称基准约 5.89 Hz 提升至 $f_1 \in [10.41,\, 11.52]\ \mathrm{Hz}$，消除了左右尾翼非对称连接引发的俯仰—偏航虚假模态耦合。
 - **高超声速非定常活塞理论 Fluent 标定。** 通过 `apply_fluent_piston_calibration` 分别对机翼与背风侧 V 尾压敏系数实施标定，使 $\mathrm{Ma} \in \{8, 12\}$ 非定常活塞理论的刚性操纵力矩与原生 Fluent 口径对齐。

@@ -25,7 +25,7 @@ D:/anaconda3/envs/pyNastran/python.exe -B -X utf8 DOE_Calcu_process/run_ma37b_rt
 D:/anaconda3/envs/pyNastran/python.exe -B -X utf8 DOE_Calcu_process/run_ma37b_rt_base_fixed_opt.py --results-dir output/MA37B_RT_Base_fixed_4d_optimization
 
 # 离线Python测试，不启动MATLAB或外部求解器
-D:/anaconda3/envs/pyNastran/python.exe -B -X utf8 -m unittest tests.test_ma37b_rt_base_fixed_opt -v
+D:/anaconda3/envs/pyNastran/python.exe -B -X utf8 tests/run_tests.py --integration -k ma37b_rt_base_fixed_opt -v
 ```
 
 ## 完整可调参数

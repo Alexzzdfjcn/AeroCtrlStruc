@@ -425,19 +425,20 @@ def output_entry(function):
     """Finalize even failed/preparation-only entries, without relocating history."""
     @wraps(function)
     def wrapped(config, *args, **kwargs):
-        if getattr(config, 'analysis_solution', '') == 'skinless_mass_retained_sol103':
-            raise ValueError("skinless_mass_retained_sol103 is retired; see docs/project_cleanup.md.")
-        if (getattr(config, 'analysis_solution', '') == 'sol145_current_flutter' and
+        from config import check_retired_analysis_solution
+        solution = str(getattr(config, 'analysis_solution', '') or '').strip().lower()
+        check_retired_analysis_solution(solution)
+        if (solution == 'sol145_current_flutter' and
                 getattr(config, 'sol145_current_flutter', {}).get('flight_path_mode') == 'fixed_mach_qscan'):
             # This independent entry publishes its native/reuse states itself.
             return function(config, *args, **kwargs)
-        if getattr(config, 'analysis_solution', '') in ('equivalent_plate_structure', 'beam_plate_concept_sol103', 'stage1_wide_mach_pathfinding'):
+        if solution in ('equivalent_plate_structure', 'beam_plate_concept_sol103', 'stage1_wide_mach_pathfinding'):
             # The read-only gate owns its summary; never overwrite its prior state before source checks.
             return function(config, *args, **kwargs)
-        if getattr(config, 'analysis_solution', '') == 'shell_thickness_revision':
+        if solution == 'shell_thickness_revision':
             from Nastran.shell_thickness_revision import settings
             settings(config)
-        if getattr(config, 'analysis_solution', '') == 'sol145_current_flutter':
+        if solution == 'sol145_current_flutter':
             from Nastran.current_flutter import settings
             settings(config)  # Reject output/source overlap before writing the pending summary.
         if getattr(config, 'sol101_shell_wingbox_stiffness', {}).get('comparison_mode') == 'current_skin_connection':

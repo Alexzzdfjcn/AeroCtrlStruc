@@ -16,6 +16,7 @@ arguments
     options.Step8Entries = []
     options.Surrogate = []
     options.ReferenceLD (1,:) double = []
+    options.RequireReferenceLD (1,1) logical = false
     options.RequireModal (1,1) logical = false
     options.ModalBasis = []
     options.ModalBasisPath (1,1) string = ""
@@ -34,13 +35,19 @@ else
 end
 
 scratch = "";
-if options.SetupScratch && isfield(config, 'local_scratch') && strlength(string(config.local_scratch)) > 0
+if options.SetupScratch
+    assert(isfield(config, 'local_scratch') && strlength(string(config.local_scratch)) > 0, ...
+        'Ch5RT:Config', 'config.local_scratch is required when SetupScratch=true.');
     scratch = setup_scratch(string(config.local_scratch), options.ValidateScratch);
 end
 
 if options.RequireModal
-    assert_modal_mass(options.Hardware(1), options.ModalBasis, options.ModalBasisPath, ...
-        options.NativeErrorMessage, options.MassErrorMessage);
+    assert(numel(options.Hardware) >= 1 && isfield(options.Hardware, 'total_mass_kg'), ...
+        'Ch5RT:Hardware', 'Hardware struct with mass properties is required for modal verification.');
+    for hIdx = 1:numel(options.Hardware)
+        assert_modal_mass(options.Hardware(hIdx), options.ModalBasis, options.ModalBasisPath, ...
+            options.NativeErrorMessage, options.MassErrorMessage);
+    end
 end
 
 mainRoot = "";
@@ -77,31 +84,44 @@ if options.StaticOverlay == "ch4_surrogate" && isempty(surr) && strlength(ch4Roo
     end
 end
 
+nTotal = numel(config.conditions);
 if isempty(options.MachIndices)
-    machIndices = 1:numel(config.conditions);
+    machIndices = 1:nTotal;
 else
     machIndices = options.MachIndices;
+    assert(all(machIndices <= nTotal), 'Ch5RT:MachIndices', 'MachIndices out of range.');
 end
 nCond = numel(machIndices);
 assert(~isempty(options.SeedEntries), 'Ch5RT:Seed', 'SeedEntries are required.');
 assert(numel(options.Hardware) >= 1 && isfield(options.Hardware, 'total_mass_kg'), ...
     'Ch5RT:Hardware', 'Hardware struct with mass properties is required.');
+assert(any(numel(options.SeedEntries) == [1, nCond, nTotal]), 'Ch5RT:InputLength', ...
+    'SeedEntries length (%d) must be 1, %d, or %d.', numel(options.SeedEntries), nCond, nTotal);
+assert(any(numel(options.Hardware) == [1, nCond, nTotal]), 'Ch5RT:InputLength', ...
+    'Hardware length (%d) must be 1, %d, or %d.', numel(options.Hardware), nCond, nTotal);
+if ~isempty(options.ReferenceLD)
+    assert(any(numel(options.ReferenceLD) == [1, nCond, nTotal]), 'Ch5RT:InputLength', ...
+        'ReferenceLD length (%d) must be 1, %d, or %d.', numel(options.ReferenceLD), nCond, nTotal);
+end
+if options.StaticOverlay == "step8"
+    assert(~isempty(options.Step8Entries), 'Ch5RT:StaticOverlay', 'Step8Entries are required for step8 overlay.');
+    assert(any(numel(options.Step8Entries) == [1, nCond, nTotal]), 'Ch5RT:InputLength', ...
+        'Step8Entries length (%d) must be 1, %d, or %d.', numel(options.Step8Entries), nCond, nTotal);
+end
 
 entries = cell(1, nCond);
 for idx = 1:nCond
     k = machIndices(idx);
     condition = config.conditions(k);
-    seed = options.SeedEntries(min(idx, numel(options.SeedEntries)));
-    if numel(options.SeedEntries) == numel(config.conditions)
-        seed = options.SeedEntries(k);
-    end
-    hw = options.Hardware(min(idx, numel(options.Hardware)));
-    if numel(options.Hardware) == numel(config.conditions)
-        hw = options.Hardware(k);
-    end
-    mach = condition.mach;
-    if options.TrimMode == "fixed" && isfield(seed, 'Mach')
-        mach = seed.Mach;
+    seed = select_condition_entry(options.SeedEntries, idx, k, nCond, nTotal);
+    hw = select_condition_entry(options.Hardware, idx, k, nCond, nTotal);
+    mach = double(condition.mach);
+    if isfield(seed, 'Mach')
+        assert(abs(double(seed.Mach) - mach) < 1e-8, 'Ch5RT:MachMismatch', ...
+            'Seed entry Mach (%.6g) disagrees with condition Mach (%.6g).', double(seed.Mach), mach);
+    elseif isfield(seed, 'mach')
+        assert(abs(double(seed.mach) - mach) < 1e-8, 'Ch5RT:MachMismatch', ...
+            'Seed entry mach (%.6g) disagrees with condition Mach (%.6g).', double(seed.mach), mach);
     end
     cg = reshape(double(hw.cg_total_basic_m), 1, 3);
     I = double(hw.I_total_frd_kg_m2);
@@ -162,10 +182,20 @@ for idx = 1:nCond
     CLde = P.controlGain(1, 1)*sin(a) - P.controlGain(3, 1)*cos(a);
     LD = CL / CD;
     KA = NaN;
+    refLDVal = NaN;
     if ~isempty(options.ReferenceLD)
-        KA = LD / options.ReferenceLD(k);
+        refLDVal = double(select_condition_entry(options.ReferenceLD, idx, k, nCond, nTotal));
     elseif ~isempty(ch3Model) && isfield(ch3Model, 'data') && isfield(ch3Model.data, 'referenceLD')
-        KA = LD / ch3Model.data.referenceLD(k);
+        assert(k <= numel(ch3Model.data.referenceLD), 'Ch5RT:ReferenceLD', 'ch3Model.data.referenceLD too short.');
+        refLDVal = double(ch3Model.data.referenceLD(k));
+    end
+    if isfinite(refLDVal) && refLDVal > 0
+        KA = LD / refLDVal;
+    elseif options.RequireReferenceLD
+        error('Ch5RT:ReferenceLD', 'Positive finite ReferenceLD is required for Mach %.6g.', mach);
+    end
+    if options.RequireReferenceLD
+        assert(isfinite(KA) && isfinite(LD), 'Ch5RT:ReferenceLD', 'Non-finite K_A or L/D for Mach %.6g.', mach);
     end
     metrics = struct('SM', -ca(5)/CLalpha, ...
         'Cn_beta_dyn', P.angleGain(6, 2)*cos(a) - I(3, 3)/I(1, 1)*P.angleGain(4, 2)*sin(a), ...
@@ -175,8 +205,7 @@ for idx = 1:nCond
     eta = [1 1 1];
     etaSource = "UNITY_FALLBACK";
     if options.StaticOverlay == "step8"
-        assert(~isempty(options.Step8Entries), 'Ch5RT:StaticOverlay', 'Step8Entries are required for step8 overlay.');
-        se = options.Step8Entries(k);
+        se = select_condition_entry(options.Step8Entries, idx, k, nCond, nTotal);
         delta = [se.dC_el_alpha(:), se.dC_el_beta(:), se.dC_el_de(:), se.dC_el_da(:), se.dC_el_dr(:)];
         delta(:, 5) = [0; (se.eta_dr_caero - 1)*aero(2, 6); 0; ...
             (se.eta_dr_roll_caero - 1)*aero(4, 6); 0; (se.eta_dr_caero - 1)*aero(6, 6)];
@@ -205,6 +234,19 @@ end
 
 meta = struct('config', config, 'config_path', configPath, 'main_root', mainRoot, ...
     'ch3_model', ch3Model, 'surrogate', surr, 'scratch', scratch);
+end
+
+function item = select_condition_entry(arr, idx, k, nCond, nTotal)
+nArr = numel(arr);
+if nArr == 1
+    item = arr(1);
+elseif nArr == nTotal
+    item = arr(k);
+elseif nArr == nCond
+    item = arr(idx);
+else
+    error('Ch5RT:InputLength', 'Unexpected array length %d (expected 1, %d, or %d).', nArr, nCond, nTotal);
+end
 end
 
 function path = resolve_existing_file(path)

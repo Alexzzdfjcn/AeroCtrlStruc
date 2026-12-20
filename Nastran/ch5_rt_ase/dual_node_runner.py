@@ -16,6 +16,9 @@ from typing import Any
 from Nastran.ch5_rt_ase.config import output_path, require
 from Nastran.rt_common.cluster import (
     ClusterNodeClient,
+    DEFAULT_MAX_PARALLEL_TOKENS,
+    effective_max_parallel_tokens,
+    effective_max_threads,
     get_node_spec,
     get_ssh_password,
     upload_deck_closure as _rt_upload_deck_closure,
@@ -48,12 +51,20 @@ NODE_SPECS: dict[str, dict[str, Any]] = {
 def validate_node_budget(node: str, jobs: int, smp: int, max_workers: int | None = None) -> dict[str, int]:
     """Validate and compute safe concurrent workers & thread count for a node."""
     require(node in NODE_SPECS, f"Unknown compute node: {node}")
-    return _validate_node_budget(NODE_SPECS[node], jobs, smp, max_workers=max_workers)
+    return _validate_node_budget(
+        NODE_SPECS[node],
+        jobs,
+        smp,
+        max_workers=max_workers,
+        default_max_parallel_tokens=DEFAULT_MAX_PARALLEL_TOKENS,
+    )
 
 
 def render_remote_worker(node: str) -> str:
     """Render a standalone stdlib worker script tailored to node 6002 or 3389."""
     spec = NODE_SPECS[node]
+    max_threads = effective_max_threads(spec)
+    max_tokens = effective_max_parallel_tokens(spec)
     env_line = (
         f"source {shlex.quote(spec['env_script'])} && "
         if spec["env_script"]
@@ -77,8 +88,8 @@ def render_remote_worker(node: str) -> str:
         NODE = {node!r}
         REMOTE_ROOT = Path({spec["remote_root"]!r})
         SCRATCH_ROOT = Path({spec["remote_scratch_root"]!r})
-        MAX_THREADS = {spec["max_total_threads"]}
-        MAX_TOKENS = {spec["max_parallel_tokens"]}
+        MAX_THREADS = {max_threads}
+        MAX_TOKENS = {max_tokens}
         ENV_PREFIX = {env_line!r}
 
 
@@ -251,8 +262,12 @@ def submit_batch(
     max_workers: int | None = None,
     timeout_seconds: int = 10800,
     skip_upload: bool = False,
+    run: bool = False,
+    solver_enabled: bool = True,
 ) -> dict[str, Any]:
     """Upload deck closures + worker script and launch a detached Nastran batch on node."""
+    require(run and solver_enabled, "Remote Nastran submission requires explicit --run and solver_enabled=true.")
+    require(bool(tasks), "At least one task is required for batch submission.")
     local_root = Path(local_root).resolve()
     budget = validate_node_budget(node, len(tasks), smp, max_workers=max_workers)
     spec = NODE_SPECS[node]
@@ -335,6 +350,20 @@ def collect_batch(
                 continue
             status = state.get("status")
             if status in ("PASS", "FAIL", "TIMEOUT"):
+                local_state_path = local_dir / "solver_state.json"
+                same_run = False
+                if local_state_path.is_file():
+                    try:
+                        prev_local = json.loads(local_state_path.read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        prev_local = {}
+                    same_run = (
+                        prev_local.get("status") == status
+                        and prev_local.get("started_epoch") is not None
+                        and prev_local.get("started_epoch") == state.get("started_epoch")
+                        and prev_local.get("finished_epoch") is not None
+                        and prev_local.get("finished_epoch") == state.get("finished_epoch")
+                    )
                 stem = Path(task["deck"]).stem
                 names = list(
                     dict.fromkeys(
@@ -348,7 +377,7 @@ def collect_batch(
                     if size is None:
                         continue
                     dst = local_dir / name
-                    if name == "solver_state.json" or not dst.is_file() or dst.stat().st_size != size:
+                    if name == "solver_state.json" or not same_run or not dst.is_file() or dst.stat().st_size != size:
                         client.download(rel + "/" + name, dst)
             results.append(state)
         return results

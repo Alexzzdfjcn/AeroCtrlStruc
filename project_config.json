@@ -1,8 +1,8 @@
 {
   "input_dat": "",
-  "input_mesh": "data/MA37/MA37_5.0.cas",
-  "input_format": "fluent_ascii_case",
-  "analysis_solution": "skin_flange_connection_revision",
+  "input_mesh": "E:/Project/PanxDissertation/ModelDesign/Aerodynamic_calculation/sculptor/MA37B_Base_New_RudderTwist/MA37B_Base_New_RudderTwist.msh",
+  "input_format": "cbaero_msh",
+  "analysis_solution": "sol103",
   "fuselage_longitudinal_box_enabled": true,
   "fuselage_longitudinal_box_thickness": 0.004,
   "fuselage_longitudinal_box_target_edge": 0.3,
@@ -13,7 +13,7 @@
   "aerodynamic_source": "caero_dlm",
   "structure_input_dat": "",
   "aero_aoa_cases": [],
-  "output_dir": "output/MA37_skin_flange_connection_sol103",
+  "output_dir": "output/MA37B_RT_default_baseline",
   "unit_system": "SI",
   "reference_point": [
     0,
@@ -30,19 +30,47 @@
   "aero_grid_id_offset": 1000001,
   "structural_element_id_offset": 1,
   "aero_element_id_offset": 2000001,
-  "component_pid_map": {},
-  "component_cmpid_map": {},
+  "component_pid_map": {
+    "region_4": 1,
+    "region_5": 2,
+    "region_6": 3,
+    "region_7": 4,
+    "region_8": 5,
+    "region_9": 6,
+    "region_10": 7,
+    "region_11": 8,
+    "region_12": 9,
+    "region_13": 10,
+    "region_14": 11,
+    "region_15": 12
+  },
+  "component_cmpid_map": {
+    "region_4": 1,
+    "region_5": 2,
+    "region_6": 3,
+    "region_7": 4,
+    "region_8": 5,
+    "region_9": 6,
+    "region_10": 7,
+    "region_11": 8,
+    "region_12": 9,
+    "region_13": 10,
+    "region_14": 11,
+    "region_15": 12
+  },
   "component_thickness_map": {
-    "fuslage": 0.008,
-    "l_wing": 0.006,
-    "r_wing": 0.006,
-    "l_m_wing": 0.005,
-    "r_m_wing": 0.005,
-    "l_aileron": 0.004,
-    "r_aileron": 0.004,
-    "elev": 0.004,
-    "l_tail": 0.014,
-    "r_tail": 0.014
+    "region_4": 0.004,
+    "region_5": 0.008,
+    "region_6": 0.004,
+    "region_7": 0.007,
+    "region_8": 0.007,
+    "region_9": 0.007,
+    "region_10": 0.004,
+    "region_11": 0.007,
+    "region_12": 0.007,
+    "region_13": 0.007,
+    "region_14": 0.004,
+    "region_15": 0.004
   },
   "material_properties": {
     "youngs_modulus": 70000000000,
@@ -74,12 +102,12 @@
   "modal_comparison_reference_op2": "",
   "modal_sensitivity_enabled": false,
   "modal_sensitivity_fraction": 0.2,
-  "case_name": "MA37_Ma06_static_aeroelastic",
-  "export_csv": true,
+  "case_name": "MA37B_Base_New_RudderTwist",
+  "export_csv": false,
   "spline_enabled": false,
   "sol101_enabled": false,
   "sol103_enabled": true,
-  "sol144_enabled": true,
+  "sol144_enabled": false,
   "param_post": -1,
   "sol103_internal_coupling": "rigid_section_spider",
   "sol103_internal_coupling_card": "RBE3",
@@ -87,14 +115,14 @@
   "sol103_boundary_mode": "free_free",
   "sol103_extract_elastic_only": false,
   "sol103_eigrl_v1": 0.1,
-  "sol103_num_modes": 30,
+  "sol103_num_modes": 50,
   "modal_structural_strategy": "shell_internal_skeleton",
   "support_mode": "none",
   "sol144_support_mode": "free_trim",
   "pressure_sign": -1,
   "mapping_method": "area_weighted",
   "mapping_balance_tolerance": 0.05,
-  "coordinate_scale": 0.001,
+  "coordinate_scale": 1,
   "coordinate_transform": {
     "output_x": "source_x",
     "output_y": "source_y",
@@ -106,7 +134,7 @@
     "vertical": "z"
   },
   "merge_structural_coincident_nodes": true,
-  "structural_triangle_quad_merge_enabled": true,
+  "structural_triangle_quad_merge_enabled": false,
   "structural_triangle_quad_merge_min_triangle_aspect": 20,
   "structural_triangle_quad_merge_max_quad_aspect": 10,
   "structural_triangle_quad_merge_min_improvement": 5,
@@ -127,7 +155,9 @@
     "r_aileron": 1,
     "elev": 1,
     "l_tail": 1,
-    "r_tail": 1
+    "r_tail": 1,
+    "l_rudder": 1,
+    "r_rudder": 1
   },
   "beam_component_axis_map": {
     "fuselage": "x",
@@ -139,7 +169,9 @@
     "r_aileron": "y",
     "elev": "y",
     "l_tail": "y",
-    "r_tail": "y"
+    "r_tail": "y",
+    "l_rudder": "y",
+    "r_rudder": "y"
   },
   "beam_topology": "branched_component_chain",
   "beam_component_parent_map": {
@@ -147,7 +179,9 @@
     "r_m_wing": "r_wing",
     "l_aileron": "l_wing",
     "r_aileron": "r_wing",
-    "elev": "fuselage"
+    "elev": "fuselage",
+    "l_rudder": "l_tail",
+    "r_rudder": "r_tail"
   },
   "beam_excluded_components": [],
   "beam_component_role_map": {
@@ -160,7 +194,9 @@
     "r_aileron": "control_surface",
     "elev": "control_surface",
     "l_tail": "horizontal_tail",
-    "r_tail": "horizontal_tail"
+    "r_tail": "horizontal_tail",
+    "l_rudder": "control_surface",
+    "r_rudder": "control_surface"
   },
   "beam_symmetric_component_pairs": [
     [
@@ -178,9 +214,13 @@
     [
       "l_tail",
       "r_tail"
+    ],
+    [
+      "l_rudder",
+      "r_rudder"
     ]
   ],
-  "beam_attach_tolerance": 0.000001,
+  "beam_attach_tolerance": 1e-06,
   "beam_grid_id_offset": 6000001,
   "beam_element_id_offset": 7000001,
   "beam_property_id_offset": 8000001,
@@ -276,8 +316,8 @@
       0.75
     ]
   },
-  "wing_box_spar_web_thickness": 0.004,
-  "wing_box_rib_thickness": 0.004,
+  "wing_box_spar_web_thickness": 0.005,
+  "wing_box_rib_thickness": 0.005,
   "wing_box_middeck_enabled": false,
   "wing_box_auto_compare_middeck": false,
   "wing_box_middeck_thickness": 0.0025,
@@ -325,18 +365,19 @@
       "chordwise_definition": "surface_edge_offset",
       "geometry_method": "projected_triangle_intersection",
       "front_edge_inset_ratio": 0.08,
-      "rear_edge_inset_ratio": 0.08,
+      "rear_edge_inset_ratio": 0.16,
       "middle_spar_enabled": false,
       "rib_span_fractions": [
-        0.05,
+        0.08,
         0.2,
         0.35,
         0.5,
         0.65,
         0.8,
+        0.925,
         0.95
       ],
-      "preserve_boundary_corners": true,
+      "preserve_boundary_corners": false,
       "rib_chord_divisions_min": 6,
       "rib_height_divisions": 3,
       "web_span_divisions_min": 3,
@@ -500,23 +541,34 @@
     6,
     8
   ],
-  "wing_spar_cap_stiffness_factor": 8,
-  "tail_skeleton_stiffness_factor": 3,
+  "wing_spar_cap_stiffness_factor": 1,
+  "tail_skeleton_stiffness_factor": 1,
   "internal_wing_spar_area": 0.008,
   "internal_wing_spar_i1": 0.0002,
-  "internal_wing_spar_i2": 0.00008,
+  "internal_wing_spar_i2": 8e-05,
   "internal_wing_rib_area": 0.004,
-  "internal_wing_rib_i1": 0.00008,
-  "internal_wing_rib_i2": 0.00003,
+  "internal_wing_rib_i1": 8e-05,
+  "internal_wing_rib_i2": 3e-05,
   "internal_fuselage_frame_area": 0.006,
   "internal_fuselage_frame_i1": 0.00012,
-  "internal_fuselage_frame_i2": 0.00006,
+  "internal_fuselage_frame_i2": 6e-05,
   "internal_fuselage_longeron_area": 0.005,
-  "internal_fuselage_longeron_i1": 0.00008,
-  "internal_fuselage_longeron_i2": 0.00004,
+  "internal_fuselage_longeron_i1": 8e-05,
+  "internal_fuselage_longeron_i2": 4e-05,
   "bdf_field_format": "large",
   "component_name_map": {
-    "fuslage": "fuselage"
+    "region_4": "elev",
+    "region_5": "fuselage",
+    "region_6": "l_aileron",
+    "region_7": "l_m_wing",
+    "region_8": "l_tail",
+    "region_9": "l_wing",
+    "region_10": "r_aileron",
+    "region_11": "r_m_wing",
+    "region_12": "r_tail",
+    "region_13": "r_wing",
+    "region_14": "l_rudder",
+    "region_15": "r_rudder"
   },
   "min_area": 1e-12,
   "expected_normal_direction": "outward",
@@ -577,6 +629,24 @@
       "crefs": 5.1,
       "pllim": -0.5235987755982988,
       "pulim": 0.5235987755982988
+    },
+    {
+      "id": 6002,
+      "label": "LRUDDER",
+      "component_name_1": "l_rudder",
+      "component_name_2": "",
+      "eff": 1,
+      "pllim": -0.5235987755982988,
+      "pulim": 0.5235987755982988
+    },
+    {
+      "id": 6003,
+      "label": "RRUDDER",
+      "component_name_1": "r_rudder",
+      "component_name_2": "",
+      "eff": 1,
+      "pllim": -0.5235987755982988,
+      "pulim": 0.5235987755982988
     }
   ],
   "aepress_mach": 0.6,
@@ -603,7 +673,7 @@
   "suport1_id": 1,
   "eigrl_id": 1,
   "eigrl_v1": -1,
-  "eigrl_nd": 30,
+  "eigrl_nd": 50,
   "trim_variables": [
     {
       "label": "PITCH",
@@ -627,7 +697,7 @@
   "executive_lines_sol144": [],
   "extra_case_control_lines_sol101": [],
   "extra_case_control_lines_sol103": [
-    "ESE(PLOT)=ALL"
+    "ESE(PLOT,THRESH=0.0)=ALL"
   ],
   "extra_case_control_lines_sol144": [
     "STRESS = ALL",
@@ -638,7 +708,7 @@
   "extra_pressure_comments": [
     "External aerodynamic trim cards are written to aero_trim.bdf and three-direction equivalent nodal forces are written as DMIK matrices in aero_pressure_dmij.bdf."
   ],
-  "nastran_executable": "D:/Program Files/MSC.Software/MSC_Nastran/2024.1/bin/nastran.EXE",
+  "nastran_executable": "D:/Program Files/MSC.Software/MSC_Nastran/2024.1/msc20241/win64i8/nastran.exe",
   "nastran_command_args": [
     "memory=16gb",
     "smp=8",
@@ -652,7 +722,7 @@
   "caero1_geometry_method": "projected_zone_boundary",
   "caero1_min_span_panels": 1,
   "caero1_min_chord_panels": 4,
-  "caero1_max_box_aspect_ratio": 3.0,
+  "caero1_max_box_aspect_ratio": 3,
   "caero1_boundary_simplification_ratio": 0.0025,
   "caero1_boundary_simplification_max_ratio": 0.005,
   "caero_spline_sampling_length": 0.5,
@@ -665,15 +735,17 @@
     "r_aileron",
     "l_tail",
     "r_tail",
-    "elev"
+    "elev",
+    "l_rudder",
+    "r_rudder"
   ],
   "caero1_target_chord_length": 0.75,
   "caero1_target_span_length": 0.75,
-  "caero_mesh_convergence_enabled": true,
+  "caero_mesh_convergence_enabled": false,
   "caero_convergence_max_levels": 4,
   "caero_convergence_max_boxes": 6000,
   "caero_refined_target_length": 0.5,
-  "sol103_reference_first_elastic_hz": 9.334719650407015,
+  "sol103_reference_first_elastic_hz": 0,
   "trim_control_surface": "single_component",
   "trim_reference_frame": "naca",
   "aft_elevator": {
@@ -682,18 +754,15 @@
   "control_surface_aero_extension_enabled": false,
   "control_surface_extension_study_enabled": false,
   "control_surface_area_scale": 1,
-  "trim_case_type": "fixed_alpha_pitch_trim",
-  "trim_angle_of_attack_deg": 10.0,
+  "trim_case_type": "",
+  "trim_angle_of_attack_deg": 10,
   "sol144_aesmeth": "ITER",
-  "sol144_aestol": 1e-8,
+  "sol144_aestol": 1e-08,
   "sol144_aesmaxit": 100,
   "sol144_iter_parameter_override": true,
   "trim_acceleration_units": 0.10197162129779283,
   "aeros_reference_method": "main_wing_planform",
   "aeros_reference_origin": "structural_cg",
-  "skin_flange_connection_revision": {
-    "source_result_dir": "output/MA37_internal_plate_revised_Ma4_AoA10",
-    "normal_modes": 50,
-    "modal_shift_scale_hz": 8
-  }
+  "sol145_enabled": false,
+  "shell_wingbox_generation_enabled": true
 }

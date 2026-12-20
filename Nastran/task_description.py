@@ -6,7 +6,6 @@ from pathlib import Path
 TASK_FILE = '任务说明.txt'
 TASK_TITLES = {
     'shell_thickness_revision': '壳厚修订整机自由模态与30 km、Ma4、10°静气弹配平',
-    'internal_plate_revision': '承力盒单层化及内部板减网格、整机模态与30 km、Ma4、10°配平',
     'sol101': '结构静力分析',
     'sol103': '结构模态分析',
     'sol144': '静气弹配平分析',
@@ -14,7 +13,6 @@ TASK_TITLES = {
     'sol145_current_flutter': '当前原结构Ma=4固定密度线性颤振速度搜索',
     'sol103_then_sol144': '结构模态与静气弹配平分析',
     'sol103_then_sol145': '结构模态与颤振分析',
-    'sol145_benchmark': '原生颤振基准核对',
     'sol145_soft_verification': '柔性结构颤振验证',
     'sol145_rigid_elastic_validation': '刚体与弹性颤振根诊断',
     'sol145_aero_mesh_convergence': '颤振气动网格比较',
@@ -25,19 +23,11 @@ TASK_TITLES = {
     'sol144_shell_wingbox': '新壳翼盒模态读取与静气弹配平',
     'sol101_shell_wingbox_stiffness': '左右独立翼盒、全机装配与接口连接弯扭刚度诊断',
     'shell_wingbox_stiffness_sensitivity': '壳面局部修正、E/G刚度敏感性与气动扭转分析',
-    'sol144_cbaero_hybrid': 'CBAERO基准压力与CAERO弹性反馈混合配平',
     'ase_elevator_coupling': '原生升降舵气动弹性耦合分析',
     'ase_elevator_actuator': '原生执行机构与气动弹性耦合分析',
     'ase_longitudinal_feedback': '原生纵向反馈与增益扫描',
     'ase_single_point_validation': '单状态ASE原生根分类与匹配检查',
-    'ase_stability_evaluation': '单状态ASE稳定性指标读取评价',
     'ase_state_space': 'ASE状态空间建模与原生根核对',
-    'ase_elastic_state_space': '弹性子系统状态空间建模',
-    'ase_elastic_minimum_state': '弹性子系统Minimum-State分析',
-    'ase_native_low_k_validation': '原生低约化频率气动力核对',
-    'ase_rfa_validation': '气动力拟合与原生结果核对',
-    'ase_rfa_refinement': '气动力频率加密分析',
-    'ase_rfa_weighted_validation': '加权气动力拟合分析',
     'summarize_ma37_structure': '当前结构设置、材料与截面参数图册整理',
 }
 PARAMETERS = {
@@ -276,8 +266,7 @@ def write_task_description(root, *, config=None, result=None, summary=None,
                   '当前状态：'+_status(summary)+'；原生检查：'+_status(case)]
         for key,label in (('box_count','气动box数'),('sol144_aestol','AESTOL')):
             if key in case:lines.append(f'{label}：{case[key]}')
-        lines.append(('状态摘要：' if solution == 'internal_plate_revision' else '综合报告：')+
-            str(root/'results_analysis'/('cbaero_hybrid_trim_report.md' if solution=='sol144_cbaero_hybrid' else 'analysis_summary.json')))
+        lines.append('综合报告：' + str(root / 'results_analysis/analysis_summary.json'))
         lines.append('本次网格验证：'+str(summary.get('mesh_status','未记录'))+'；容差复核：'+str(summary.get('tolerance_status','未记录')))
         if solution == 'shell_thickness_revision':
             lines += ['综合报告：'+str(root/'results_analysis/thickness_revision_report.md'),
@@ -287,14 +276,6 @@ def write_task_description(root, *, config=None, result=None, summary=None,
                 lines.append(f'{case_name}：原生结束状态={job.get("native_completion_status", "NOT_RUN")}；'
                     f'本次数值检查={job.get("status")}；仅重新读取={job.get("native_recheck_only", False)}。')
             lines.append('gui_geometry.bdf仅供GUI显示，不属于SOL101求解任务。')
-        if solution == 'internal_plate_revision':
-            lines += ['综合报告：'+str(root/'results_analysis/internal_plate_revision_report.md'),
-                '气动box数：7296；AESTOL：1e-8；独立载荷ε验收上限：'+str(summary.get('load_epsilon_limit')),
-                '30 km、Ma4、固定攻角10°，不增加1g；网格／容差／模态数量复核均NOT_RUN。',
-                '13000012／13000022为4 mm单层中面板；六类内部腹板／翼肋减网格；蒙皮、13000024隔板及梁保持原状。',
-                '原1g及既有颤振任务保持原采用关系；gui_geometry.bdf仅用于显示，不属于SOL101作业。']
-            for case_name, job in summary.get('jobs', {}).items():
-                lines.append(f'{case_name}：原生结束={job.get("native_completion_status", "NOT_RUN")}；数值检查={job.get("status")}。')
         if solution == 'sol145_current_flutter':
             altitude = summary.get('flight_path_mode') == 'constant_altitude'
             lines += [f'气动box数：7296；PK EPS：{summary.get("pk_epsilon")}；模态：6阶刚体＋44阶弹性。',
@@ -345,13 +326,6 @@ def write_task_description(root, *, config=None, result=None, summary=None,
                    if getattr(config, k, None)}
     if sources:
         lines.append('模型／载荷来源：' + _value(sources))
-    if solution == 'sol144_cbaero_hybrid':
-        control = options.get('control_effect_source', 'cbaero_secant')
-        lines.append('舵效来源：' + ('CAERO/ZONA51线性舵效；CBAERO仅提供基准压力。' if control == 'caero'
-                                   else '两组CBAERO载荷的差分舵效。'))
-        if options.get('trim_mode')=='fixed_load_factor':
-            lines.append(f'配平条件：固定BASIC向上载荷因子{options["target_upward_load_factor"]:g}，'
-                         '自由求解攻角和升降舵；CAERO提供攻角导数，CBAERO基准攻角为0°。')
     if root in records:
         for key, label in (('parameters', '运行根目录算例参数'), ('inputs', '运行根目录输入'),
                            ('outputs', '运行根目录输出约定')):

@@ -1013,7 +1013,7 @@ def run_case(
     solution: str | None = None,
     postprocess_only: bool = False,
 ) -> BuildResult:
-    config = ProjectConfig.from_json(config_path)
+    config = ProjectConfig.from_json(config_path, validate=(solution is None))
     _apply_solution_override(config, solution)
     if postprocess_only:
         if (config.analysis_solution == 'sol145_current_flutter' and
@@ -1031,8 +1031,15 @@ def run_case(
     return run_case_from_config(config, run_sol144=run_sol144)
 
 
-def print_case_summary(config_path: str | Path, result: BuildResult) -> None:
-    config = ProjectConfig.from_json(config_path)
+def print_case_summary(
+    config_path: str | Path,
+    result: BuildResult,
+    *,
+    solution: str | None = None,
+) -> None:
+    config = ProjectConfig.from_json(config_path, validate=(solution is None))
+    if solution is not None:
+        _apply_solution_override(config, solution)
     print(f"Config: {Path(config_path).resolve()}")
     if isinstance(result, dict):
         if result.get('label') in ('STAGE1_WIDE_MACH_PATHFINDING', 'CURRENT_MA4_PRESSURE_SCAN', 'CURRENT_MA3_PRESSURE_SCAN'):
@@ -1118,7 +1125,7 @@ def main() -> None:
     args = _parse_args()
     result = run_case(args.config, run_sol144=args.run, solution=args.solution,
                       postprocess_only=args.postprocess_only)
-    print_case_summary(args.config, result)
+    print_case_summary(args.config, result, solution=args.solution)
     if (isinstance(result, dict) and result.get('label') in {'BEAM_PLATE_CONCEPT_SOL103', 'EQUIVALENT_PLATE_STRUCTURE'}
             and result.get('status') not in {'PASS', 'PREPARED_NOT_RUN', 'PREPARED_REFERENCE_NOT_RUN'}):
         raise SystemExit(2)

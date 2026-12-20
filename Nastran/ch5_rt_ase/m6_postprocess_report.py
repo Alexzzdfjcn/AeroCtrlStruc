@@ -13,7 +13,8 @@ import matplotlib.patches as mpatches
 import numpy as np
 from scipy.io import loadmat
 
-ROOT = Path(r"E:\Project\PanxDissertation\AeroCtrlStruc")
+from Nastran.ch5_rt_ase.config import ROOT
+
 M6_DIR = ROOT / "output/MA37B_RT_Ch5_ASE/m6_symmetric_c5_closing"
 RA = M6_DIR / "results_analysis"
 TH_DIR = RA / "time_histories"

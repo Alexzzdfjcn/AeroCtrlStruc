@@ -1,5 +1,7 @@
 # AeroCtrlStruc 项目交接状态
 
+> 历史日志归档提示：本文件记录 2026-12-05 及之前的阶段性交接快照（文中提及的 `organize.md`、`internal_plate_revision`、`skin_flange_connection_revision` 等均属早期历史记录，已随 `9102b7a` 退役或归档）。当前 `MA37B_RT` 主线建模约定与跨章冻结真源请查阅 [docs/ma37b_rt_modeling_conventions.md](docs/ma37b_rt_modeling_conventions.md)。
+
 ## 2026-12-05 变构Fluent返回结果与刚性回代
 
 服务器28例最终MONITOR_CONVERGED；仅M00 Ma1.4_ALPHA_p5首轮3000步未达标（最大窗口1.467427265e-4），关闭FMG后1506步达9.196959694e-5。已只读核验28组服务器原生cas/dat、初始化/CFL、末步载荷与监控；返回CSV与原生六分量最大差0。必要116份监控/元数据/journal及首次重算证据取回ModelDesign原算例相对目录，原下载CSV及汇总保留。

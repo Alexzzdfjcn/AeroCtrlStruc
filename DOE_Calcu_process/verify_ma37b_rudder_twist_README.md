@@ -63,7 +63,7 @@ Sculptor 3.8.3 对同一笼体的多个组，分别基于原始控制点计算�
 本入口负责离线准备和只读提取，不提供求解器启动、远程连接、工况筛选、核数或 GUI 参数。缺失输入时，修复来源后重跑同一命令；仅需运行无文件依赖的回归时：
 
 ```powershell
-& 'D:\anaconda3\envs\pyNastran\python.exe' -m unittest tests.test_rudder_twist_12zone
+& 'D:\anaconda3\envs\pyNastran\python.exe' tests/run_tests.py --fast -k rudder_twist_12zone -v
 ```
 
 ## 输出、判定与重复执行
