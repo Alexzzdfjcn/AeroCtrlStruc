@@ -203,14 +203,19 @@ sim = ch5_rt_simulate(cl,Dt=.05);
 verifyTrue(testCase,sim.finite);
 verifyEqual(testCase,numel(sim.cases),2);
 verifyEqual(testCase,[sim.cases{1}.trial sim.cases{2}.trial],[1 2]);
-verifyEqual(testCase,sim.cases{1}.time_s(end),15);
+verifyEqual(testCase,sim.cases{1}.time_s(end),10);
+verifyEqual(testCase,sim.profile_s,[1 1.5 8 8.5 10]);
 ix = cl.model.idx.act;
 x = sim.cases{1}.state;
 verifyLessThanOrEqual(testCase,max(abs(x(ix(1:2:6),:)),[],2),deg2rad([40;20;30])+1e-10);
 verifyLessThanOrEqual(testCase,max(abs(x(ix(2:2:6),:)),[],'all'),deg2rad(60)+1e-10);
+pulseLow = ch5_rt_simulate(cl,Dt=.05,CommandShape="pulse");
+verifyEqual(testCase,pulseLow.cases{1}.time_s(end),15);
 cl.model.mach = 8;
 high = ch5_rt_simulate(cl,Dt=.05);
-verifyEqual(testCase,high.profile_s,[1 1.5 10.5 11 20]);
+verifyEqual(testCase,high.profile_s,[1 1.5 10.5 11 15]);
+pulseHigh = ch5_rt_simulate(cl,Dt=.05,CommandShape="pulse");
+verifyEqual(testCase,pulseHigh.profile_s,[1 1.5 10.5 11 20]);
 end
 
 function testPressureBracket(testCase)

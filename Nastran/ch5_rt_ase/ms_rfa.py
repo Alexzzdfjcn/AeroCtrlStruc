@@ -215,16 +215,16 @@ def fit_decoupled(k,samples,roles,zero,ranks=(12,16,20,24),gust_blocks=(2,4,6,8,
             error=block_errors(q[hold],evaluate_hc(hc,1j*k[hold]),18)
             score=max(max(error[b]['rms_relative']/.01,error[b]['point_max_relative']/.05) for b in ('hh','hdelta'))
             min_tmac=float(pole_audit.get('minimum_training_mac',1.))
-            passed_hc=bool(score<=1 and min_tmac>=.99)
+            msp_ok=bool(pole_audit.get('training_msp_pass',True))
+            passed_hc=bool(score<=1 and min_tmac>=.99 and msp_ok)
             candidates.append((score,rank,hc,error,pole_audit,passed_hc))
             if passed_hc:
                 rank_passed=True
-                break
         if rank_passed:
             break
     require(bool(candidates),'No valid structural/control Minimum-State candidate converged.')
     accepted=[c for c in candidates if c[5]]
-    chosen=min(accepted,key=lambda c:c[1]) if accepted else min(candidates,key=lambda c:c[0])
+    chosen=min(accepted,key=lambda c:(c[1],c[0])) if accepted else min(candidates,key=lambda c:c[0])
     gust_candidates=[]
     k_max=float(np.max(k))
     for count in gust_blocks:
@@ -390,12 +390,21 @@ def preserve_training_poles(model,k,samples,mass,stiffness,pressure,tau):
     optimized=least_squares(errors,initial,x_scale='jac',max_nfev=20,ftol=1e-11,gtol=1e-11,xtol=1e-11)
     install(optimized.x)
     training_macs=[]
+    max_msp_growth_rel=0.
+    training_msp_pass=True
     for p,v in zip(targets,vectors):
         x=solve_pk(p,mass,np.zeros_like(mass),stiffness,model,pressure,tau,'MS-PK')['vector']
         training_macs.append(float(abs(v.conj()@mass@x)**2/np.real((v.conj()@mass@v)*(x.conj()@mass@x))))
+        rp=solve_pk(p,mass,np.zeros_like(mass),stiffness,model,pressure,tau,'MS-p')['pole']
+        g_err=abs(rp.real-p.real);g_lim=max(1e-3,.05*abs(p.real))
+        d_err=abs(rp.real/abs(rp)-p.real/abs(p));d_lim=max(1e-4,.05*abs(p.real/abs(p)))
+        max_msp_growth_rel=max(max_msp_growth_rel,float(g_err/max(abs(p.real),1e-12)))
+        training_msp_pass=training_msp_pass and bool(g_err<=g_lim and d_err<=d_lim and np.sign(rp.real)==np.sign(p.real))
     return model,dict(source='Native TCUB (Re Q and Im Q/k natural splines), elastic-band training Qhh only',
         maximum_normalized_pole_error=float(abs(errors(optimized.x)).max()),
         minimum_training_mac=float(min(training_macs)),
+        training_msp_pass=bool(training_msp_pass),
+        maximum_training_msp_growth_relative=float(max_msp_growth_rel),
         diagonal_A1_correction=optimized.x[:12].tolist(),diagonal_A2_correction=optimized.x[12:].tolist(),
         target_poles=[[float(p.real),float(p.imag)] for p in targets])
 

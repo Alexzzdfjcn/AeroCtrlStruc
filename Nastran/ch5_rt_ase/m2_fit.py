@@ -81,7 +81,7 @@ def finalize_case(config,directory):
     return result
 
 
-def fit_case(directory,decoupled=False,config=None):
+def fit_case(directory,decoupled=False,config=None,*,ranks=None):
     directory = Path(directory)
     if (directory/'rfa_final_validation.json').is_file():
         return json.loads((directory/'rfa_holdout_validation.json').read_text())
@@ -96,6 +96,8 @@ def fit_case(directory,decoupled=False,config=None):
                 pressure=condition['q_nom_Pa'],tau=float(data['cref_m'])/(2*condition['speed_m_s']),cref=float(data['cref_m']))
             settings['gust_training']=dict(np.load(directory/'gust_training_kernel.npz'))
             settings['gust_blocks']=tuple(config['rfa']['gust_complex_blocks'])
+        if ranks is not None:
+            settings['ranks']=tuple(ranks)
         model,result=fit_decoupled(k,q,roles,data['Q0'],**settings)
         np.savez_compressed(directory/'ms_holdout_selected.npz',**model)
         result.update(case=directory.parent.name,condition=directory.name,
