@@ -120,10 +120,10 @@ for pIdx = 1:numel(pairs)
     if resume && isfile(c1File)
         row = load(c1File,'row').row;
     else
-        evRigid = @(x,f,s) ch5_rt_case_evaluate(ref,packet,"C1_opt",x,f,0,stress,Stage=s,FastBTT=true,IMUStation="imu_fwd");
+        evRigid = @(x,f,s) ch5_rt_case_evaluate(ref,packet,"C1_opt",x,f,0,stress,Stage=s,FastBTT=true,IMUStation="imu_fwd",CommandShape="pulse");
         tRigid = ch5_rt_retune_xc(evRigid,ref.weights,Budget=32,Filter=false,Mode="m3_enhanced");
         res = ch5_rt_case_evaluate(ref,packet,"C1_opt",tRigid.best.weights,[1 -6],0,stress, ...
-            Full=true,IMUStation="imu_fwd",EvaluateStableMetrics=true);
+            Full=true,IMUStation="imu_fwd",EvaluateStableMetrics=true,CommandShape="pulse");
         row = decorate_d5(res,ref,native,k,config.objective,shape,mach,"C1_opt",0,"imu_fwd");
         row.seed_source = "D3_04_adapted_32";
         row = compact_row(row);
@@ -185,10 +185,10 @@ for pIdx = 1:numel(pairs)
             end
         end
     end
-    ev = @(x,f,s) ch5_rt_case_evaluate(ref,packet,"C4p",x,f,zeta,stress,Stage=s,FastBTT=true,IMUStation=imuStation);
+    ev = @(x,f,s) ch5_rt_case_evaluate(ref,packet,"C4p",x,f,zeta,stress,Stage=s,FastBTT=true,IMUStation=imuStation,CommandShape="pulse");
     tuning = ch5_rt_retune_xc(ev,seedWeights,Budget=budget,Filter=true,Mode="c4p_decoupled");
     res = ch5_rt_case_evaluate(ref,packet,"C4p",tuning.best.weights,tuning.best.filter,zeta,stress, ...
-        Full=true,IMUStation=imuStation,EvaluateStableMetrics=true);
+        Full=true,IMUStation=imuStation,EvaluateStableMetrics=true,CommandShape="pulse");
     row = decorate_d5(res,ref,native,k,config.objective,shape,mach,"C4p",zeta,imuStation);
     row.tuning = tuning;row.weights = tuning.best.weights;row.filter_parameters = tuning.best.filter;
     row.seed_source = seedSource;row.c4p_revision = "v2_decoupled_64";
@@ -241,10 +241,10 @@ for sIdx = 1:3
                 continue
             end
         end
-        ev = @(x,f,s) ch5_rt_case_evaluate(ref,packet,ctrlLabel,x,f,0,stress,Stage=s,FastBTT=true,IMUStation="imu_fwd");
+        ev = @(x,f,s) ch5_rt_case_evaluate(ref,packet,ctrlLabel,x,f,0,stress,Stage=s,FastBTT=true,IMUStation="imu_fwd",CommandShape="pulse");
         tuning = ch5_rt_retune_xc(ev,ref.weights,Budget=budget,Filter=true,Mode=modeName);
         res = ch5_rt_case_evaluate(ref,packet,ctrlLabel,tuning.best.weights,tuning.best.filter,0,stress, ...
-            Full=true,IMUStation="imu_fwd",EvaluateStableMetrics=true);
+            Full=true,IMUStation="imu_fwd",EvaluateStableMetrics=true,CommandShape="pulse");
         res.strategy = ref.strategy;res.case_name = ref.case_name;
         res.budget = budget;res.mode = modeName;
         res.weights = tuning.best.weights;res.filter_parameters = tuning.best.filter;

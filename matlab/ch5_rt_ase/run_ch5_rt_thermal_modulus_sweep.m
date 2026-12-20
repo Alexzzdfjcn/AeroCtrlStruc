@@ -109,7 +109,7 @@ for mIdx = 1:numel(options.Machs)
 
         % 1) C1_opt (fixed adapted rigid LQI weights)
         resC1 = ch5_rt_case_evaluate(refScaled, packet, "C1_opt", c1Weights, [1 -6], 0, stress, ...
-            Full=true, IMUStation="imu_fwd", EvaluateStableMetrics=true);
+            Full=true, IMUStation="imu_fwd", EvaluateStableMetrics=true, CommandShape="pulse");
         clC1 = build_cl_for_subspace(modelBase, resC1.K, [], false, []);
         [rowC1, curveC1] = summarize_point(resC1, clC1, refScaled, native, kCond, config.objective, ...
             shape, mach, redPct, E_new, "C1_opt", "C1_opt_D3_04_seed", actIdx);
@@ -118,11 +118,11 @@ for mIdx = 1:numel(options.Machs)
 
         % 2) C4 (64-step m3_enhanced retune)
         evC4 = @(x, f, s) ch5_rt_case_evaluate(refScaled, packet, "C4", x, f, 0, stress, ...
-            Stage=s, FastBTT=true, IMUStation="imu_fwd");
+            Stage=s, FastBTT=true, IMUStation="imu_fwd", CommandShape="pulse");
         tuneC4 = ch5_rt_retune_xc(evC4, c4Seed, Budget=options.Budget, Filter=true, Mode="m3_enhanced");
         clear ch5_rt_case_evaluate;
         resC4 = ch5_rt_case_evaluate(refScaled, packet, "C4", tuneC4.best.weights, tuneC4.best.filter, 0, stress, ...
-            Full=true, IMUStation="imu_fwd", EvaluateStableMetrics=true);
+            Full=true, IMUStation="imu_fwd", EvaluateStableMetrics=true, CommandShape="pulse");
         clC4 = build_cl_for_subspace(modelBase, resC4.K, tuneC4.best.filter, false, []);
         [rowC4, curveC4] = summarize_point(resC4, clC4, refScaled, native, kCond, config.objective, ...
             shape, mach, redPct, E_new, "C4", c4SeedSource, actIdx);
@@ -134,11 +134,11 @@ for mIdx = 1:numel(options.Machs)
 
         % 3) C4p (64-step c4p_decoupled retune)
         evC4p = @(x, f, s) ch5_rt_case_evaluate(refScaled, packet, "C4p", x, f, 0, stress, ...
-            Stage=s, FastBTT=true, IMUStation="imu_fwd");
+            Stage=s, FastBTT=true, IMUStation="imu_fwd", CommandShape="pulse");
         tuneC4p = ch5_rt_retune_xc(evC4p, c4Seed, Budget=options.Budget, Filter=true, Mode="c4p_decoupled");
         clear ch5_rt_case_evaluate;
         resC4p = ch5_rt_case_evaluate(refScaled, packet, "C4p", tuneC4p.best.weights, tuneC4p.best.filter, 0, stress, ...
-            Full=true, IMUStation="imu_fwd", EvaluateStableMetrics=true);
+            Full=true, IMUStation="imu_fwd", EvaluateStableMetrics=true, CommandShape="pulse");
         clC4p = build_cl_for_subspace(modelBase, resC4p.K, tuneC4p.best.filter, true, []);
         [rowC4p, curveC4p] = summarize_point(resC4p, clC4p, refScaled, native, kCond, config.objective, ...
             shape, mach, redPct, E_new, "C4p", c4SeedSource, actIdx);
