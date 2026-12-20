@@ -19,6 +19,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 import run_ma37b_rt_knee_backsubstitution as base
 import run_ma37b_rt_morph_doe_61 as doe
+from Nastran.rt_common.cluster import get_node_spec, open_ssh_client
 
 PROJECT = HERE.parent
 ROOT = doe.DATA/'MA37B_RT_Morph_Knee_Backsub_Validation'
@@ -29,7 +30,7 @@ MATLAB = Path('D:/Program Files/MATLAB/R2026b/bin/matlab.exe')
 LIMIT_FIELDS = ['node', 'worker', 'worker_id', 'worker_process', 'case_id', 'geometry_id', 'mach', 'state',
                 'iteration', 'status', 'max_scaled_residual', 'max_coefficient_range',
                 'min_courant', 'max_courant', 'stop_reason', 'monitor_request_iteration']
-REMOTE = '/home/panx/Documents/MA37B_RT_Morph_Knee_Backsub_Fluent_60cases'
+REMOTE = get_node_spec('3389')['remote_roots']['fluent_morph_knee']
 ADOPTED = PROJECT/'output/MA37B_RT_Morph_Ch3_AeroCtrl_CoOpt/results_analysis/chapter3_rt_adopted_morph_strategies.json'
 PARAMETERS = doe.PARAMETERS
 FLIGHTS = base.FLIGHTS
@@ -307,16 +308,11 @@ def matlab(command):
 
 def connection(node):
     # 从HKCU用户环境读取；不回退到进程或系统环境。
-    import paramiko
     host, port, user, secret = [doe.user_env(n) for n in
         ('MA37B_HOST_'+node, 'MA37B_PORT_'+node, 'MA37B_USER_'+node, 'MA37B_SSH_PASSWORD')]
     require(all((host, port, user, secret)), 'Windows用户SSH环境变量缺失，节点'+node)
-    client = paramiko.SSHClient()
-    client.load_system_host_keys()
-    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-    client.connect(host, port=int(port), username=user, password=secret, timeout=30,
-                   allow_agent=False, look_for_keys=False)
-    return client
+    return open_ssh_client({'host': host, 'port': int(port), 'username': user},
+                           password=secret, host_key_policy='auto', timeout=30, keepalive=0)
 
 
 def remote_python(client, code):

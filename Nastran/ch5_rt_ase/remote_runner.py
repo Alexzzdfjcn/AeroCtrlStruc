@@ -1,33 +1,25 @@
 """Explicitly authorized Chapter 5 remote upload, submit and result collection."""
 from __future__ import annotations
 
-import os
-import posixpath
-import shlex
 import json
+import posixpath
 import re
-from pathlib import Path, PurePosixPath
+import shlex
+from pathlib import Path
 
 from Nastran.ch5_rt_ase.config import require, output_path
+from Nastran.rt_common.cluster import ClusterNodeClient, get_ssh_password, validate_node_budget
 
 
 def password_from_environment(config):
-    value = os.environ.get(config['remote']['password_environment'])
-    if not value:
-        raise RuntimeError('Set MA37B_SSH_PASSWORD in the process environment.')
-    return value
+    return get_ssh_password((config['remote']['password_environment'],))
 
 
 def resource_plan(config, jobs, smp=None):
     remote = config['remote']
     smp = remote['smp_per_job'] if smp is None else smp
-    require(isinstance(smp, int) and 1 <= smp <= remote['max_total_threads'], 'Invalid SMP count.')
-    require(isinstance(jobs, int) and jobs >= 0, 'Jobs must be a nonnegative integer.')
-    workers = min(jobs, remote['max_workers'], remote['max_licenses'], remote['max_total_threads'] // smp)
-    if smp>1:
-        workers=min(workers,remote.get('max_parallel_tokens',32)//smp)
-    require(not jobs or workers>0,'SMP exceeds the available Parallel token budget.')
-    return dict(workers=workers, smp_per_job=smp, total_threads=workers*smp)
+    plan = validate_node_budget(remote, jobs, smp, max_licenses=remote['max_licenses'])
+    return dict(workers=plan['workers'], smp_per_job=plan['smp'], total_threads=plan['total_threads'])
 
 
 def prepared_command(config, relative_case, deck='main_sol145.bdf', smp=None):
@@ -45,59 +37,25 @@ def prepared_command(config, relative_case, deck='main_sol145.bdf', smp=None):
     return dict(command=command, execution_enabled=bool(config['solver_enabled']), resources=plan)
 
 
-class RemoteClient:
+class RemoteClient(ClusterNodeClient):
     def __init__(self, config, *, run=False):
         require(run and config['solver_enabled'], 'Remote access requires solver_enabled and explicit --run.')
-        import paramiko
         self.config = config
         self.remote = config['remote']
         require(self.remote['remote_root'] == '/home/panx/Documents/Nastran/MA37B_RT_Ch5_ASE', 'Unexpected remote root.')
         require(self.remote['remote_scratch_root'] == '/tmp/panx_ch5_rt_scratch', 'Unexpected remote scratch root.')
-        self.client = paramiko.SSHClient()
-        self.client.load_system_host_keys()
-        self.client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-        self.client.connect(self.remote['host'],port=self.remote['port'],username=self.remote['username'],
-                            password=password_from_environment(config),look_for_keys=False,allow_agent=False,timeout=30)
-        self.sftp = self.client.open_sftp()
+        super().__init__(
+            self.remote,
+            remote_root=self.remote['remote_root'],
+            password=password_from_environment(config),
+            host_key_policy='auto',
+            timeout=30,
+            keepalive=0,
+            local_output_guard=output_path,
+        )
 
-    def remote_path(self, relative):
-        path = PurePosixPath(relative)
-        require(not path.is_absolute() and '..' not in path.parts and str(path) != '.', 'Invalid remote relative path.')
-        return posixpath.join(self.remote['remote_root'],str(path))
-
-    def mkdir(self, relative):
-        target = self.remote_path(relative)
-        self.command('mkdir -p '+shlex.quote(target))
-
-    def command(self, command):
-        _, stdout, stderr = self.client.exec_command(command,timeout=60)
-        out, err = stdout.read().decode('utf-8','replace'), stderr.read().decode('utf-8','replace')
-        code = stdout.channel.recv_exit_status()
-        require(code == 0, f'Remote command failed ({code}): {err[-1000:]}')
-        return out
-
-    def upload(self, local, relative):
-        local = Path(local).resolve()
-        require(local.is_file(), 'Missing local input file.')
-        target = self.remote_path(relative)
-        self.command('mkdir -p '+shlex.quote(posixpath.dirname(target)))
-        self.sftp.put(str(local),target+'.upload')
-        self.sftp.posix_rename(target+'.upload',target)
-
-    def download(self, relative, local):
-        local = output_path(local)
-        local.parent.mkdir(parents=True,exist_ok=True)
-        temporary = local.with_name(local.name+'.download')
-        self.sftp.get(self.remote_path(relative),str(temporary))
-        temporary.replace(local)
-
-    def read_json(self, relative):
-        with self.sftp.open(self.remote_path(relative),'r') as stream:
-            return json.loads(stream.read().decode())
-
-    def close(self):
-        self.sftp.close()
-        self.client.close()
+    def command(self, command, *, timeout=60):
+        return super().command(command, timeout=timeout)
 
 
 def submit(config, tasks=None, batch='modal_native', *, run=False, smp=None):

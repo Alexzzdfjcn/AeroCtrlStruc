@@ -69,11 +69,12 @@ from Nastran.ch4_config import (
 from Nastran.ch4_remote import submit_and_fetch_remote_batch
 from Nastran.ch4_step3_baseline_verify import _extract_phi_monitors
 from Nastran.pynastran_adapter import read_bdf_no_xref
+from Nastran.rt_common.cluster import get_node_spec, open_ssh_client
 
 DATA_ROOT = MODEL_DESIGN_ROOT
 VAL_ROOT = DATA_ROOT / "MA37B_RT_Ch4_Static_Backsub_Validation"
 FLUENT_ROOT = DATA_ROOT / "MA37B_RT_Ch4_Static_Backsub_Fluent_60cases"
-REMOTE_ROOT = "/home/panx/Documents/MA37B_RT_Ch4_Static_Backsub_Fluent_60cases"
+REMOTE_ROOT = get_node_spec("3389")["remote_roots"]["fluent_ch4_step9"]
 
 STEP8_DIR = CH4_OUTPUT_ROOT / "step8_backsubstitution"
 STEP9_DIR = CH4_OUTPUT_ROOT / "step9_aero_backsub"
@@ -94,21 +95,16 @@ GEOM_MAP: tuple[tuple[int, str, str, tuple[float, ...]], ...] = (
 )
 
 # 3-node balanced allocation (60 cases, 8 meshes per node)
-NODE_SPECS: dict[str, dict[str, Any]] = {
-    "3389": {
-        "fluent_bin": "/opt/ansys/24r1/ansys_inc/v241/fluent/bin/fluent",
-        "reserve_cores": 16,
-    },
-    "6001": {
-        "fluent_bin": "/ansys_inc/v241/fluent/bin/fluent",
-        "reserve_cores": 8,
-    },
-    "6002": {
-        "fluent_bin": "/opt/ansys/ansys_inc/v241/fluent/bin/fluent",
-        "license_server": "1055@192.168.110.5",
-        "reserve_cores": 4,
-    },
-}
+NODE_SPECS: dict[str, dict[str, Any]] = {}
+for _node_id in ("3389", "6001", "6002"):
+    _spec = get_node_spec(_node_id)
+    _entry: dict[str, Any] = {
+        "fluent_bin": _spec["fluent_bin"],
+        "reserve_cores": int(_spec["fluent_reserve_cores"]),
+    }
+    if _spec.get("license_server"):
+        _entry["license_server"] = _spec["license_server"]
+    NODE_SPECS[_node_id] = _entry
 
 ASSIGNMENT: dict[str, list[tuple[int, tuple[tuple[int, float], ...]]]] = {
     "3389": [
@@ -698,17 +694,13 @@ def run_fluent_package() -> dict[str, Any]:
 
 
 def _ssh_connect(node: str):
-    import paramiko
-
-    host = os.environ.get(f"MA37B_HOST_{node}", "10.181.116.53")
-    port = int(os.environ.get(f"MA37B_PORT_{node}", node))
-    user = os.environ.get(f"MA37B_USER_{node}", "panx")
-    secret = get_ssh_password()
-    client = paramiko.SSHClient()
-    client.load_system_host_keys()
-    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-    client.connect(host, port=port, username=user, password=secret, timeout=30, allow_agent=False, look_for_keys=False)
-    return client
+    return open_ssh_client(
+        node,
+        password=get_ssh_password(),
+        host_key_policy="auto",
+        timeout=30,
+        keepalive=30,
+    )
 
 
 def _remote_python(client, code: str) -> str:
@@ -732,7 +724,7 @@ def _remote_exec(client, cmd: str) -> str:
 
 
 def _preflight_node(client, node: str, plan: dict[str, Any]) -> dict[str, Any]:
-    user = os.environ.get(f"MA37B_USER_{node}", "panx")
+    user = get_node_spec(node)["username"]
     code = (
         "import os,json,pathlib,shutil,subprocess,time\n"
         f"r=pathlib.Path({REMOTE_ROOT!r})\n"

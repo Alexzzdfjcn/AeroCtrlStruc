@@ -1,0 +1,102 @@
+{
+  "schema": "ma37b_cluster_nodes_v1",
+  "defaults": {
+    "host": "10.181.116.53",
+    "username": "panx",
+    "default_host_key_policy": "reject",
+    "local_paramiko_python": "D:/anaconda3/python.exe"
+  },
+  "nodes": {
+    "6002": {
+      "host": "10.181.116.53",
+      "port": 6002,
+      "username": "panx",
+      "nastran_bin": "/opt/MSC.Software/MSC_Nastran/2024.2/bin/nast20242",
+      "fluent_bin": "/opt/ansys/ansys_inc/v241/fluent/bin/fluent",
+      "matlab_bin": "/opt/matlab/MATLAB/R2026b/bin/matlab",
+      "python_bin": "/opt/anaconda3/bin/python",
+      "env_script": null,
+      "license_server": "1055@192.168.110.5",
+      "fluent_workers": 1,
+      "fluent_nproc": 68,
+      "fluent_reserve_cores": 4,
+      "remote_roots": {
+        "ch4": "/home/panx/Documents/MA37B_RT_Ch4_Static_Aeroelastic",
+        "ch5": "/home/panx/Documents/Nastran/MA37B_RT_Ch5_ASE",
+        "ch5_sym": "/home/panx/Documents/Nastran/MA37B_RT_Ch5_ASE/m6_symmetric_c5_closing",
+        "workspace": "/home/panx/Documents/Nastran/workspace",
+        "matlab_ws": "/home/panx/Documents/Nastran/workspace/AeroCtrlStruc",
+        "fluent_base": "/home/panx/Documents/MA37B_RT_Base_Fluent_5Mach_6states",
+        "fluent_morph_doe": "/home/panx/Documents/MA37B_RT_Morph_DOE_Fluent_5Mach_6states",
+        "fluent_morph_knee": "/home/panx/Documents/MA37B_RT_Morph_Knee_Backsub_Fluent_60cases",
+        "fluent_ch4_step9": "/home/panx/Documents/MA37B_RT_Ch4_Static_Backsub_Fluent_60cases"
+      },
+      "scratch_roots": {
+        "ch4": "/tmp/panx_ch4_rt_scratch",
+        "ch5": "/tmp/panx_ch5_rt_scratch"
+      },
+      "max_total_threads": 72,
+      "max_parallel_tokens": 32,
+      "max_licenses": 32,
+      "max_workers": 32,
+      "ch4_max_workers": 24,
+      "smp_per_job": 1,
+      "memory_per_job": "10gb",
+      "timeout_seconds": 1800,
+      "local_paramiko_python": "D:/anaconda3/python.exe",
+      "default_host_key_policy": "reject"
+    },
+    "6001": {
+      "host": "10.181.116.53",
+      "port": 6001,
+      "username": "panx",
+      "nastran_bin": null,
+      "fluent_bin": "/ansys_inc/v241/fluent/bin/fluent",
+      "matlab_bin": null,
+      "python_bin": "python3",
+      "env_script": null,
+      "fluent_workers": 1,
+      "fluent_nproc": 56,
+      "fluent_reserve_cores": 8,
+      "remote_roots": {
+        "fluent_base": "/home/panx/Documents/MA37B_RT_Base_Fluent_5Mach_6states",
+        "fluent_morph_doe": "/home/panx/Documents/MA37B_RT_Morph_DOE_Fluent_5Mach_6states",
+        "fluent_morph_knee": "/home/panx/Documents/MA37B_RT_Morph_Knee_Backsub_Fluent_60cases",
+        "fluent_ch4_step9": "/home/panx/Documents/MA37B_RT_Ch4_Static_Backsub_Fluent_60cases"
+      },
+      "scratch_roots": {},
+      "max_total_threads": 56,
+      "max_parallel_tokens": 0,
+      "max_workers": 1,
+      "default_host_key_policy": "reject"
+    },
+    "3389": {
+      "host": "10.181.116.53",
+      "port": 3389,
+      "username": "panx",
+      "nastran_bin": "/opt/msc/MSC_Nastran/2024.2/bin/nast20242",
+      "fluent_bin": "/opt/ansys/24r1/ansys_inc/v241/fluent/bin/fluent",
+      "matlab_bin": null,
+      "python_bin": "python3",
+      "env_script": "/home/panx/Downloads/MSC.Nastran.2024.2.Linux64-SSQ/msc_nastran_2024_2.env",
+      "fluent_workers": 3,
+      "fluent_nproc": 72,
+      "fluent_reserve_cores": 16,
+      "remote_roots": {
+        "ch5_sym": "/home/panx/Documents/Nastran/MA37B_RT_Ch5_ASE_sym",
+        "fluent_base": "/home/panx/Documents/MA37B_RT_Base_Fluent_5Mach_6states",
+        "fluent_base_knee": "/home/panx/Documents/MA37B_RT_Base_Knee_Fluent_5Mach_6states",
+        "fluent_morph_doe": "/home/panx/Documents/MA37B_RT_Morph_DOE_Fluent_5Mach_6states",
+        "fluent_morph_knee": "/home/panx/Documents/MA37B_RT_Morph_Knee_Backsub_Fluent_60cases",
+        "fluent_ch4_step9": "/home/panx/Documents/MA37B_RT_Ch4_Static_Backsub_Fluent_60cases"
+      },
+      "scratch_roots": {
+        "ch5_sym": "/tmp/nastran_scr_panx"
+      },
+      "max_total_threads": 64,
+      "max_parallel_tokens": 64,
+      "max_workers": 32,
+      "default_host_key_policy": "reject"
+    }
+  }
+}

@@ -7,60 +7,48 @@ Strictly enforces:
 from __future__ import annotations
 
 import json
-import os
 import posixpath
-import re
 import shlex
 import textwrap
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from Nastran.ch5_rt_ase.config import output_path, require
+from Nastran.rt_common.cluster import (
+    ClusterNodeClient,
+    get_node_spec,
+    get_ssh_password,
+    upload_deck_closure as _rt_upload_deck_closure,
+    validate_node_budget as _validate_node_budget,
+)
 
+_NODE_KEYS = (
+    "node",
+    "host",
+    "port",
+    "username",
+    "remote_root",
+    "remote_scratch_root",
+    "nastran_bin",
+    "env_script",
+    "python_bin",
+    "max_total_threads",
+    "max_parallel_tokens",
+    "max_workers",
+)
 NODE_SPECS: dict[str, dict[str, Any]] = {
-    "6002": {
-        "host": "10.181.116.53",
-        "port": 6002,
-        "username": "panx",
-        "remote_root": "/home/panx/Documents/Nastran/MA37B_RT_Ch5_ASE",
-        "remote_scratch_root": "/tmp/panx_ch5_rt_scratch",
-        "nastran_bin": "/opt/MSC.Software/MSC_Nastran/2024.2/bin/nast20242",
-        "env_script": None,
-        "python_bin": "/opt/anaconda3/bin/python",
-        "max_total_threads": 72,
-        "max_parallel_tokens": 32,
-        "max_workers": 32,
-    },
-    "3389": {
-        "host": "10.181.116.53",
-        "port": 3389,
-        "username": "panx",
-        "remote_root": "/home/panx/Documents/Nastran/MA37B_RT_Ch5_ASE_sym",
-        "remote_scratch_root": "/tmp/nastran_scr_panx",
-        "nastran_bin": "/opt/msc/MSC_Nastran/2024.2/bin/nast20242",
-        "env_script": "/home/panx/Downloads/MSC.Nastran.2024.2.Linux64-SSQ/msc_nastran_2024_2.env",
-        "python_bin": "python3",
-        "max_total_threads": 64,       # User-authorized strict cap out of 256 cores
-        "max_parallel_tokens": 64,
-        "max_workers": 32,
-    },
+    node: {k: spec[k] for k in _NODE_KEYS}
+    for node, spec in (
+        ("6002", get_node_spec("6002", profile="ch5")),
+        ("3389", get_node_spec("3389", profile="ch5_sym")),
+    )
 }
 
 
 def validate_node_budget(node: str, jobs: int, smp: int, max_workers: int | None = None) -> dict[str, int]:
     """Validate and compute safe concurrent workers & thread count for a node."""
     require(node in NODE_SPECS, f"Unknown compute node: {node}")
-    spec = NODE_SPECS[node]
-    require(isinstance(smp, int) and 1 <= smp <= spec["max_total_threads"], f"Invalid smp={smp} for node {node}.")
-    require(isinstance(jobs, int) and jobs >= 0, "jobs must be nonnegative.")
-    cap_workers = spec["max_workers"] if max_workers is None else min(max_workers, spec["max_workers"])
-    workers = min(jobs, cap_workers, spec["max_total_threads"] // smp)
-    if smp > 1:
-        workers = min(workers, spec["max_parallel_tokens"] // smp)
-    if node == "3389":
-        require(workers * smp <= 64, f"3389 thread cap (64) exceeded: {workers} * {smp}")
-    require(not jobs or workers > 0, f"smp={smp} exceeds budget on node {node}.")
-    return {"workers": int(workers), "smp": int(smp), "total_threads": int(workers * smp)}
+    return _validate_node_budget(NODE_SPECS[node], jobs, smp, max_workers=max_workers)
 
 
 def render_remote_worker(node: str) -> str:
@@ -227,102 +215,28 @@ def render_remote_worker(node: str) -> str:
     )
 
 
-class NodeClient:
+class NodeClient(ClusterNodeClient):
     """SSH/SFTP client scoped to either node 6002 or 3389."""
 
     def __init__(self, node: str, *, password_env: str = "MA37B_SSH_PASSWORD"):
-        import paramiko
-
         require(node in NODE_SPECS, f"Unknown compute node: {node}")
-        password = os.environ.get(password_env)
-        if not password:
-            raise RuntimeError(f"Set {password_env} in the process environment.")
-        self.node = node
-        self.spec = NODE_SPECS[node]
-        self.client = paramiko.SSHClient()
-        self.client.load_system_host_keys()
-        self.client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-        self.client.connect(
-            self.spec["host"],
-            port=int(self.spec["port"]),
-            username=self.spec["username"],
+        spec = NODE_SPECS[node]
+        password = get_ssh_password((password_env,))
+        super().__init__(
+            spec,
+            remote_root=spec["remote_root"],
             password=password,
-            look_for_keys=False,
-            allow_agent=False,
+            host_key_policy="auto",
             timeout=30,
+            keepalive=30,
+            local_output_guard=output_path,
         )
-        transport = self.client.get_transport()
-        if transport is not None:
-            transport.set_keepalive(30)
-        self.sftp = self.client.open_sftp()
-
-    def remote_path(self, relative: str) -> str:
-        path = PurePosixPath(relative)
-        require(not path.is_absolute() and ".." not in path.parts and str(path) != ".", f"Invalid relative path: {relative}")
-        return posixpath.join(self.spec["remote_root"], str(path))
-
-    def command(self, cmd: str, *, timeout: int = 120) -> str:
-        _, stdout, stderr = self.client.exec_command(cmd, timeout=timeout)
-        out = stdout.read().decode("utf-8", "replace")
-        err = stderr.read().decode("utf-8", "replace")
-        code = stdout.channel.recv_exit_status()
-        require(code == 0, f"[{self.node}] command failed ({code}): {err[-1000:]} {out[-500:]}")
-        return out
-
-    def mkdir(self, relative: str) -> None:
-        self.command("mkdir -p " + shlex.quote(self.remote_path(relative)))
-
-    def upload(self, local: Path, relative: str) -> None:
-        local = Path(local).resolve()
-        require(local.is_file(), f"Missing local file: {local}")
-        target = self.remote_path(relative)
-        self.command("mkdir -p " + shlex.quote(posixpath.dirname(target)))
-        tmp = target + ".upload"
-        self.sftp.put(str(local), tmp)
-        self.sftp.posix_rename(tmp, target)
-
-    def upload_text(self, text: str, relative: str) -> None:
-        target = self.remote_path(relative)
-        self.command("mkdir -p " + shlex.quote(posixpath.dirname(target)))
-        tmp = target + ".upload"
-        with self.sftp.open(tmp, "wb") as stream:
-            stream.write(text.encode("utf-8"))
-        self.sftp.posix_rename(tmp, target)
-
-    def download(self, relative: str, local: Path) -> None:
-        local = output_path(local)
-        local.parent.mkdir(parents=True, exist_ok=True)
-        tmp = local.with_name(local.name + ".download")
-        self.sftp.get(self.remote_path(relative), str(tmp))
-        tmp.replace(local)
-
-    def read_json(self, relative: str) -> dict[str, Any]:
-        with self.sftp.open(self.remote_path(relative), "r") as stream:
-            return json.loads(stream.read().decode("utf-8"))
-
-    def stat_size(self, relative: str) -> int | None:
-        try:
-            return int(self.sftp.stat(self.remote_path(relative)).st_size)
-        except FileNotFoundError:
-            return None
-
-    def close(self) -> None:
-        self.sftp.close()
-        self.client.close()
+        self.node = node
+        self.spec = spec
 
 
 def _upload_deck_closure(client: NodeClient, local_root: Path, relative_prefix: str, deck_path: Path, seen: set[Path]) -> None:
-    deck_path = deck_path.resolve()
-    require(local_root == deck_path or local_root in deck_path.parents, f"INCLUDE escaped {local_root}: {deck_path}")
-    if deck_path in seen:
-        return
-    seen.add(deck_path)
-    rel = posixpath.join(relative_prefix, deck_path.relative_to(local_root).as_posix())
-    client.upload(deck_path, rel)
-    if deck_path.suffix.lower() == ".bdf":
-        text = deck_path.read_text(encoding="ascii", errors="ignore")
-        for inc in re.findall(r"INCLUDE\s+'([^']+)'", text, re.I):
-            _upload_deck_closure(client, local_root, relative_prefix, deck_path.parent / inc, seen)
+    _rt_upload_deck_closure(client, local_root, relative_prefix, deck_path, seen)
 
 
 def submit_batch(

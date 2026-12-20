@@ -13,10 +13,15 @@ from scipy.spatial import cKDTree
 import ma37b_rt_base_aero_pipeline as p
 import prepare_ma37b_fluent_meshes as mesher
 
+_PROJECT=Path(__file__).resolve().parents[1]
+if str(_PROJECT) not in sys.path:
+    sys.path.insert(0,str(_PROJECT))
+from Nastran.rt_common.cluster import get_node_spec
+
 STATES=(('REF','Zero',0.,0.,0.,0.,0.),('ALPHA_p5','Zero',5.,0.,0.,0.,0.),
         ('BETA_p5','Zero',0.,5.,0.,0.,0.),('DE_p15','De_p15',0.,0.,15.,0.,0.),
         ('DA_p10','Da_p10',0.,0.,0.,10.,0.),('DR_p15','Dr_p15',0.,0.,0.,0.,15.))
-REMOTE='/home/panx/Documents/MA37B_RT_Base_Fluent_5Mach_6states'
+REMOTE=get_node_spec('6002')['remote_roots']['fluent_base']
 
 
 def split_manifest(cases):
@@ -45,9 +50,7 @@ def split_manifest(cases):
         gids=list(dict.fromkeys(c['geometry_id'] for c in selected))
         nodes[node]=dict(geometry_ids=gids,cases=len(selected),meshes=sorted({c['mesh'] for c in selected}),
             workers=[dict(worker=i,case_ids=queues[i],nproc=nproc) for i in range(n)],
-            fluent_bin=dict({'6001':'/ansys_inc/v241/fluent/bin/fluent',
-                '6002':'/opt/ansys/ansys_inc/v241/fluent/bin/fluent',
-                '3389':'/opt/ansys/24r1/ansys_inc/v241/fluent/bin/fluent'})[node],
+            fluent_bin=get_node_spec(node)['fluent_bin'],
             remote_root=REMOTE)
     assigned=[cid for spec in nodes.values() for w in spec['workers'] for cid in w['case_ids']]
     if len(assigned)!=len(cases) or set(assigned)!={c['case_id'] for c in cases}:

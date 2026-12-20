@@ -18,6 +18,11 @@ sys.path.insert(0, str(HERE))
 import deploy_ma37b_rt_base_fluent_3nodes as deploy
 
 PROJECT = HERE.parent
+if str(PROJECT) not in sys.path:
+    sys.path.insert(0, str(PROJECT))
+from Nastran.rt_common.cluster import get_node_spec, get_ssh_password, open_ssh_client
+
+_NODE_3389 = get_node_spec('3389')
 DATA = PROJECT.parent/'ModelDesign/Aerodynamic_calculation'
 SOURCE_ROOT = DATA/'MA37B_RT_DOE_Base_61'
 OPT = PROJECT/'output/MA37B_RT_Base_fixed_4d_optimization'
@@ -25,8 +30,8 @@ CANDIDATE = OPT/'results_analysis/x_b_star_rt_candidate.json'
 ROOT = DATA/'MA37B_RT_Base_Knee_Validation'
 FLUENT = DATA/'MA37B_RT_Base_Knee_Fluent_5Mach_6states'
 OUTPUT = PROJECT/'output/MA37B_RT_Base_knee_backsubstitution'
-REMOTE = '/home/panx/Documents/MA37B_RT_Base_Knee_Fluent_5Mach_6states'
-FLUENT_BIN = '/opt/ansys/24r1/ansys_inc/v241/fluent/bin/fluent'
+REMOTE = _NODE_3389['remote_roots']['fluent_base_knee']
+FLUENT_BIN = _NODE_3389['fluent_bin']
 NAME = 'MA37B_RT_Base_Knee'
 COEFFICIENT_CSV = 'rt_knee_cbaero_model_coefficients.csv'
 SCOPE = 'Ma0p6_1p4_4_8_12'
@@ -243,19 +248,11 @@ def remote_python(client, code):
 
 
 def server_connection():
-    import paramiko
-    password = os.environ.pop('MA37B_SSH_PASSWORD', None)
-    require(bool(password), '单次子进程环境变量MA37B_SSH_PASSWORD未设置')
-    client = paramiko.SSHClient()
-    client.load_system_host_keys()
-    client.set_missing_host_key_policy(paramiko.RejectPolicy())
     try:
-        client.connect('10.181.116.53', port=3389, username='panx', password=password,
-                       look_for_keys=False, allow_agent=False, timeout=30)
-    except Exception:
-        client.close()
-        raise
-    return client
+        password = get_ssh_password(('MA37B_SSH_PASSWORD',), pop=True)
+    except RuntimeError as exc:
+        raise ValueError('单次子进程环境变量MA37B_SSH_PASSWORD未设置') from exc
+    return open_ssh_client('3389', password=password, host_key_policy='reject', timeout=30, keepalive=0)
 
 
 def server_upload(client):

@@ -21,6 +21,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 import run_ma37b_rt_knee_backsubstitution as reuse
 from generate_max37b_doe import latin_hypercube
+from Nastran.rt_common.cluster import get_node_spec, open_ssh_client
 
 PROJECT = HERE.parent
 DATA = PROJECT.parent/'ModelDesign/Aerodynamic_calculation'
@@ -29,16 +30,17 @@ FLUENT = DATA/'MA37B_RT_Morph_DOE_Fluent_5Mach_6states'
 FREEZE = PROJECT/'output/MA37B_RT_Base_knee_backsubstitution/results_analysis/x_b_star_rt.json'
 REFERENCE = DATA/'MA37B_RT_Base_Knee_Validation'
 NATIVE = DATA/'MA37B_RT_Base_Knee_Fluent_5Mach_6states'
-REMOTE = '/home/panx/Documents/MA37B_RT_Morph_DOE_Fluent_5Mach_6states'
+REMOTE = get_node_spec('3389')['remote_roots']['fluent_morph_doe']
 PARAMETERS = ('m_wing_SF_deg', 'm_wing_TW_deg', 'm_wing_HL')
 BOUNDS = ((-40., 40.), (-15., 15.), (0., 2500.))
-NODES = {'3389': dict(workers=3, nproc=72, reserve_cores=16,
-                     fluent_bin='/opt/ansys/24r1/ansys_inc/v241/fluent/bin/fluent'),
-         '6001': dict(workers=1, nproc=56, reserve_cores=8,
-                     fluent_bin='/ansys_inc/v241/fluent/bin/fluent'),
-         '6002': dict(workers=1, nproc=68, reserve_cores=4,
-                     license_server='1055@192.168.110.5',
-                     fluent_bin='/opt/ansys/ansys_inc/v241/fluent/bin/fluent')}
+NODES = {}
+for _node_id in ('3389', '6001', '6002'):
+    _spec = get_node_spec(_node_id)
+    _entry = dict(workers=int(_spec['fluent_workers']), nproc=int(_spec['fluent_nproc']),
+                  reserve_cores=int(_spec['fluent_reserve_cores']), fluent_bin=_spec['fluent_bin'])
+    if _spec.get('license_server'):
+        _entry['license_server'] = _spec['license_server']
+    NODES[_node_id] = _entry
 STAGES = ('plan', 'geometry', 'mass', 'zero', 'reference', 'delta', 'fastpanel', 'coefficients',
           'fluent-prepare', 'fluent-deploy', 'fluent-status', 'fluent-extract', 'fluent-merge', 'check')
 read, save, require = reuse.read, reuse.save, reuse.require
@@ -390,17 +392,12 @@ def user_env(name):
 
 def connection(node, secret):
     require(node in NODES, '本轮仅允许3389/6001/6002')
-    import paramiko
     host = user_env('MA37B_HOST_'+node) or user_env('MA37B_NODE_HOST')
     user = user_env('MA37B_USER_'+node) or user_env('MA37B_SSH_USER')
     port = int(user_env('MA37B_PORT_'+node) or node)
     require(host and user and secret, '远端连接环境变量缺失')
-    client = paramiko.SSHClient()
-    client.load_system_host_keys()
-    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-    client.connect(host, port=port, username=user, password=secret, timeout=30,
-                   allow_agent=False, look_for_keys=False)
-    return client
+    return open_ssh_client({'host': host, 'port': port, 'username': user},
+                           password=secret, host_key_policy='auto', timeout=30, keepalive=0)
 
 
 def remote_python(client, code):

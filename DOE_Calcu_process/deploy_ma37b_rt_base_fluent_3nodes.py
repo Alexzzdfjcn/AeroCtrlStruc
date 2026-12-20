@@ -8,6 +8,12 @@ import os
 from pathlib import Path
 import posixpath
 import shlex
+import sys
+
+PROJECT=Path(__file__).resolve().parents[1]
+if str(PROJECT) not in sys.path:
+    sys.path.insert(0,str(PROJECT))
+from Nastran.rt_common.cluster import get_ssh_password,open_ssh_client,sftp_mkdirs
 
 ROOT=Path(__file__).resolve().parents[2]/'ModelDesign/Aerodynamic_calculation/MA37B_RT_Base_Fluent_5Mach_6states'
 COMPONENTS=('CX','CY','CZ','Cl','Cm','Cn')
@@ -230,17 +236,7 @@ def deployment_plan(root):
 
 
 def mkdirs(sftp,path):
-    parts=path.split('/')
-    current='/'
-    for part in parts:
-        if not part:continue
-        current=posixpath.join(current,part)
-        try:sftp.stat(current)
-        except FileNotFoundError:sftp.mkdir(current)
-        except OSError:
-            # Paramiko在部分服务器上以通用OSError报告不存在。
-            try:sftp.mkdir(current)
-            except OSError:sftp.stat(current)
+    sftp_mkdirs(sftp,path)
 
 
 def execute(client,command):
@@ -285,17 +281,16 @@ def main(argv=None):
         if not sep or node not in plans or not host or node in hosts:p.error('--host须为唯一NODE=HOST')
         hosts[node]=host
     if set(selected)-set(hosts):p.error('缺少所选节点的--host NODE=HOST')
-    password=os.environ.get('MA37B_SSH_PASSWORD')
-    if not password:raise ValueError('环境变量MA37B_SSH_PASSWORD未设置')
-    import paramiko
+    try:
+        password=get_ssh_password(('MA37B_SSH_PASSWORD',))
+    except RuntimeError as exc:
+        raise ValueError('环境变量MA37B_SSH_PASSWORD未设置') from exc
     for node in selected:
         plan=plans[node];remote=plan['spec']['remote_root'];quoted=shlex.quote(remote)
-        client=paramiko.SSHClient();client.load_system_host_keys()
         # 未知主机密钥应先由操作者在本机SSH known_hosts中核验登记。
-        client.set_missing_host_key_policy(paramiko.RejectPolicy())
+        client=open_ssh_client({'host':hosts[node],'port':int(node),'username':a.user},
+                               password=password,host_key_policy='reject',timeout=30,keepalive=0)
         try:
-            client.connect(hosts[node],port=int(node),username=a.user,password=password,
-                           look_for_keys=False,allow_agent=False,timeout=30)
             if a.upload:
                 with client.open_sftp() as sftp:
                     mkdirs(sftp,remote+'/results_analysis')

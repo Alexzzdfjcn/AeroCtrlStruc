@@ -32,6 +32,8 @@ from Nastran.ch5_rt_ase.symmetrize_structure import (
     symmetrize_raw_bdf,
 )
 from Nastran.pynastran_adapter import new_bulk_model, read_bdf_no_xref, render_bulk_data_lines
+from Nastran.rt_common.baseline import BARE_MASS_BASE_KG, CH5_LOCKED_X_S, CH5_LOCKED_X_W_M
+from Nastran.rt_common.cluster import get_node_spec
 
 ALL_SHAPES = (
     "PM_D_star_Ma0p6",
@@ -49,13 +51,14 @@ SHAPE_MACHS: dict[str, list[float]] = {
     "PM_D_star_Ma12p0": [12.0],
     "PF_D_star": [0.6, 1.4, 4.0, 8.0, 12.0],
 }
-LOCKED_X_S = [1.0543, 0.5186, 1.0091, 1.5]
-LOCKED_X_W = 8.457
-MASS_MAX_KG = 31665.307232326591
+_NODE_6002 = get_node_spec("6002", profile="ch5")
+LOCKED_X_S = list(CH5_LOCKED_X_S)
+LOCKED_X_W = float(CH5_LOCKED_X_W_M)
+MASS_MAX_KG = float(BARE_MASS_BASE_KG)
 REMOTE_PREFIX = "m6_symmetric_c5_closing"
-REMOTE_MATLAB_BIN = "/opt/matlab/MATLAB/R2026b/bin/matlab"
-REMOTE_MATLAB_WS = "/home/panx/Documents/Nastran/workspace/AeroCtrlStruc_ch5_ase"
-REMOTE_6002_M6 = "/home/panx/Documents/Nastran/MA37B_RT_Ch5_ASE/m6_symmetric_c5_closing"
+REMOTE_MATLAB_BIN = _NODE_6002["matlab_bin"]
+REMOTE_MATLAB_WS = _NODE_6002["remote_roots"]["matlab_ws"]
+REMOTE_6002_M6 = _NODE_6002["remote_roots"]["ch5_sym"]
 
 COMP_PID_MAP = {
     "elev": (1, 2),
