@@ -470,18 +470,25 @@ class WiringTests(unittest.TestCase):
             m6.stage_collect_finish_pk({"solver_enabled": True}, ["PM_D_star_Ma8p0"])
 
         sample_tasks = [
-            {"relative_case": "m6/PF_D_star/gaf/k01", "deck": "main_sol145.bdf"},
-            {"relative_case": "m6/PM_D_star_Ma0p6/gaf/k01", "deck": "main_sol145.bdf"},
+            {"relative_case": f"m6_symmetric_c5_closing/PF_D_star/gaf_sub7_Ma0p6_shards/k{idx:02d}", "deck": "main_sol145.bdf"}
+            for idx in range(1, 29)
+        ] + [
+            {"relative_case": f"m6_symmetric_c5_closing/PM_D_star_Ma0p6/gaf_sub7_Ma0p6_shards/k{idx:02d}", "deck": "main_sol145.bdf"}
+            for idx in range(1, 29)
         ]
         filtered = m6._filter_tasks_by_shapes(sample_tasks, ["PM_D_star_Ma0p6"])
-        self.assertEqual(len(filtered), 1)
-        self.assertIn("PM_D_star_Ma0p6", filtered[0]["relative_case"])
+        self.assertEqual(len(filtered), 28)
+        self.assertTrue(all("PM_D_star_Ma0p6" in t["relative_case"] for t in filtered))
 
         with tempfile.TemporaryDirectory() as tmp:
             gaf_dir = Path(tmp) / "gaf_sub7_Ma0p6"
             gaf_dir.mkdir()
             (gaf_dir / "rfa_final_validation.json").write_text('{"status": "PASS"}', encoding="utf-8")
             (gaf_dir / "rfa_holdout_validation.json").write_text('{"status": "HOLDOUT_PASS_PENDING_FINAL_BLIND", "order": 12, "holdout_score": 0.5}', encoding="utf-8")
+            res_incomplete = audit_rfa_cache_entry(gaf_dir, require_training_msp=True)
+            self.assertFalse(res_incomplete["reusable"])
+            self.assertEqual(res_incomplete["status"], "FAIL")
+            (gaf_dir / "ms_holdout_selected.npz").write_bytes(b"placeholder")
             res = audit_rfa_cache_entry(gaf_dir, require_training_msp=True)
             self.assertFalse(res["reusable"])
             self.assertEqual(res["status"], "NEEDS_REVERIFY")
@@ -504,6 +511,147 @@ class WiringTests(unittest.TestCase):
             text=True,
         )
         self.assertEqual(proc.returncode, 0, f"Isolated import failed:\n{proc.stderr}")
+
+    def test_rfa_cache_fail_closed_and_offline_verification_chain(self) -> None:
+        import numpy as np
+        from Nastran.ch5_rt_ase import m2_fit, native_checks
+
+        with tempfile.TemporaryDirectory() as tmp:
+            gaf_dir = Path(tmp) / "gaf_sub7_Ma0p6"
+            gaf_dir.mkdir()
+            np.savez_compressed(
+                gaf_dir / "ms_holdout_selected.npz",
+                polynomial=np.zeros((3, 18, 22)),
+                D=np.zeros((18, 2)),
+                E=np.zeros((2, 22)),
+                beta=np.array([0.5, 1.5]),
+            )
+            np.savez_compressed(
+                gaf_dir / "physical_gaf.npz",
+                mach=0.6,
+                cref_m=8.0,
+                M_phys=np.eye(18),
+                K_phys_E0=np.eye(18),
+                k=np.array([0.01, 0.1, 0.5]),
+                Q=np.zeros((3, 18, 22), dtype=complex),
+                Q0=np.zeros((18, 22)),
+                roles=np.array(["train", "holdout", "final_blind"]),
+            )
+            valid_hold = '{"status": "HOLDOUT_PASS_PENDING_FINAL_BLIND", "order": 12, "holdout_score": 0.4}'
+            valid_final = '{"status": "PASS", "order": 12}'
+
+            # 1) Final exists, holdout missing -> FAIL across fit_case & finalize_case
+            (gaf_dir / "rfa_final_validation.json").write_text(valid_final, encoding="utf-8")
+            for fn in (
+                lambda: m2_fit.fit_case(gaf_dir, decoupled=True),
+                lambda: m2_fit.finalize_case(None, gaf_dir),
+                lambda: native_checks.rfa_native_pk({"aero": {"subdivision": 7}}, gaf_dir, 7),
+            ):
+                with self.assertRaises(m2_fit.RFACacheError) as ctx:
+                    fn()
+                self.assertEqual(ctx.exception.cache_status, "CACHE_VALIDATION_FAIL")
+
+            # 2) Final PASS + Holdout FAIL contradiction -> FAIL
+            (gaf_dir / "rfa_holdout_validation.json").write_text(
+                '{"status": "HOLDOUT_FAIL", "order": 12, "holdout_score": 1.4}',
+                encoding="utf-8",
+            )
+            with self.assertRaises(m2_fit.RFACacheError) as ctx:
+                m2_fit.fit_case(gaf_dir, decoupled=True)
+            self.assertEqual(ctx.exception.cache_status, "CACHE_VALIDATION_FAIL")
+
+            # 3) Explicit false and string "false" -> FAIL (never truthy!)
+            for bad_val in ("false", '"false"', "1"):
+                (gaf_dir / "rfa_holdout_validation.json").write_text(
+                    '{"status": "HOLDOUT_PASS_PENDING_FINAL_BLIND", "order": 12, "holdout_score": 0.4, '
+                    f'"pole_preservation": {{"training_msp_pass": {bad_val}}}}}',
+                    encoding="utf-8",
+                )
+                for fn in (
+                    lambda: m2_fit.fit_case(gaf_dir, decoupled=True),
+                    lambda: m2_fit.finalize_case(None, gaf_dir),
+                    lambda: m2_fit.export_hybrid_packet(None, gaf_dir),
+                ):
+                    with self.assertRaises(m2_fit.RFACacheError) as ctx:
+                        fn()
+                    self.assertEqual(ctx.exception.cache_status, "CACHE_VALIDATION_FAIL")
+
+            # 4) Legacy cache without field + offline verification PASS -> full chain succeeds without disk write
+            (gaf_dir / "rfa_holdout_validation.json").write_text(valid_hold, encoding="utf-8")
+            before_final = (gaf_dir / "rfa_final_validation.json").read_bytes()
+            fake_cfg = {"conditions": [{"mach": 0.6, "E_GPa": 70.0, "speed_m_s": 192.3, "q_nom_Pa": 13613.0}]}
+            with patch.object(
+                m2_fit,
+                "verify_rfa_training_msp_offline",
+                return_value={"training_msp_pass": True, "minimum_training_mac": 0.998},
+            ):
+                hold_out = m2_fit.fit_case(gaf_dir, decoupled=True, config=fake_cfg)
+                final_out = m2_fit.finalize_case(fake_cfg, gaf_dir)
+            self.assertEqual(hold_out["cache_audit_status"], "VERIFIED_OFFLINE_PASS")
+            self.assertTrue(hold_out["training_msp_pass"])
+            self.assertEqual(final_out["cache_audit_status"], "VERIFIED_OFFLINE_PASS")
+            self.assertTrue(final_out["training_msp_pass"])
+            self.assertEqual((gaf_dir / "rfa_final_validation.json").read_bytes(), before_final)
+
+    def test_m6_expected_manifest_completeness_modal_missing_and_unconverged_poles(self) -> None:
+        import numpy as np
+        from Nastran.ch5_rt_ase import m6_symmetric_pipeline as m6
+        from Nastran.ch5_rt_ase import ms_rfa
+
+        # 1) Partial PK manifest with only 1 shape MUST be rejected when full 6-condition set is requested
+        one_pk = [{"relative_case": "m6_symmetric_c5_closing/PM_D_star_Ma0p6/pk_sweep_sub7_Ma0p6", "deck": "main_sol145.bdf"}]
+        self.assertEqual(len(m6._filter_tasks_by_shapes(one_pk, ["PM_D_star_Ma0p6"], kind="pk")), 1)
+        with self.assertRaisesRegex(ValueError, "Incomplete task manifest"):
+            m6._filter_tasks_by_shapes(one_pk, list(m6.ALL_SHAPES), kind="pk")
+        # Duplicate task rejected
+        with self.assertRaisesRegex(ValueError, "Duplicate tasks"):
+            m6._filter_tasks_by_shapes(one_pk + one_pk, ["PM_D_star_Ma0p6"], kind="pk")
+        # Partial GAF with missing shard k28 rejected
+        partial_gaf = [
+            {"relative_case": f"m6_symmetric_c5_closing/PM_D_star_Ma0p6/gaf_sub7_Ma0p6_shards/k{idx:02d}"}
+            for idx in range(1, 28)
+        ]
+        with self.assertRaisesRegex(ValueError, "Incomplete task manifest"):
+            m6._filter_tasks_by_shapes(partial_gaf, ["PM_D_star_Ma0p6"], kind="gaf")
+
+        # 2) Missing modal_basis.mat must fail _gaf_cache_matches_modal, and _assemble_fit_pk_one must protect existing RFA files without --refit
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp) / "PM_D_star_Ma0p6"
+            gaf_dir = case / "gaf_sub7_Ma0p6"
+            gaf_dir.mkdir(parents=True)
+            (gaf_dir / "sharded_assembly_audit.json").write_text(
+                '{"status": "PASS", "shard_count": 28, "max_mass_projection_diff": 0.0, '
+                '"max_stiffness_projection_diff": 0.0, "relative_case": "m6/PM_D_star_Ma0p6/gaf_sub7_Ma0p6"}',
+                encoding="utf-8",
+            )
+            np.savez_compressed(gaf_dir / "physical_gaf.npz", mach=0.6, M_phys=np.eye(18), K_phys_E0=np.eye(18))
+            np.savez_compressed(gaf_dir / "gust_training_kernel.npz", k=np.array([0.1]), Q=np.zeros((1, 18, 1)))
+            self.assertFalse(m6._gaf_cache_matches_modal(gaf_dir, case, "PM_D_star_Ma0p6", 0.6, 7))
+
+            (gaf_dir / "rfa_final_validation.json").write_text('{"status": "PASS"}', encoding="utf-8")
+            with patch.object(m6, "m6_root", return_value=Path(tmp)), \
+                 patch.object(m6, "contained", side_effect=lambda p: Path(p)):
+                with self.assertRaisesRegex(ValueError, "--refit"):
+                    m6._assemble_fit_pk_one({"conditions": []}, "PM_D_star_Ma0p6", 0.6, 7, refit=False)
+            self.assertTrue((gaf_dir / "rfa_final_validation.json").is_file())
+
+        # 3) Non-converging training reference pole must raise ValueError instead of returning last iterate
+        k = np.array([0.05, 0.2, 0.6, 1.2])
+        q_osc = np.zeros((4, 18, 18), dtype=complex)
+        mass = np.eye(18)
+        stiff = np.diag([0.0] * 6 + [float((2.0 * np.pi * (5.0 + i)) ** 2) for i in range(12)])
+        calls = {"n": 0}
+
+        def nonconverging_eig(a, b):
+            calls["n"] += 1
+            shift = 1.0 if (calls["n"] % 2 == 0) else -1.0
+            vals = np.array([1j * (40.0 + shift + i) for i in range(36)], dtype=complex)
+            vecs = np.eye(36, dtype=complex)
+            return vals, vecs
+
+        with patch.object(ms_rfa.linalg, "eig", side_effect=nonconverging_eig):
+            with self.assertRaisesRegex(ValueError, "failed to converge within 120 iterations"):
+                ms_rfa._training_pole_targets(k, q_osc, mass, stiff, pressure=1e4, tau=0.02)
 
 
 if __name__ == "__main__":

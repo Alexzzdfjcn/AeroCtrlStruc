@@ -467,9 +467,30 @@ def _generate_rigid_references_6002(
         cli.close()
 
 
-def _rigid_reference_matches_hardware(ref_path: Path, hw_rec: dict[str, Any], conditions: list[dict[str, Any]]) -> bool:
-    """Verify an existing hardware_rigid_reference.json matches current hardware CG and all 5 Machs."""
+def _is_full_shapes(shapes: list[str]) -> bool:
+    return set(shapes) == set(ALL_SHAPES)
+
+
+def _rigid_reference_matches_hardware(
+    ref_path: Path,
+    hw_rec: dict[str, Any],
+    shape_meta: dict[str, Any],
+    shape: str,
+    conditions: list[dict[str, Any]],
+) -> bool:
+    """Verify an existing hardware_rigid_reference.json matches current hardware, shape metadata, and all 5 Machs."""
     if not ref_path.is_file():
+        return False
+    if hw_rec.get("geom") != shape or shape_meta.get("shape_name") != shape:
+        return False
+    if not np.allclose(np.asarray(hw_rec.get("x_s", []), dtype=float), np.asarray(LOCKED_X_S, dtype=float), atol=1e-6):
+        return False
+    if abs(float(hw_rec.get("x_w_m", -1.0)) - float(LOCKED_X_W)) > 1e-6:
+        return False
+    xm = np.asarray(shape_meta.get("x_m", []), dtype=float)
+    if xm.shape != (3,) or not np.all(np.isfinite(xm)):
+        return False
+    if not (np.all(xm >= np.array([-40.0, -15.0, 0.0])) and np.all(xm <= np.array([40.0, 15.0, 2500.0]))):
         return False
     try:
         refs = read_json(ref_path)
@@ -478,12 +499,38 @@ def _rigid_reference_matches_hardware(ref_path: Path, hw_rec: dict[str, Any], co
     if not isinstance(refs, list) or len(refs) != len(conditions):
         return False
     expected_cg = np.asarray(hw_rec["cg_total_basic_m"], dtype=float)
+    expected_mass = float(hw_rec["total_mass_kg"])
+    expected_I = np.asarray(hw_rec["I_total_frd_kg_m2"], dtype=float)
     for c in conditions:
         matches = [r for r in refs if isinstance(r, dict) and abs(float(r.get("mach", -1.0)) - float(c["mach"])) < 1e-9]
         if len(matches) != 1:
             return False
-        ref_cg = matches[0].get("cg_basic_m")
+        rec = matches[0]
+        ref_cg = rec.get("cg_basic_m")
         if ref_cg is None or not np.allclose(np.asarray(ref_cg, dtype=float), expected_cg, atol=1e-6, rtol=0.0):
+            return False
+        for pos_key in ("sref_m2", "cref_m", "bref_m", "L_over_D", "K_A_mach"):
+            val = rec.get(pos_key)
+            if val is None or not np.isfinite(float(val)) or float(val) <= 0.0:
+                return False
+        if float(rec.get("trim_residual", 1.0)) >= 1e-8:
+            return False
+        rm = np.asarray(rec.get("rigid_moment_per_ctrl_Nm_rad", []), dtype=float)
+        if rm.shape != (3, 3) or not np.all(np.isfinite(rm)):
+            return False
+        if "shape_name" in rec and rec["shape_name"] != shape:
+            return False
+        if "total_mass_kg" in rec and abs(float(rec["total_mass_kg"]) / expected_mass - 1.0) > 1e-6:
+            return False
+        if "I_total_frd_kg_m2" in rec:
+            ref_I = np.asarray(rec["I_total_frd_kg_m2"], dtype=float)
+            if ref_I.shape != (3, 3) or np.linalg.norm(ref_I - expected_I) / max(np.linalg.norm(expected_I), 1.0) > 1e-6:
+                return False
+        if "x_m" in rec and not np.allclose(np.asarray(rec["x_m"], dtype=float).ravel(), xm, atol=1e-6):
+            return False
+        if "x_s" in rec and not np.allclose(np.asarray(rec["x_s"], dtype=float).ravel(), LOCKED_X_S, atol=1e-6):
+            return False
+        if "x_w_m" in rec and abs(float(rec["x_w_m"]) - float(LOCKED_X_W)) > 1e-6:
             return False
     return True
 
@@ -611,13 +658,14 @@ def stage_prepare(config: dict, shapes: list[str], *, run: bool = False) -> dict
         write_json(case / "shape_metadata.json", src_meta)
         summaries[shape] = {"bare_mass_kg": truth["bare_mass_kg"], "mount_mirror_closed": True, "nodes": len(struct_written.nodes)}
 
-    # Compute exact symmetric rigid aero transfer + trim on 6002 MATLAB R2026b when missing or CG-stale
+    # Compute exact symmetric rigid aero transfer + trim on 6002 MATLAB R2026b when missing or physically stale
     missing_refs = []
     for s in shapes:
         case = contained(root / s)
         hw_rec = read_json(case / "hardware_mass_properties.json")
+        shape_meta = read_json(case / "shape_metadata.json")
         ref_path = case / "results_analysis/hardware_rigid_reference.json"
-        if not _rigid_reference_matches_hardware(ref_path, hw_rec, config["conditions"]):
+        if not _rigid_reference_matches_hardware(ref_path, hw_rec, shape_meta, s, config["conditions"]):
             missing_refs.append(s)
     if missing_refs:
         _generate_rigid_references_6002(missing_refs, run=run, solver_enabled=bool(config["solver_enabled"]))
@@ -664,7 +712,8 @@ def stage_prepare(config: dict, shapes: list[str], *, run: bool = False) -> dict
         d3.structural_decks(case, hw_rec["uses_nsm"], "".join(render_bulk_data_lines(loads, size=16, is_double=True)))
         summaries[shape].update(aero_sub3=sub3_info, aero_sub3_verify=sub3_ver, aero_sub7_verify=sub7_ver, load_symmetry=load_sym)
 
-    write_json(root / "results_analysis/prepare_summary.json", summaries)
+    prep_name = "prepare_summary.json" if _is_full_shapes(shapes) else "prepare_summary_partial.json"
+    write_json(root / "results_analysis" / prep_name, summaries)
     return summaries
 
 
@@ -693,7 +742,8 @@ def stage_submit_struct(config: dict, shapes: list[str], *, run: bool = False) -
             smp=6, memory="12gb", max_workers=4, timeout_seconds=10800,
             run=run, solver_enabled=bool(config["solver_enabled"]),
         )
-    write_json(m6_root() / "results_analysis/struct_submit_receipts.json", receipts)
+    rec_name = "struct_submit_receipts.json" if _is_full_shapes(shapes) else "struct_submit_receipts_partial.json"
+    write_json(m6_root() / "results_analysis" / rec_name, receipts)
     return receipts
 
 
@@ -704,7 +754,8 @@ def stage_collect_struct(shapes: list[str]) -> dict[str, Any]:
         out["3389"] = dnr.collect_batch("3389", m6_root(), REMOTE_PREFIX, t3389)
     if t6002:
         out["6002"] = dnr.collect_batch("6002", m6_root(), REMOTE_PREFIX, t6002)
-    write_json(m6_root() / "results_analysis/struct_collect_status.json", out)
+    col_name = "struct_collect_status.json" if _is_full_shapes(shapes) else "struct_collect_status_partial.json"
+    write_json(m6_root() / "results_analysis" / col_name, out)
     return out
 
 
@@ -809,8 +860,14 @@ def stage_postprocess_struct(config: dict, shapes: list[str]) -> dict[str, Any]:
             "static_conditions": statics["conditions"],
         }
 
-    report = {"status": "PASS" if all_pass else "FAIL", "shapes": gate_rows}
-    write_json(m6_root() / "results_analysis/symmetry_gate_summary.json", report)
+    is_full = _is_full_shapes(shapes)
+    report = {
+        "status": "PASS" if all_pass else "FAIL",
+        "scope": "FULL" if is_full else "PARTIAL",
+        "shapes": gate_rows,
+    }
+    sym_name = "symmetry_gate_summary.json" if is_full else "symmetry_gate_summary_partial.json"
+    write_json(m6_root() / "results_analysis" / sym_name, report)
     return report
 
 
@@ -942,7 +999,10 @@ def stage_piston_fit(config: dict, targets: list[tuple[str, float]]) -> dict[str
         ):
             (directory / stale).unlink(missing_ok=True)
         hold = fit_case(directory, True, cfg)
-        require(hold["holdout_score"] <= 1.0, f"{shape} Ma={mach} holdout failed: {hold}")
+        require(
+            hold.get("status") == "HOLDOUT_PASS_PENDING_FINAL_BLIND" and hold["holdout_score"] <= 1.0,
+            f"{shape} Ma={mach} holdout failed: {hold}",
+        )
         final = finalize_case(cfg, directory)
         require(final["status"] == "PASS", f"{shape} Ma={mach} final blind failed: {final}")
         pk = piston_pk_check(cfg, directory)
@@ -964,6 +1024,54 @@ def _gaf_targets(shapes: list[str]) -> list[tuple[str, float]]:
     return [(s, m) for s in shapes for m in SHAPE_MACHS[s] if m <= 4.0]
 
 
+def _expected_gaf_relative_cases(shapes: list[str], subdivision: int = 7) -> set[str]:
+    return {
+        f"{REMOTE_PREFIX}/{shape}/gaf_sub{subdivision}_Ma{_mach_tag(mach)}_shards/k{idx:02d}"
+        for shape, mach in _gaf_targets(shapes)
+        for idx in range(1, 29)
+    }
+
+
+def _expected_pk_relative_cases(shapes: list[str], subdivision: int = 7) -> set[str]:
+    return {
+        f"{REMOTE_PREFIX}/{shape}/pk_sweep_sub{subdivision}_Ma{_mach_tag(mach)}"
+        for shape, mach in _gaf_targets(shapes)
+    }
+
+
+def _select_and_verify_expected_tasks(
+    tasks: list[dict],
+    expected_rel_cases: set[str],
+    *,
+    strict_exact_manifest: bool = False,
+) -> list[dict]:
+    """Select tasks matching expected_rel_cases and reject missing, duplicate, or unexpected entries."""
+    require(bool(expected_rel_cases), "Expected task set must be non-empty.")
+    all_rels = [str(t.get("relative_case", "")) for t in tasks]
+    if strict_exact_manifest:
+        unexpected = sorted(set(all_rels) - expected_rel_cases)
+        require(not unexpected, f"Unexpected tasks in manifest: {unexpected[:5]}")
+    selected = [t for t in tasks if t.get("relative_case") in expected_rel_cases]
+    sel_rels = [t["relative_case"] for t in selected]
+    require(len(sel_rels) == len(set(sel_rels)), f"Duplicate tasks in manifest for {sorted(expected_rel_cases)[:3]}")
+    missing = sorted(expected_rel_cases - set(sel_rels))
+    require(not missing, f"Incomplete task manifest (missing {len(missing)} expected tasks, e.g. {missing[:3]}).")
+    return selected
+
+
+def _load_scoped_task_manifest(full_name: str, partial_name: str, expected_rel_cases: set[str], *, is_full: bool) -> list[dict]:
+    ra = m6_root() / "results_analysis"
+    full_path = ra / full_name
+    partial_path = ra / partial_name
+    if not is_full and partial_path.is_file():
+        cand = read_json(partial_path).get("tasks", [])
+        if expected_rel_cases <= {t.get("relative_case") for t in cand}:
+            return _select_and_verify_expected_tasks(cand, expected_rel_cases, strict_exact_manifest=False)
+    require(full_path.is_file(), f"Missing task manifest: {full_path}")
+    cand = read_json(full_path).get("tasks", [])
+    return _select_and_verify_expected_tasks(cand, expected_rel_cases, strict_exact_manifest=is_full)
+
+
 def stage_rebuild_aero(config: dict, shapes: list[str]) -> dict[str, Any]:
     """Rebuild aero_sub3 + aero_sub7 with 2D IPS dedup without touching structure/SOL103/SOL101/piston."""
     out = {}
@@ -977,15 +1085,19 @@ def stage_rebuild_aero(config: dict, shapes: list[str]) -> dict[str, Any]:
         build_aligned_geometry(local_cfg(config, case), shape, 7)
         sub7_ver = _verify_aero_symmetry(case / "aero_sub7", struct_model, area_tol=1e-5)
         out[shape] = {"sub3": sub3_ver, "sub7": sub7_ver, "sub3_boxes": sub3_info["box_count"]}
-    write_json(m6_root() / "results_analysis/rebuild_aero_verify.json", out)
+    verify_name = "rebuild_aero_verify.json" if _is_full_shapes(shapes) else "rebuild_aero_verify_partial.json"
+    write_json(m6_root() / "results_analysis" / verify_name, out)
     return out
 
 
 def stage_prepare_gaf(config: dict, shapes: list[str], subdivision: int = 7) -> dict[str, Any]:
     from Nastran.ch5_rt_ase.sharded_gaf import prepare_shards
 
+    targets = _gaf_targets(shapes)
+    require(bool(targets), f"prepare-gaf requires at least one low/mid-Mach target (Ma <= 4.0) for shapes={shapes}.")
+    expected = _expected_gaf_relative_cases(shapes, subdivision)
     all_tasks = []
-    for shape, mach in _gaf_targets(shapes):
+    for shape, mach in targets:
         case = contained(m6_root() / shape)
         cfg = local_cfg(config, case)
         d3.prepare_gaf(config, case, mach, subdivision)
@@ -993,8 +1105,14 @@ def stage_prepare_gaf(config: dict, shapes: list[str], subdivision: int = 7) -> 
         for t in tasks:
             t["relative_case"] = re.sub(r"^m2_pilot_and_inheritance/", f"{REMOTE_PREFIX}/", t["relative_case"])
             all_tasks.append(t)
-    write_json(m6_root() / "results_analysis/gaf_all_tasks.json", {"subdivision": subdivision, "task_count": len(all_tasks), "tasks": all_tasks})
-    return {"task_count": len(all_tasks)}
+    _select_and_verify_expected_tasks(all_tasks, expected, strict_exact_manifest=True)
+    is_full = set(targets) == set(_gaf_targets(list(ALL_SHAPES)))
+    manifest_name = "gaf_all_tasks.json" if is_full else "gaf_partial_tasks.json"
+    write_json(
+        m6_root() / "results_analysis" / manifest_name,
+        {"subdivision": subdivision, "scope": "FULL" if is_full else "PARTIAL", "task_count": len(all_tasks), "tasks": all_tasks},
+    )
+    return {"task_count": len(all_tasks), "scope": "FULL" if is_full else "PARTIAL"}
 
 
 def _split_gaf_tasks(tasks: list[dict]) -> tuple[list[dict], list[dict]]:
@@ -1004,17 +1122,22 @@ def _split_gaf_tasks(tasks: list[dict]) -> tuple[list[dict], list[dict]]:
     return t3389, t6002
 
 
-def _filter_tasks_by_shapes(tasks: list[dict], shapes: list[str]) -> list[dict]:
-    allowed = tuple(f"/{s}/" for s in shapes)
-    filtered = [t for t in tasks if any(tok in t["relative_case"] for tok in allowed)]
-    require(bool(filtered), f"No matching tasks in manifest for shapes={shapes}.")
-    return filtered
+def _filter_tasks_by_shapes(tasks: list[dict], shapes: list[str], *, kind: str = "gaf", subdivision: int = 7) -> list[dict]:
+    expected = (
+        _expected_gaf_relative_cases(shapes, subdivision)
+        if kind == "gaf"
+        else _expected_pk_relative_cases(shapes, subdivision)
+    )
+    return _select_and_verify_expected_tasks(tasks, expected, strict_exact_manifest=False)
 
 
-def stage_submit_gaf(config: dict, shapes: list[str], *, run: bool = False) -> dict[str, Any]:
+def stage_submit_gaf(config: dict, shapes: list[str], *, run: bool = False, subdivision: int = 7) -> dict[str, Any]:
     require(run and bool(config["solver_enabled"]), "submit-gaf requires explicit --run and solver_enabled=true.")
-    all_tasks = read_json(m6_root() / "results_analysis/gaf_all_tasks.json")["tasks"]
-    tasks = _filter_tasks_by_shapes(all_tasks, shapes)
+    targets = _gaf_targets(shapes)
+    require(bool(targets), f"submit-gaf requires at least one low/mid-Mach target (Ma <= 4.0) for shapes={shapes}.")
+    is_full = set(targets) == set(_gaf_targets(list(ALL_SHAPES)))
+    expected = _expected_gaf_relative_cases(shapes, subdivision)
+    tasks = _load_scoped_task_manifest("gaf_all_tasks.json", "gaf_partial_tasks.json", expected, is_full=is_full)
     t3389, t6002 = _split_gaf_tasks(tasks)
     # Sort heavier Ma=4.0/1.4 first to reduce tail stragglers
     def prio(t: dict) -> tuple[int, str]:
@@ -1035,13 +1158,17 @@ def stage_submit_gaf(config: dict, shapes: list[str], *, run: bool = False) -> d
             smp=3, memory="10gb", max_workers=10, timeout_seconds=10800,
             run=run, solver_enabled=bool(config["solver_enabled"]),
         )
-    write_json(m6_root() / "results_analysis/gaf_submit_receipts.json", receipts)
+    rec_name = "gaf_submit_receipts.json" if is_full else "gaf_submit_receipts_partial.json"
+    write_json(m6_root() / "results_analysis" / rec_name, receipts)
     return receipts
 
 
-def stage_collect_gaf(shapes: list[str]) -> dict[str, Any]:
-    all_tasks = read_json(m6_root() / "results_analysis/gaf_all_tasks.json")["tasks"]
-    tasks = _filter_tasks_by_shapes(all_tasks, shapes)
+def stage_collect_gaf(shapes: list[str], subdivision: int = 7) -> dict[str, Any]:
+    targets = _gaf_targets(shapes)
+    require(bool(targets), f"collect-gaf requires at least one low/mid-Mach target (Ma <= 4.0) for shapes={shapes}.")
+    is_full = set(targets) == set(_gaf_targets(list(ALL_SHAPES)))
+    expected = _expected_gaf_relative_cases(shapes, subdivision)
+    tasks = _load_scoped_task_manifest("gaf_all_tasks.json", "gaf_partial_tasks.json", expected, is_full=is_full)
     t3389, t6002 = _split_gaf_tasks(tasks)
     out = {}
     if t3389:
@@ -1049,34 +1176,76 @@ def stage_collect_gaf(shapes: list[str]) -> dict[str, Any]:
     if t6002:
         out["6002"] = dnr.collect_batch("6002", m6_root(), REMOTE_PREFIX, t6002)
     counts = {node: {st: sum(r["status"] == st for r in rows) for st in sorted({r["status"] for r in rows})} for node, rows in out.items()}
-    write_json(m6_root() / "results_analysis/gaf_collect_status.json", {"counts": counts, "nodes": out})
+    col_name = "gaf_collect_status.json" if is_full else "gaf_collect_status_partial.json"
+    write_json(m6_root() / "results_analysis" / col_name, {"scope": "FULL" if is_full else "PARTIAL", "counts": counts, "nodes": out})
     return counts
 
 
 def _gaf_cache_matches_modal(directory: Path, case: Path, shape: str, mach: float, subdivision: int) -> bool:
-    """Verify assembled physical_gaf.npz matches current shape/Mach/subdivision and modal frequencies."""
+    """Verify assembled physical_gaf.npz matches current modal basis mass/inertia/ordered frequencies and shards."""
     audit_path = directory / "sharded_assembly_audit.json"
     gaf_path = directory / "physical_gaf.npz"
     gust_path = directory / "gust_training_kernel.npz"
-    if not (gaf_path.is_file() and gust_path.is_file() and audit_path.is_file()):
+    modal_path = case / "results_analysis/modal_basis.mat"
+    if not (gaf_path.is_file() and gust_path.is_file() and audit_path.is_file() and modal_path.is_file()):
         return False
-    audit = read_json(audit_path)
-    if audit.get("status") != "PASS":
+    try:
+        audit = read_json(audit_path)
+    except (OSError, ValueError):
+        return False
+    if audit.get("status") != "PASS" or int(audit.get("shard_count", 0)) != 28:
+        return False
+    if float(audit.get("max_mass_projection_diff", 1.0)) >= 1e-6 or float(audit.get("max_stiffness_projection_diff", 1.0)) >= 1e-6:
         return False
     rel = str(audit.get("relative_case", ""))
     if f"/{shape}/" not in rel or f"sub{subdivision}_Ma{_mach_tag(mach)}" not in rel:
         return False
+    modal = loadmat(modal_path)
+    if not (bool(np.asarray(modal["native_basis_valid"]).item()) and bool(np.asarray(modal["wrbm_native_valid"]).item())):
+        return False
+    mode_ids = np.asarray(modal["mode_ids"]).ravel()
+    if mode_ids.shape != (12,):
+        return False
+    total_mass = float(np.asarray(modal["total_mass_kg"]).item())
+    native_I = np.asarray(modal["native_I_frd_kg_m2"], dtype=float)
+    f_modal = np.asarray(modal["frequency_Hz"], dtype=float).ravel()
     with np.load(gaf_path) as gdata:
         if abs(float(gdata["mach"]) - float(mach)) > 1e-8:
             return False
-        modal_path = case / "results_analysis/modal_basis.mat"
-        if modal_path.is_file():
-            modal = loadmat(modal_path)
-            f_modal = np.asarray(modal["frequency_Hz"], dtype=float).ravel()
-            k_diag = np.diag(np.asarray(gdata["K_phys_E0"], dtype=float))[6:]
-            f_gaf = np.sqrt(np.maximum(k_diag, 0.0)) / (2.0 * np.pi)
-            if f_modal.shape != f_gaf.shape or not np.allclose(f_modal, f_gaf, rtol=1e-5, atol=1e-6):
+        m_phys = np.asarray(gdata["M_phys"], dtype=float)
+        k_phys = np.asarray(gdata["K_phys_E0"], dtype=float)
+        if m_phys.shape != (18, 18) or k_phys.shape != (18, 18):
+            return False
+        if not np.allclose(m_phys[:3, :3], total_mass * np.eye(3), rtol=1e-5, atol=1e-4):
+            return False
+        if np.linalg.norm(m_phys[3:6, 3:6] - native_I) / max(np.linalg.norm(native_I), 1.0) > 1e-5:
+            return False
+        if not np.allclose(m_phys[6:, 6:], np.eye(12), rtol=0.0, atol=1e-5):
+            return False
+        if np.max(np.abs(m_phys[:6, 6:])) > 1e-4:
+            return False
+        if np.max(np.abs(k_phys[:6, :])) > 1e-4 or np.max(np.abs(k_phys[:, :6])) > 1e-4:
+            return False
+        k_el = k_phys[6:, 6:]
+        k_diag = np.diag(k_el)
+        k_off = k_el - np.diag(k_diag)
+        if np.max(np.abs(k_off)) / max(float(np.max(np.abs(k_diag))), 1.0) > 1e-6:
+            return False
+        f_gaf = np.sqrt(np.maximum(k_diag, 0.0)) / (2.0 * np.pi)
+        if f_modal.shape != f_gaf.shape or not np.allclose(f_modal, f_gaf, rtol=1e-5, atol=1e-6):
+            return False
+        plan_path = directory / "frequency_plan.json"
+        if plan_path.is_file():
+            plan = read_json(plan_path)
+            if abs(float(plan.get("cref_m", 0.0)) / float(gdata["cref_m"]) - 1.0) > 1e-6:
                 return False
+        proj_k01 = directory.parent / f"{directory.name}_shards/k01/native_projection.npz"
+        if proj_k01.is_file():
+            with np.load(proj_k01) as p01:
+                if "M_phys" in p01 and np.linalg.norm(p01["M_phys"] - m_phys) / max(np.linalg.norm(m_phys), 1.0) > 1e-6:
+                    return False
+                if "K_phys_E0" in p01 and np.linalg.norm(p01["K_phys_E0"] - k_phys) / max(np.linalg.norm(k_phys), 1.0) > 1e-6:
+                    return False
     return True
 
 
@@ -1089,35 +1258,45 @@ def _assemble_fit_pk_one(config: dict, shape: str, mach: float, subdivision: int
     cfg = local_cfg(config, case)
     directory = case / f"gaf_sub{subdivision}_Ma{_mach_tag(mach)}"
     audit_path = directory / "sharded_assembly_audit.json"
+    rfa_artifacts = (
+        "rfa_holdout_validation.json",
+        "rfa_final_validation.json",
+        "ms_holdout_selected.npz",
+        "validated_hybrid_packet.mat",
+        "validated_state_zeta00.mat",
+        "validated_state_zeta01.mat",
+    )
+    has_existing_rfa = any((directory / name).is_file() for name in rfa_artifacts)
     rebuilt_gaf = False
     if not _gaf_cache_matches_modal(directory, case, shape, mach, subdivision):
+        if has_existing_rfa and not refit:
+            raise ValueError(
+                f"{shape} Ma={mach}: GAF/modal consistency check failed while existing RFA artifacts are present. "
+                "Historical files preserved untouched; pass --refit to authorize rebuilding GAF and replacing RFA models."
+            )
         assembled = assemble_shards(cfg, shape, mach, subdivision)
         assembled["relative_case"] = assembled["relative_case"].replace("m2_pilot_and_inheritance/", f"{REMOTE_PREFIX}/", 1)
         write_json(directory / "solver_state.json", {k: v for k, v in assembled.items() if k != "validation"})
         write_json(audit_path, assembled)
         rebuilt_gaf = True
 
-    cache = audit_rfa_cache_entry(directory, require_training_msp=True)
+    cache = audit_rfa_cache_entry(directory, config=cfg, require_training_msp=True, verify_offline=True)
     if cache["reusable"] and not rebuilt_gaf and not refit:
         hold = cache["hold"]
         final = cache["final"]
-    elif cache["status"] == "NEEDS_REVERIFY" and not rebuilt_gaf and not refit:
+    elif has_existing_rfa and not refit:
         raise ValueError(
-            f"{shape} Ma={mach}: {cache['reason']} "
-            "Historical cache preserved untouched; run offline verification or pass --refit explicitly."
+            f"{shape} Ma={mach} [{cache['status']}]: {cache['reason']} "
+            "Historical cache preserved untouched; pass --refit explicitly to replace existing RFA artifacts."
         )
     else:
-        for stale in (
-            "rfa_holdout_validation.json",
-            "rfa_final_validation.json",
-            "ms_holdout_selected.npz",
-            "validated_hybrid_packet.mat",
-            "validated_state_zeta00.mat",
-            "validated_state_zeta01.mat",
-        ):
+        for stale in rfa_artifacts:
             (directory / stale).unlink(missing_ok=True)
         hold = fit_case(directory, True, cfg, ranks=(12, 16, 20, 24, 28, 32))
-        require(hold["holdout_score"] <= 1.0, f"{shape} Ma={mach} holdout failed: {hold['holdout_score']:.4f}")
+        require(
+            hold.get("status") == "HOLDOUT_PASS_PENDING_FINAL_BLIND" and hold["holdout_score"] <= 1.0,
+            f"{shape} Ma={mach} holdout failed: status={hold.get('status')!r}, score={hold['holdout_score']:.4f}",
+        )
         final = finalize_case(cfg, directory)
         require(final["status"] == "PASS", f"{shape} Ma={mach} final blind failed.")
 
@@ -1131,7 +1310,8 @@ def _assemble_fit_pk_one(config: dict, shape: str, mach: float, subdivision: int
         "holdout_score": hold["holdout_score"],
         "holdout": hold["status"],
         "final": final["status"],
-        "training_msp_pass": final.get("training_msp_pass"),
+        "cache_audit_status": cache["status"] if (cache["reusable"] and not rebuilt_gaf and not refit) else "REFITTED",
+        "training_msp_pass": cache["training_msp_pass"] if (cache["reusable"] and not rebuilt_gaf and not refit) else final.get("training_msp_pass"),
     }
     return task, row
 
@@ -1141,6 +1321,7 @@ def stage_assemble_fit_pk(config: dict, shapes: list[str], subdivision: int = 7,
 
     targets = _gaf_targets(shapes)
     require(bool(targets), f"assemble-fit-pk requires at least one low/mid-Mach target (Ma <= 4.0) for shapes={shapes}.")
+    expected = _expected_pk_relative_cases(shapes, subdivision)
     pk_tasks = []
     fit_rows = []
     with ProcessPoolExecutor(max_workers=min(len(targets), 5)) as pool:
@@ -1149,20 +1330,30 @@ def stage_assemble_fit_pk(config: dict, shapes: list[str], subdivision: int = 7,
             task, row = fut.result()
             pk_tasks.append(task)
             fit_rows.append(row)
-    write_json(m6_root() / "results_analysis/pk_all_tasks.json", {"tasks": pk_tasks, "fits": fit_rows})
-    return {"fits": fit_rows, "pk_task_count": len(pk_tasks)}
+    _select_and_verify_expected_tasks(pk_tasks, expected, strict_exact_manifest=True)
+    is_full = set(targets) == set(_gaf_targets(list(ALL_SHAPES)))
+    manifest_name = "pk_all_tasks.json" if is_full else "pk_partial_tasks.json"
+    write_json(
+        m6_root() / "results_analysis" / manifest_name,
+        {"scope": "FULL" if is_full else "PARTIAL", "tasks": pk_tasks, "fits": fit_rows},
+    )
+    return {"fits": fit_rows, "pk_task_count": len(pk_tasks), "scope": "FULL" if is_full else "PARTIAL"}
 
 
-def stage_submit_pk(config: dict, shapes: list[str], *, run: bool = False) -> dict[str, Any]:
+def stage_submit_pk(config: dict, shapes: list[str], *, run: bool = False, subdivision: int = 7) -> dict[str, Any]:
     require(run and bool(config["solver_enabled"]), "submit-pk requires explicit --run and solver_enabled=true.")
-    all_tasks = read_json(m6_root() / "results_analysis/pk_all_tasks.json")["tasks"]
-    tasks = _filter_tasks_by_shapes(all_tasks, shapes)
+    targets = _gaf_targets(shapes)
+    require(bool(targets), f"submit-pk requires at least one low/mid-Mach target (Ma <= 4.0) for shapes={shapes}.")
+    is_full = set(targets) == set(_gaf_targets(list(ALL_SHAPES)))
+    expected = _expected_pk_relative_cases(shapes, subdivision)
+    tasks = _load_scoped_task_manifest("pk_all_tasks.json", "pk_partial_tasks.json", expected, is_full=is_full)
     receipt = dnr.submit_batch(
         "3389", m6_root(), REMOTE_PREFIX, tasks, "m6_pk_3389",
         smp=4, memory="10gb", max_workers=6, timeout_seconds=3600,
         run=run, solver_enabled=bool(config["solver_enabled"]),
     )
-    write_json(m6_root() / "results_analysis/pk_submit_receipt.json", receipt)
+    rec_name = "pk_submit_receipt.json" if is_full else "pk_submit_receipt_partial.json"
+    write_json(m6_root() / "results_analysis" / rec_name, receipt)
     return receipt
 
 
@@ -1171,10 +1362,14 @@ def stage_collect_finish_pk(config: dict, shapes: list[str], subdivision: int = 
 
     targets = _gaf_targets(shapes)
     require(bool(targets), f"collect-finish-pk requires at least one low/mid-Mach target (Ma <= 4.0) for shapes={shapes}.")
-    all_tasks = read_json(m6_root() / "results_analysis/pk_all_tasks.json")["tasks"]
-    tasks = _filter_tasks_by_shapes(all_tasks, shapes)
+    full_targets = set(_gaf_targets(list(ALL_SHAPES)))
+    requested_full = set(targets) == full_targets
+    expected = _expected_pk_relative_cases(shapes, subdivision)
+    tasks = _load_scoped_task_manifest("pk_all_tasks.json", "pk_partial_tasks.json", expected, is_full=requested_full)
     states = dnr.collect_batch("3389", m6_root(), REMOTE_PREFIX, tasks)
-    require(bool(states) and all(s["status"] == "PASS" for s in states), f"PK replay failed: {states}")
+    require(len(states) == len(expected) and all(s.get("status") == "PASS" for s in states), f"PK replay failed: {states}")
+    collected_rels = {s.get("relative_case") for s in states if s.get("status") == "PASS"}
+    require(collected_rels == expected, f"Collected PK task set mismatch: {collected_rels ^ expected}")
     rows = []
     for shape, mach in targets:
         case = contained(m6_root() / shape)
@@ -1184,7 +1379,12 @@ def stage_collect_finish_pk(config: dict, shapes: list[str], subdivision: int = 
         validate_replay(cfg, replay)
         pk = rfa_native_pk(cfg, directory, subdivision)
         rows.append({"shape": shape, "mach": mach, "pk_status": pk["status"]})
-    is_full = set(targets) == set(_gaf_targets(list(ALL_SHAPES)))
+    verified_pairs = {(r["shape"], float(r["mach"])) for r in rows}
+    is_full = (
+        len(rows) == len(full_targets)
+        and verified_pairs == full_targets
+        and collected_rels == _expected_pk_relative_cases(list(ALL_SHAPES), subdivision)
+    )
     report = {
         "status": "PASS" if rows and all(r["pk_status"] == "PASS" for r in rows) else "FAIL",
         "scope": "FULL" if is_full else "PARTIAL",

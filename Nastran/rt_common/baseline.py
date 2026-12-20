@@ -11,11 +11,11 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # Upstream frozen-data root: defaults to REPO_ROOT when frozen Ch3 handoffs exist locally,
 # otherwise falls back to MA37B_MAIN_REPO_ROOT or the primary checkout path (for isolated worktrees).
-_DEFAULT_MAIN_REPO = (
-    REPO_ROOT
-    if (REPO_ROOT / "output/MA37B_RT_Morph_Ch3_AeroCtrl_CoOpt").is_dir()
-    else Path("E:/Project/PanxDissertation/AeroCtrlStruc")
+_HAS_LOCAL_FROZEN_HANDOFFS = (
+    (REPO_ROOT / "output/MA37B_RT_Morph_Ch3_AeroCtrl_CoOpt/results_analysis/chapter3_rt_adopted_morph_strategies.json").is_file()
+    and (REPO_ROOT / "output/MA37B_RT_Base_knee_backsubstitution/results_analysis/x_b_star_rt.json").is_file()
 )
+_DEFAULT_MAIN_REPO = REPO_ROOT if _HAS_LOCAL_FROZEN_HANDOFFS else Path("E:/Project/PanxDissertation/AeroCtrlStruc")
 MAIN_REPO_ROOT = Path(os.environ.get("MA37B_MAIN_REPO_ROOT") or _DEFAULT_MAIN_REPO)
 MODEL_DESIGN_ROOT = Path(
     os.environ.get("MA37B_MODEL_DESIGN_ROOT")

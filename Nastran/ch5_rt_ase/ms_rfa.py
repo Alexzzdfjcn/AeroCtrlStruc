@@ -344,19 +344,33 @@ def _training_pole_targets(k,samples,mass,stiffness,pressure,tau):
     targets=[];vectors=[]
     for mode,frequency in enumerate(natural):
         pole=1j*frequency;shape=np.zeros(18,complex);shape[6+mode]=1
+        converged=False
+        last_delta=float('inf')
         for iteration in range(120):
             q=interpolation(abs(pole.imag)*tau);omega=max(abs(pole.imag),1e-12)
             a=np.block([[np.zeros((18,18)),np.eye(18)],
                        [pressure*q.real-stiffness,pressure*q.imag/omega]])
             metric=linalg.block_diag(np.eye(18),mass)
             values,shapes=linalg.eig(a,metric);valid=np.flatnonzero(values.imag>1)
+            require(len(valid)>0,f'No positive-frequency training root found for elastic mode {mode+1}.')
             x=shapes[:18,valid]
-            mac=abs(shape.conj()@mass@x)**2/(np.real(shape.conj()@mass@shape)*np.real(np.sum(x.conj()*(mass@x),axis=0)))
+            denom=np.maximum(np.real(shape.conj()@mass@shape)*np.real(np.sum(x.conj()*(mass@x),axis=0)),1e-30)
+            mac=abs(shape.conj()@mass@x)**2/denom
             at=valid[np.argmin(1-mac+.02*abs(np.log(values[valid].imag/frequency)))]
             updated=values[at];shape=shapes[:18,at]
-            if abs(updated-pole)<1e-9:break
+            last_delta=float(abs(updated-pole))
+            if last_delta<1e-9:
+                pole=updated
+                converged=True
+                break
             pole=.5*(pole+updated)
-        targets.append(updated);vectors.append(shape/np.sqrt(np.real(shape.conj()@mass@shape)))
+        norm_sq=float(np.real(shape.conj()@mass@shape))
+        require(
+            converged and np.isfinite(pole.real) and np.isfinite(pole.imag)
+            and np.all(np.isfinite(shape)) and np.isfinite(norm_sq) and norm_sq>0,
+            f'Training reference pole for elastic mode {mode+1} failed to converge within 120 iterations (delta={last_delta:.3e}).',
+        )
+        targets.append(pole);vectors.append(shape/np.sqrt(norm_sq))
     return np.asarray(targets),vectors,interpolation
 
 

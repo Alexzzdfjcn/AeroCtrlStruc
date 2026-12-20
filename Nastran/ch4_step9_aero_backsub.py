@@ -114,6 +114,14 @@ def _node_remote_root(node: str) -> str:
         return REMOTE_ROOT
     return str(NODE_SPECS[node]["remote_root"])
 
+
+def _format_remote_roots() -> str:
+    roots = {node: _node_remote_root(node) for node in NODE_SPECS}
+    unique = set(roots.values())
+    if len(unique) == 1:
+        return next(iter(unique))
+    return ", ".join(f"{node}:{path}" for node, path in roots.items())
+
 ASSIGNMENT: dict[str, list[tuple[int, tuple[tuple[int, float], ...]]]] = {
     "3389": [
         (64, ((1, 0.6), (1, 4.0), (1, 12.0))),
@@ -1355,7 +1363,7 @@ def _write_stage_b_report_and_sync(stage_b_summary: dict[str, Any]) -> None:
         f"采用父级任务：MA37B_RT_Ch4_Static_Aeroelastic / step9_aero_backsub\n"
         f"入口：Nastran.ch4_step9_aero_backsub；来源：{HANDOFF_JSON}\n"
         f"本地隔离目录：{VAL_ROOT}；{FLUENT_ROOT}\n"
-        f"远端隔离目录：{REMOTE_ROOT}（3389:36例, 6001:12例, 6002:12例，60/60 MONITOR_CONVERGED）\n"
+        f"远端隔离目录：{_format_remote_roots()}（3389:36例, 6001:12例, 6002:12例，60/60 MONITOR_CONVERGED）\n"
         f"SOL 101 复核目录：{STEP9_DIR / 'sol101_fluent_trim'}（6 构型 2.5g 原生配平载荷，10/10 应力与静变形通过）\n"
         f"当前状态：STAGE_B_COMPLETED（10/10 重整定 R1 通过，10/10 2.5g 应力与静变形通过；Ma=4 配平升降舵 -20.064/-20.454 deg）\n",
         encoding="utf-8",
@@ -1405,7 +1413,8 @@ def main(argv: list[str] | None = None) -> None:
                     "fluent_cases": 60,
                     "validation_root": str(VAL_ROOT),
                     "fluent_root": str(FLUENT_ROOT),
-                    "remote_root": REMOTE_ROOT,
+                    "remote_root": _format_remote_roots(),
+                    "remote_roots_by_node": {node: _node_remote_root(node) for node in NODE_SPECS},
                     "step9_output": str(STEP9_DIR),
                     "x_w_S_star_m": handoff["adopted_shared_hardware"]["x_w_S_star_m"],
                     "bare_mass_kg": handoff["adopted_shared_hardware"]["bare_mass_kg"],

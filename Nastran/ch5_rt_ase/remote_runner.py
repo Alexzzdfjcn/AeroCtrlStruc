@@ -59,7 +59,7 @@ class RemoteClient(ClusterNodeClient):
             self.remote,
             remote_root=self.remote['remote_root'],
             password=password_from_environment(config),
-            host_key_policy='auto',
+            host_key_policy=self.remote.get('host_key_policy', 'auto'),
             timeout=30,
             keepalive=0,
             local_output_guard=output_path,

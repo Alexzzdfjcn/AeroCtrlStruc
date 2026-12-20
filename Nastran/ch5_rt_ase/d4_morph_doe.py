@@ -252,23 +252,26 @@ def mach_tag(mach):
 
 
 def fit(config,row,subdivision,machs):
-    from .m2_fit import fit_case,finalize_case
+    from .m2_fit import RFACacheError,fit_case,finalize_case
     from .native_checks import validate_replay,rfa_native_pk,piston_pk_check
     case=case_path(row['shape_name']);cfg=own_config(config,case);results=[]
     for mach in machs:
         directory=case/((f'gaf_sub{subdivision}_Ma' if mach<=4 else 'piston_Ma')+mach_tag(mach))
         item=dict(mach=mach,status='MISSING_GAF');results.append(item)
         if not (directory/'physical_gaf.npz').is_file():continue
-        hold=fit_case(directory,True,cfg);item['status']='HOLDOUT_FAIL'
-        if hold['holdout_score']>1:continue
-        final=finalize_case(cfg,directory);item.update(final_blind=final,status='FINAL_BLIND_FAIL')
-        if final['status']!='PASS':continue
-        if mach<=4:
-            replay=case/f'pk_sweep_sub{subdivision}_Ma{mach_tag(mach)}'
-            if not (replay/'main_sol145.f06').is_file():item['status']='PENDING_NATIVE_PK';continue
-            validate_replay(cfg,replay);pk=rfa_native_pk(cfg,directory,subdivision)
-        else:pk=piston_pk_check(cfg,directory)
-        item.update(status=pk['status'],PK_validation=pk)
+        try:
+            hold=fit_case(directory,True,cfg);item['status']='HOLDOUT_FAIL'
+            if hold.get('status')!='HOLDOUT_PASS_PENDING_FINAL_BLIND' or hold['holdout_score']>1:continue
+            final=finalize_case(cfg,directory);item.update(final_blind=final,status='FINAL_BLIND_FAIL')
+            if final['status']!='PASS':continue
+            if mach<=4:
+                replay=case/f'pk_sweep_sub{subdivision}_Ma{mach_tag(mach)}'
+                if not (replay/'main_sol145.f06').is_file():item['status']='PENDING_NATIVE_PK';continue
+                validate_replay(cfg,replay);pk=rfa_native_pk(cfg,directory,subdivision)
+            else:pk=piston_pk_check(cfg,directory)
+            item.update(status=pk['status'],PK_validation=pk)
+        except RFACacheError as err:
+            item.update(status=err.cache_status,reason=err.reason)
     summary=dict(status='PASS' if results and all(r['status']=='PASS' for r in results) else 'INCOMPLETE_OR_FAILED',conditions=results)
     write_json(case/f'results_analysis/m4_rfa_pk_summary_sub{subdivision}.json',summary);return summary
 

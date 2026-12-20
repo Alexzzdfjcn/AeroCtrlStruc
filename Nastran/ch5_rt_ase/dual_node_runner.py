@@ -40,7 +40,7 @@ _NODE_KEYS = (
     "max_workers",
 )
 NODE_SPECS: dict[str, dict[str, Any]] = {
-    node: {k: spec[k] for k in _NODE_KEYS}
+    node: {k: spec.get(k) for k in _NODE_KEYS}
     for node, spec in (
         ("6002", get_node_spec("6002", profile="ch5")),
         ("3389", get_node_spec("3389", profile="ch5_sym")),
@@ -350,6 +350,34 @@ def collect_batch(
                 continue
             status = state.get("status")
             if status in ("PASS", "FAIL", "TIMEOUT"):
+                stem = Path(task["deck"]).stem
+                required_names = list(
+                    dict.fromkeys(
+                        [stem + ".f06", stem + ".log"]
+                        + [n for n in task.get("required", []) if n != "solver_state.json"]
+                    )
+                )
+                optional_names = [
+                    n for n in (stem + ".f04", stem + ".op2", "launcher.log")
+                    if n not in required_names and n != "solver_state.json"
+                ]
+                remote_sizes = {
+                    name: client.stat_size(rel + "/" + name)
+                    for name in required_names + optional_names
+                }
+                if status == "PASS":
+                    missing_req = [
+                        name for name in required_names
+                        if remote_sizes.get(name) is None or int(remote_sizes[name]) <= 0
+                    ]
+                    if missing_req:
+                        state = dict(
+                            state,
+                            status="FAIL",
+                            reason=f"Missing required remote output(s): {', '.join(missing_req)}",
+                        )
+                        status = "FAIL"
+
                 local_state_path = local_dir / "solver_state.json"
                 same_run = False
                 if local_state_path.is_file():
@@ -357,28 +385,54 @@ def collect_batch(
                         prev_local = json.loads(local_state_path.read_text(encoding="utf-8"))
                     except (OSError, ValueError):
                         prev_local = {}
-                    same_run = (
+                    epochs_match = (
                         prev_local.get("status") == status
                         and prev_local.get("started_epoch") is not None
                         and prev_local.get("started_epoch") == state.get("started_epoch")
                         and prev_local.get("finished_epoch") is not None
                         and prev_local.get("finished_epoch") == state.get("finished_epoch")
                     )
-                stem = Path(task["deck"]).stem
-                names = list(
-                    dict.fromkeys(
-                        [stem + ext for ext in (".f06", ".f04", ".log", ".op2")]
-                        + ["solver_state.json", "launcher.log"]
-                        + list(task.get("required", []))
+                    req_local_complete = all(
+                        remote_sizes.get(name) is None
+                        or ((local_dir / name).is_file() and (local_dir / name).stat().st_size == remote_sizes[name])
+                        for name in required_names
                     )
-                )
-                for name in names:
-                    size = client.stat_size(rel + "/" + name)
+                    same_run = bool(epochs_match and req_local_complete)
+
+                if not same_run and local_state_path.is_file():
+                    # Invalidate local state marker before downloading artifacts so an interrupted OP4 transfer forces retry.
+                    local_state_path.unlink(missing_ok=True)
+
+                for name in required_names:
+                    size = remote_sizes.get(name)
                     if size is None:
                         continue
                     dst = local_dir / name
-                    if name == "solver_state.json" or not same_run or not dst.is_file() or dst.stat().st_size != size:
+                    if not same_run or not dst.is_file() or dst.stat().st_size != size:
                         client.download(rel + "/" + name, dst)
+                    require(
+                        dst.is_file() and dst.stat().st_size == size,
+                        f"[{node}] Incomplete download for required file {rel}/{name}",
+                    )
+
+                for name in optional_names:
+                    size = remote_sizes.get(name)
+                    if size is None:
+                        continue
+                    dst = local_dir / name
+                    if not same_run or not dst.is_file() or dst.stat().st_size != size:
+                        client.download(rel + "/" + name, dst)
+
+                # Commit local solver_state.json last, only after all required artifacts are verified on disk.
+                resolved_state = local_state_path.resolve()
+                require(local_root in resolved_state.parents, f"State path escaped {local_root}: {resolved_state}")
+                local_dir.mkdir(parents=True, exist_ok=True)
+                if "reason" in state and status == "FAIL":
+                    resolved_state.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+                elif client.stat_size(rel + "/solver_state.json") is not None:
+                    client.download(rel + "/solver_state.json", local_state_path)
+                else:
+                    resolved_state.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
             results.append(state)
         return results
     finally:
