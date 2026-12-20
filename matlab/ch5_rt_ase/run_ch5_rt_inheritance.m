@@ -50,14 +50,14 @@ for strategy = 1:3
             end
             adapters = struct('native_basis_valid',true,'native_wrbm_valid',true, ...
                 'shared_hardware',handoff_hardware(config), ...
-                'evaluate',@(label,x,f,s) ch5_rt_case_evaluate(ref,packet,label,x,f,zeta,stress,Stage=s));
+                'evaluate',@(label,x,f,s) ch5_rt_case_evaluate(ref,packet,label,x,f,zeta,stress,Stage=s,CommandShape="pulse"));
             tuned = run_ch5_rt_pilot_study(adapters,ref.weights,Budget=options.Budget);
             settings = {ref.weights,ref.weights,tuned.C3.best.weights,tuned.C4.best.weights};
             filters = {[.5 -6],[.5 -6],[.5 -6],tuned.C4.best.filter};
             for control = 1:4
                 label = "C"+control;
                 fprintf('CH5_INHERIT %s Ma=%g zeta=%g %s\n',ref.case_name,ref.mach,zeta,label);
-                result = ch5_rt_case_evaluate(ref,packet,label,settings{control},filters{control},zeta,stress,Full=true);
+                result = ch5_rt_case_evaluate(ref,packet,label,settings{control},filters{control},zeta,stress,Full=true,CommandShape="pulse");
                 result.case_name = ref.case_name;
                 result.strategy = ref.strategy;
                 result.shared_search_budget = options.Budget;
@@ -88,7 +88,7 @@ for k = 1:5
                 imu{k,damping,station} = primary;
             else
                 r = ch5_rt_case_evaluate(ref,packet,"C4",primary.weights,primary.filter_parameters,zeta,stress, ...
-                    Full=true,IMUStation=stations(station));
+                    Full=true,IMUStation=stations(station),CommandShape="pulse");
                 imu{k,damping,station} = compact_result(r);
             end
         end

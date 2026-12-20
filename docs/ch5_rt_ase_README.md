@@ -13,8 +13,8 @@ Round 2 采用按频率选取最低 12 阶全局升力面／全机弹性模态�
 | `project_config_ch5_rt_ase.json` | 五工况、阵风、硬件候选、权重与资源参数 |
 | `Nastran/ch5_rt_ase/` | 配置、模态、面板／阵风、活塞、MS-RFA、远程准备与就绪检查 |
 | `matlab/ch5_rt_ase/` | 三通道混合模型、控制／滤波、阵风、时域、动压与判决 |
-| `tests/test_ch5_rt_ase_core.py` | Python 零求解单测与只读几何检查 |
-| `tests/matlab/test_ch5_rt_ase.m` | MATLAB 构造模型验证 |
+| `tests/unit/test_ch5_rt_ase_core_unit.py`、`tests/integration/test_ch5_rt_ase_core_integration.py` | Python 零求解单测与只读几何/结果集成检查（统一入口 `tests/run_tests.py`） |
+| `tests/matlab/test_ch5_rt_ase.m`、`tests/matlab/test_ch5_rt_c5_units.m` | MATLAB 构造模型与 C5 单元验证 |
 | `output/MA37B_RT_Ch5_ASE/m1_modal_baseline/` | 固定的 M1 模态摸底输出；重复执行更新同名文件 |
 | `output/MA37B_RT_Ch5_ASE/m2_pilot_and_inheritance/` | 七构型原生复验、气动力、降阶与综合验收；各物理算例独立固定目录 |
 
@@ -29,7 +29,8 @@ Round 3 使用独立对齐的 V 尾／方向舵宏面、严格位于全部面板
 ```powershell
 D:/anaconda3/envs/pyNastran/python.exe -X utf8 -B -m Nastran.ch5_rt_ase.modal_basis --config project_config_ch5_rt_ase.json
 D:/anaconda3/envs/pyNastran/python.exe -X utf8 -B -m Nastran.ch5_rt_ase.pilot_runner --config project_config_ch5_rt_ase.json
-D:/anaconda3/envs/pyNastran/python.exe -X utf8 -B -m unittest discover -s tests -p "test_ch5_rt_ase*.py" -v
+D:/anaconda3/envs/pyNastran/python.exe -X utf8 -B tests/run_tests.py --fast -k ch5_rt_ase -v
+D:/anaconda3/envs/pyNastran/python.exe -X utf8 -B tests/run_tests.py --all -k ch5_rt_ase -v
 ```
 
 | 入口 | 参数及别名 | 类型、默认值与实际行为 |
@@ -630,6 +631,57 @@ D:/anaconda3/envs/pyNastran/python.exe -X utf8 -B output/MA37B_RT_Ch5_ASE/m4_mor
 # 本地零求解运行应力热点定位与第 5 章权威汇总综合
 D:/anaconda3/envs/pyNastran/python.exe -X utf8 -B -m Nastran.ch5_rt_ase.ch5_closing_diagnostics --config project_config_ch5_rt_ase.json --top-k 20
 D:/anaconda3/envs/pyNastran/python.exe -X utf8 -B -m Nastran.ch5_rt_ase.ch5_synthesis --config project_config_ch5_rt_ase.json
-D:/anaconda3/envs/pyNastran/python.exe -X utf8 -B -W error::UserWarning -m unittest discover -s tests -p "test_ch5_rt_ase*.py" -v
+D:/anaconda3/envs/pyNastran/python.exe -X utf8 -B -W error::UserWarning tests/run_tests.py --all -k ch5_rt_ase -v
 ```
+
+## 10. M6 对称化收口流水线、RFA 历史缓存规则与集群配置优先级
+
+`Nastran.ch5_rt_ase.m6_symmetric_pipeline` 承接冻结的 `m4_morph_coopt` 构型几何，在独立输出目录 `output/MA37B_RT_Ch5_ASE/m6_symmetric_c5_closing/` 下执行 $y = 0$ 镜像对称化、高超声速非定常活塞力矩标定、`sub7` 分片 GAF/MS-RFA/PKS 验收与双节点（`6002`、`3389`）调度；不提供无参数交互菜单，正常完成退出码为 0，参数非法或验收未通过返回非零退出码。
+
+### 10.1 `m6_symmetric_pipeline` 命令行参数
+
+| 参数 | 类型与默认值 | 作用、适用范围与组合约束 |
+| :--- | :--- | :--- |
+| `--config PATH` | 路径，默认根目录 `project_config_ch5_rt_ase.json` | 单值；指定五工况、阵风、模态与 `solver_enabled` 配置。相对路径按当前工作目录解析。 |
+| `--stage STAGE` | 必填单值枚举 | 可选：`prepare`、`submit-struct`、`collect-struct`、`postprocess-struct`、`piston-fit`、`rebuild-aero`、`prepare-gaf`、`submit-gaf`、`collect-gaf`、`assemble-fit-pk`、`submit-pk`、`collect-finish-pk`。 |
+| `--shape NAME` | 可重复枚举，省略时取全部 6 构型 | 可选：`PF_D_star`、`PM_D_star_Ma0p6`、`PM_D_star_Ma1p4`、`PM_D_star_Ma4p0`、`PM_D_star_Ma8p0`、`PM_D_star_Ma12p0`。`piston-fit` 要求所选构型至少含一个 $\mathrm{Ma} \ge 8$ 目标，低中马赫阶段（`prepare-gaf`、`submit-gaf`、`collect-gaf`、`assemble-fit-pk`、`submit-pk`、`collect-finish-pk`）要求至少含一个 $\mathrm{Ma} \le 4$ 目标，空目标集合直接报错拒绝。指定子集时任务清单与阶段摘要分别写入 `*_partial_tasks.json` / `*_partial.json`（标记 `scope="PARTIAL"`），不会覆盖全量 6 构型的 `gaf_all_tasks.json`（168 分片）、`pk_all_tasks.json`（6 算例）与综合验收摘要。 |
+| `--run` | 布尔开关，默认关闭 | 显式远端求解/执行授权，须同时满足配置 `solver_enabled=true`。必填阶段：`submit-struct`、`submit-gaf`、`submit-pk`，以及 `prepare` 阶段在本地 `hardware_rigid_reference.json` 缺失或与当前硬件质量/质心/惯量/变构参数不一致而需触发远端 `6002` MATLAB 生成参考模型时。本地已有全部有效参考文件时，`prepare` 不带 `--run` 即可离线完成；回收与本地后处理阶段无需 `--run`。 |
+| `--refit` | 布尔开关，默认关闭 | 仅对 `assemble-fit-pk` 生效。默认关闭时严格保护既有 RFA 产物（`rfa_holdout_validation.json`、`rfa_final_validation.json`、`ms_holdout_selected.npz`、`validated_*.mat`）：若检测到 GAF/模态不一致或 RFA 缓存不可复用且未传 `--refit`，程序直接报错并保留原文件不删除；仅在显式传入 `--refit`（或目录尚无 RFA 产物）时才清理旧拟合文件并重拟合。 |
+| `-h` / `--help` | 帮助开关 | 打印完整命令行帮助并退出 0，不读写任何算例目录。 |
+
+```powershell
+$py = 'D:/anaconda3/envs/pyNastran/python.exe'
+# 仅检查 CLI 参数
+& $py -B -m Nastran.ch5_rt_ase.m6_symmetric_pipeline --help
+# 全量远端提交（需设置 MA37B_SSH_PASSWORD 且配置 solver_enabled=true）
+& $py -B -m Nastran.ch5_rt_ase.m6_symmetric_pipeline --stage submit-gaf --run
+# 单构型局部回收与组装（输出至 *_partial*.json，不覆盖全量清单；自动执行只读离线极点复核）
+& $py -B -m Nastran.ch5_rt_ase.m6_symmetric_pipeline --stage collect-gaf --shape PM_D_star_Ma0p6
+& $py -B -m Nastran.ch5_rt_ase.m6_symmetric_pipeline --stage assemble-fit-pk --shape PM_D_star_Ma0p6
+# 显式授权重拟合单构型 RFA 模型
+& $py -B -m Nastran.ch5_rt_ase.m6_symmetric_pipeline --stage assemble-fit-pk --shape PM_D_star_Ma0p6 --refit
+```
+
+### 10.2 RFA 缓存判定状态与历史缓存无损恢复流程
+
+`Nastran.ch5_rt_ase.m2_fit.audit_rfa_cache_entry` 统一服务于 `fit_case`、`finalize_case`、`export_hybrid_packet`、`rfa_native_pk` 及 M2/M3/M4/M6 批处理入口，严格核对 `rfa_holdout_validation.json`（`HOLDOUT_PASS_PENDING_FINAL_BLIND` 且 `holdout_score` $\le 1.0$）、`rfa_final_validation.json`（`PASS`）、`ms_holdout_selected.npz` 与 JSON 布尔类型的 `training_msp_pass`：
+
+- `PASS`：缓存文件齐全、留出与终盲一致通过，且已记录 JSON 布尔值 `training_msp_pass` 为 `true`，可直接复用。
+- `VERIFIED_OFFLINE_PASS`：历史已通过终盲的 `gaf_*` 缓存（如 M2/M3/M4/M6 早期冻结的 137 组缓存）未在 JSON 中记录 `training_msp_pass`，但在传入 `config` 时由 `verify_rfa_training_msp_offline(config, directory)` 基于本地 `physical_gaf.npz` 与 `ms_holdout_selected.npz` 在内存中完成只读离线核验（训练样条参考根 120 步内严格收敛至 $\lvert\Delta p\rvert < 10^{-9}$、最小训练 $\mathrm{MAC} \ge 0.99$ 且离轴 `MS-p` 增长率/阻尼/符号全部达标）。该状态在保持磁盘历史文件零改动的前提下允许后续流程安全复用。
+- `NEEDS_REVERIFY`：历史缓存缺少 `training_msp_pass` 且当前调用未提供离线核验所需的 `config` 或 `physical_gaf.npz`。单算例直接调用抛出 `RFACacheError` 阻断盲目复用；M2/M3/M4 批处理入口按单工况记录 `NEEDS_REVERIFY` 并继续汇总其余独立算例。恢复方式为传入完整 `config` 执行离线核验，或在确认需要更新模型时显式传入 `--refit`。
+- `FAIL` / `MISSING`：文件缺失、留出与终盲状态矛盾、`training_msp_pass` 为 `false` 或非布尔类型、或离线极点核验未收敛/未达标，所有入口一律拒绝复用（单算例抛 `RFACacheError(status="CACHE_VALIDATION_FAIL")`，绝不回退读取旧留出记录）。
+
+### 10.3 集群注册表与环境变量优先级
+
+公共模块 `Nastran/rt_common/baseline.py` 与 `Nastran/rt_common/cluster.py` 统一管理跨章冻结路径与三节点（`6002`、`6001`、`3389`）连接配置，优先级从高到低如下：
+
+1. **调用方显式参数与授权硬上限**：节点线程数始终受授权硬上限约束（`3389` $\le 64$、`6002` $\le 72$、`6001` $\le 56$，自定义配置仅可进一步收紧、不可突破）；第 5 章 Nastran 并行令牌缺省按 32 限流。M2–M4 单节点入口 `Nastran.ch5_rt_ase.remote_runner` 按 `project_config_ch5_rt_ase.json` 的 `remote` 段连接（其 `host_key_policy` 缺省沿用该入口既有 `'auto'`），而 M6 双节点 `dual_node_runner`、第 4 章 `ch4_remote` / `ch4_step9_aero_backsub` 及 `DOE_Calcu_process` RT Fluent 脚本统一读取节点注册表（未显式指定 `host_key_policy` 时采用注册表的 `default_host_key_policy="reject"`）。
+2. **进程环境变量覆盖**：
+   - `MA37B_CLUSTER_NODES_JSON`：覆盖默认节点注册表路径（默认根目录 `cluster_nodes.json`）。
+   - `MA37B_HOST_<node>` / `MA37B_PORT_<node>` / `MA37B_USER_<node>` / `MA37B_SSH_USER`：逐节点或全局覆盖主机、端口与用户名。
+   - `MA37B_REMOTE_MATLAB_WS`：覆盖 `6002` 节点远端 MATLAB 工作区路径（默认 `/home/panx/Documents/Nastran/workspace/AeroCtrlStruc`）。
+   - `MA37B_SSH_PASSWORD`（次选 `CH4_SSH_PASSWORD`）：仅从进程环境读取 SSH 密码，不在任何配置文件或日志中持久化。
+   - `MA37B_MAIN_REPO_ROOT`：隔离工作树下覆盖只读上游冻结真源根目录（未设置时，若当前工作树自身已含 `x_b_star_rt.json` 与 `chapter3_rt_adopted_morph_strategies.json` 则取当前工作树根，否则回退主仓库路径；当前工作树输出始终写入本地 `REPO_ROOT/output/`）。
+   - `MA37B_MODEL_DESIGN_ROOT` / `MA37B_SCULPTOR_EXE`：覆盖外部气动/网格数据源根目录与 Sculptor 可执行文件路径。
+3. **节点注册表默认值**：根目录 `cluster_nodes.json`。
 

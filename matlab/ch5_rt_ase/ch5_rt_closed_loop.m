@@ -5,6 +5,7 @@ arguments
     xc (1,8) double {mustBePositive,mustBeFinite}
     options.Filter = []
     options.K = []
+    options.FeedforwardGain (3,2) double = zeros(3,2)
     options.Diagnostics (1,1) logical = true
     options.ModalOnly (1,1) logical = false
 end
@@ -40,9 +41,11 @@ else
 end
 [Af,Bf,Cf,Df] = ssdata(F);
 nf = size(Af,1);
+Kff = options.FeedforwardGain;
 Acl = [Aa-Ba*Df*Ka Ba*Cf; -Bf*Ka Af];
-Bref = [Br; zeros(nf,2)];
+Bref = [Br+Ba*Df*Kff; Bf*Kff];
 Bg = [Bga; zeros(nf,1)];
+commandRefMap = Df*Kff;
 if options.ModalOnly
     cl = struct('A',Acl,'K',K,'F',F,'model',model,'sigma_max',max(real(eig(Acl))), ...
         'modal_open',track_modes(model.A,model.idx.eta,model.frequency_Hz,model.idx.gust), ...
@@ -56,7 +59,7 @@ if isfield(model.idx,'gust') && ~isempty(model.idx.gust)
     L = ss(L.A(keep,keep),L.B(keep,:),L.C(:,keep),L.D);
 end
 if ~options.Diagnostics
-    cl = struct('A',Acl,'K',K,'model',model,'sigma_max',max(real(eig(Acl))));
+    cl = struct('A',Acl,'K',K,'Kff',Kff,'model',model,'sigma_max',max(real(eig(Acl))));
     return
 end
 GM = inf(1,3);
@@ -108,7 +111,9 @@ cl = struct('A',Acl,'Bref',Bref,'Bg',Bg,'K',K,'F',F,'loop',L, ...
     'sigma_max',max(real(eig(Acl))),'modal_open',openModes,'modal_closed',closedModes, ...
     'damping_pass',dampingPass,'damping_threshold',threshold,'low_mach_all_modes_ge_0p005',allModesFloor, ...
     'Ctip',Ctip,'Cwrbm',Cwrbm,'Cacc',Cacc,'DaccGust',DaccGust, ...
-    'Cact',Cact,'Crate',Crate,'model',model,'commandMap',commandMap);
+    'DaccRef',model.Dacc(:,1:3)*commandRefMap, ...
+    'Cact',Cact,'Crate',Crate,'model',model,'commandMap',commandMap, ...
+    'commandRefMap',commandRefMap,'Kff',Kff);
 end
 
 function result = track_modes(A, etaIndex, frequency, gustIndex)

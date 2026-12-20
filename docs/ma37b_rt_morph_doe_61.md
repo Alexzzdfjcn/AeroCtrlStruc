@@ -160,5 +160,5 @@ $tool = 'DOE_Calcu_process/run_ma37b_rt_morph_doe_61.py'
 离线回归使用临时目录与mock，不调用原生求解器或网络。
 
 ```powershell
-& $py -B -X utf8 -m unittest tests.test_ma37b_rt_morph_doe_61 tests.test_ma37b_rt_knee_backsubstitution tests.test_ma37b_rt_base_fixed_opt -v
+& $py -B -X utf8 tests/run_tests.py --all -k ma37b_rt_morph_doe_61 -k ma37b_rt_knee_backsubstitution -k ma37b_rt_base_fixed_opt -v
 ```

@@ -13,17 +13,29 @@ arguments
     options.IMUStation (1,1) string = "imu_fwd"
     options.FastBTT (1,1) logical = false
     options.EvaluateStableMetrics (1,1) logical = false
+    options.CommandShape (1,1) string {mustBeMember(options.CommandShape,["step","pulse"])} = "step"
 end
 % M3's three funnel stages share one candidate; cache only its linear assembly.
-assert(numel(filterParameters)==2 || numel(filterParameters)==4, ...
-    'Ch5RT:FilterParams','filterParameters must have length 2 or 4.');
+assert(any(numel(filterParameters)==[2 4 7]), ...
+    'Ch5RT:FilterParams','filterParameters must have length 2, 4, or 7.');
 persistent cachedKey cachedModel cachedFilter cachedInfo cachedClosed cachedDiagnostics
 key = {reference,packet,label,xc,filterParameters,zeta,options.IMUStation};
 reuse = options.FastBTT && isequal(key,cachedKey);
 if reuse
     model = cachedModel;filterInfo = cachedInfo;
     if options.Stage>1 && ~cachedDiagnostics
-        cl = ch5_rt_closed_loop(model,xc,K=inherited_gain(reference,label),Filter=cachedFilter);
+        if label == "C5b"
+            if isfield(cachedClosed,'controller')
+                cl = ch5_rt_lqg_observer(model,xc,filterParameters,SigmaW=reference.condition.sigma_w_m_s, ...
+                    Controller=cachedClosed.controller,Diagnostics=true);
+            else
+                cl = ch5_rt_lqg_observer(model,xc,filterParameters,SigmaW=reference.condition.sigma_w_m_s,Diagnostics=true);
+            end
+        elseif label == "C5a"
+            cl = ch5_rt_closed_loop(model,xc,Filter=cachedFilter,FeedforwardGain=cachedClosed.Kff);
+        else
+            cl = ch5_rt_closed_loop(model,xc,K=inherited_gain(reference,label),Filter=cachedFilter);
+        end
         cachedClosed = cl;cachedDiagnostics = true;
     else
         cl = cachedClosed;
@@ -37,27 +49,43 @@ gain = [];
 if any(label == ["C1","C2"])
     gain = reference.K;
 end
-if options.FastBTT && any(label == ["C4","C4p"])
-    cl = fast_unfiltered_loop(model,xc);
-else
-    cl = ch5_rt_closed_loop(model,xc,K=gain,Diagnostics=options.Stage>1 || any(label==["C4","C4p"]));
-end
-if label == "C4"
-    [F,filterInfo] = ch5_rt_design_filter(cl.loop,model.frequency_Hz, ...
-        LowpassScale=filterParameters(1),NotchTriggerDB=filterParameters(2),ModalPoles=cl.modal_open.pole);
-    cl = ch5_rt_closed_loop(model,xc,Filter=F,Diagnostics=options.Stage>1);
-elseif label == "C4p"
-    fp = filterParameters(:)';
-    if numel(fp) == 2
-        fp = [fp(1) fp(1) fp(1) fp(2)];
-    end
-    [F,filterInfo] = ch5_rt_design_filter(cl.loop,model.frequency_Hz,Decoupled=true, ...
-        LowpassScale=fp(1),LowpassScaleLat=fp(2),LowpassScaleRud=fp(3), ...
-        NotchTriggerDB=fp(4),ModalPoles=cl.modal_open.pole);
-    cl = ch5_rt_closed_loop(model,xc,Filter=F,Diagnostics=options.Stage>1);
-else
-    filterInfo = struct;
+if label == "C5b"
+    filterInfo = struct('kind','kalman_lqg','params',filterParameters);
     F = [];
+    cl = ch5_rt_lqg_observer(model,xc,filterParameters,SigmaW=reference.condition.sigma_w_m_s, ...
+        Diagnostics=options.Stage>1,ModalOnly=options.Stage==1);
+else
+    if options.FastBTT && any(label == ["C4","C4p","C5a"])
+        cl = fast_unfiltered_loop(model,xc);
+    else
+        cl = ch5_rt_closed_loop(model,xc,K=gain,Diagnostics=options.Stage>1 || any(label==["C4","C4p","C5a"]));
+    end
+    if label == "C4"
+        [F,filterInfo] = ch5_rt_design_filter(cl.loop,model.frequency_Hz, ...
+            LowpassScale=filterParameters(1),NotchTriggerDB=filterParameters(2),ModalPoles=cl.modal_open.pole);
+        cl = ch5_rt_closed_loop(model,xc,Filter=F,Diagnostics=options.Stage>1);
+    elseif label == "C4p"
+        fp = filterParameters(:)';
+        if numel(fp) == 2
+            fp = [fp(1) fp(1) fp(1) fp(2)];
+        end
+        [F,filterInfo] = ch5_rt_design_filter(cl.loop,model.frequency_Hz,Decoupled=true, ...
+            LowpassScale=fp(1),LowpassScaleLat=fp(2),LowpassScaleRud=fp(3), ...
+            NotchTriggerDB=fp(4),ModalPoles=cl.modal_open.pole);
+        cl = ch5_rt_closed_loop(model,xc,Filter=F,Diagnostics=options.Stage>1);
+    elseif label == "C5a"
+        fp = filterParameters(:)';
+        assert(numel(fp) == 7,'Ch5RT:FilterParams','C5a requires 7 filter/feedforward parameters.');
+        [F,filterInfo] = ch5_rt_design_filter(cl.loop,model.frequency_Hz,Decoupled=true,RowNormMIMO=true, ...
+            LowpassScale=fp(1),LowpassScaleLat=fp(2),LowpassScaleRud=fp(3), ...
+            NotchTriggerDB=fp(4),NotchDenominatorZeta=fp(5),NotchPasses=2,ModalPoles=cl.modal_open.pole);
+        Kff = [fp(6)*cl.K(:,1), fp(7)*cl.K(:,6)];
+        filterInfo.feedforward_gamma = fp(6:7);
+        cl = ch5_rt_closed_loop(model,xc,Filter=F,FeedforwardGain=Kff,Diagnostics=options.Stage>1);
+    else
+        filterInfo = struct;
+        F = [];
+    end
 end
 if options.FastBTT
     cachedKey = key;cachedModel = model;cachedFilter = F;cachedInfo = filterInfo;
@@ -67,6 +95,11 @@ end
 result = struct('pass',false,'score',Inf,'label',label,'mach',reference.mach,'zeta_s',zeta, ...
     'weights',xc,'filter_parameters',filterParameters,'imu_station',options.IMUStation, ...
     'failed_gates',{{}},'evaluation_status',"evaluated");
+if isfield(cl,'valid') && ~cl.valid
+    result.failed_gates = {cl.reason};
+    result.evaluation_status = "lqg_invalid";
+    return
+end
 if options.Stage == 1
     result.pass = cl.sigma_max < 0;
     result.score = max(0,cl.sigma_max)+double(~result.pass)*100;
@@ -132,7 +165,7 @@ else
     result.gust = struct('evaluation_status',"nonstationary_unstable_closed_loop");
 end
 if options.FastBTT && ~options.Full && eligible
-    proxy = linear_btt(cl);
+    proxy = linear_btt(cl,options.CommandShape);
     quality = flight_quality(proxy,cl,reference.mach);
     result.J_C = quality.J_Ck;result.flight_quality = quality;
     result.btt_proxy = true;
@@ -156,7 +189,7 @@ if options.Full
     pressure = ch5_rt_scan_pressure(@pressure_growth,Refine=true);
     result.pressure = pressure;
     gates.pressure = pressure.pass_1p44;
-    maneuver = ch5_rt_simulate(cl,Mode="btt");
+    maneuver = ch5_rt_simulate(cl,Mode="btt",CommandShape=options.CommandShape);
     discrete = ch5_rt_simulate(cl,Mode="gust",Uref=reference.condition.U_ref_m_s);
     quality = flight_quality(maneuver,cl,reference.mach);
     result.J_C = quality.J_Ck;
@@ -195,7 +228,11 @@ end
         if any(label == ["C1","C1_opt"])
             mm = static_observer(mm,rp);
         end
-        cc = ch5_rt_closed_loop(mm,xc,K=cl.K,Filter=cl.F,ModalOnly=true);
+        if label == "C5b"
+            cc = ch5_rt_lqg_observer(mm,xc,filterParameters,Controller=cl.controller,ModalOnly=true);
+        else
+            cc = ch5_rt_closed_loop(mm,xc,K=cl.K,Filter=cl.F,ModalOnly=true);
+        end
         growth = [max(real(cc.modal_open.pole)),max(real(cc.modal_closed.pole))];
     end
 end
@@ -216,33 +253,55 @@ keep = setdiff(1:n+2,model.idx.gust);
 base.loop = ss(A(keep,keep),B(keep,:),C(:,keep),zeros(3));
 end
 
-function simulation = linear_btt(cl)
-p = [1 1.5 8 8.5 15];
-if cl.model.mach>=8
-    p = [1 1.5 10.5 11 20];
+function simulation = linear_btt(cl,commandShape)
+isStep = (commandShape == "step");
+if isStep
+    if cl.model.mach>=8
+        p = [1 1.5 10.5 11 15];
+    else
+        p = [1 1.5 8 8.5 10];
+    end
+    t = (0:0.01:p(5))';
+    shape = double(t >= p(1)-1e-12);
+else
+    p = [1 1.5 8 8.5 15];
+    if cl.model.mach>=8
+        p = [1 1.5 10.5 11 20];
+    end
+    t = unique([0:.025:p(5) p])';shape = zeros(size(t));
+    rise = t>=p(1) & t<p(2);hold = t>=p(2) & t<=p(3);fall = t>p(3) & t<p(4);
+    shape(rise) = .5*(1-cos(pi*(t(rise)-p(1))/(p(2)-p(1))));shape(hold) = 1;
+    shape(fall) = .5*(1+cos(pi*(t(fall)-p(3))/(p(4)-p(3))));
 end
-t = unique([0:.025:p(5) p])';shape = zeros(size(t));
-rise = t>=p(1) & t<p(2);hold = t>=p(2) & t<=p(3);fall = t>p(3) & t<p(4);
-shape(rise) = .5*(1-cos(pi*(t(rise)-p(1))/(p(2)-p(1))));shape(hold) = 1;
-shape(fall) = .5*(1+cos(pi*(t(fall)-p(3))/(p(4)-p(3))));
 keep = setdiff(1:size(cl.A,1),cl.model.idx.gust);
 plant = ss(cl.A(keep,keep),cl.Bref(keep,:),eye(numel(keep)),zeros(numel(keep),2));
 cases = cell(2,1);
 for trial = 1:2
     command = zeros(numel(t),2);amplitude = deg2rad([2 5]);command(:,trial) = shape*amplitude(trial);
-    y = lsim(plant,command,t);x = zeros(size(cl.A,1),numel(t));x(keep,:) = y';
-    positions = abs(deg2rad(cl.model.rigid.trim_deg(:))+x(cl.model.idx.act(1:2:6),:));
+    if isStep
+        y = lsim(plant,command,t,[],'zoh');
+    else
+        y = lsim(plant,command,t);
+    end
+    x = zeros(size(cl.A,1),numel(t));x(keep,:) = y';
+    totalRad = deg2rad(cl.model.rigid.trim_deg(:))+x(cl.model.idx.act(1:2:6),:);
+    positions = abs(totalRad);
     rates = abs(x(cl.model.idx.act(2:2:6),:));
-    requested = abs(deg2rad(cl.model.rigid.trim_deg(:))+cl.commandMap*x);
+    if isfield(cl,'commandRefMap') && any(cl.commandRefMap(:) ~= 0)
+        requested = abs(deg2rad(cl.model.rigid.trim_deg(:))+cl.commandMap*x+cl.commandRefMap*command');
+    else
+        requested = abs(deg2rad(cl.model.rigid.trim_deg(:))+cl.commandMap*x);
+    end
     noSaturation = all(positions<=deg2rad([40;20;30])+1e-10,'all') && ...
         all(rates<=deg2rad(60)+1e-10,'all') && all(requested<=deg2rad([40;20;30])+1e-10,'all');
     cases{trial} = struct('time_s',t','state',x,'finite',all(isfinite(x),'all'), ...
         'no_saturation',noSaturation,'actuator_peak_deg',rad2deg(max(positions,[],2)), ...
         'actuator_rate_peak_deg_s',rad2deg(max(rates,[],2)), ...
+        'actuator_deg',rad2deg(totalRad),'trim_deg',cl.model.rigid.trim_deg(:), ...
         'tip_rms_m',max(sqrt(trapz(t,(cl.Ctip*x).^2,2)/t(end))), ...
         'tip_peak_m',max(abs(cl.Ctip*x),[],'all'));
 end
-simulation = struct('cases',{cases},'profile_s',p,'simulation_type',"LINEAR_BTT_PROXY", ...
+simulation = struct('cases',{cases},'profile_s',p,'command_shape',commandShape,'simulation_type',"LINEAR_BTT_PROXY", ...
     'finite',all(cellfun(@(r) r.finite,cases)),'no_saturation',all(cellfun(@(r) r.no_saturation,cases)), ...
     'tip_rms_m',max(cellfun(@(r) r.tip_rms_m,cases)),'tip_peak_m',max(cellfun(@(r) r.tip_peak_m,cases)));
 end
@@ -266,6 +325,7 @@ model.Cacc = model.Cacc+model.acceleration_map*(model.A-before);
 end
 
 function quality = flight_quality(sim,cl,mach)
+isStep = isfield(sim,'command_shape') && string(sim.command_shape) == "step";
 stats = zeros(2,18);
 for trial = 1:2
     h = sim.cases{trial};t = h.time_s;x = h.state;
@@ -273,12 +333,19 @@ for trial = 1:2
     index = 1+5*(trial==2);
     y = x(index,:)/amplitude;
     p = sim.profile_s;
-    command = zeros(size(t));
-    rise = t>=p(1) & t<p(2);hold = t>=p(2) & t<=p(3);fall = t>p(3) & t<p(4);
-    command(rise) = .5*(1-cos(pi*(t(rise)-p(1))/(p(2)-p(1))));
-    command(hold) = 1;
-    command(fall) = .5*(1+cos(pi*(t(fall)-p(3))/(p(4)-p(3))));
-    reached = find(y>=.9 & t>=p(1) & t<=p(3),1);
+    if isStep
+        command = double(t >= p(1)-1e-12);
+        reached = find(y>=.9 & t>=p(1)-1e-12,1);
+        endDev = y(end)-1;
+    else
+        command = zeros(size(t));
+        rise = t>=p(1) & t<p(2);hold = t>=p(2) & t<=p(3);fall = t>p(3) & t<p(4);
+        command(rise) = .5*(1-cos(pi*(t(rise)-p(1))/(p(2)-p(1))));
+        command(hold) = 1;
+        command(fall) = .5*(1+cos(pi*(t(fall)-p(3))/(p(4)-p(3))));
+        reached = find(y>=.9 & t>=p(1) & t<=p(3),1);
+        endDev = y(end);
+    end
     t90 = Inf;
     if ~isempty(reached)
         t90 = t(reached)-p(1);
@@ -297,7 +364,7 @@ for trial = 1:2
     stats(trial,:) = [sqrt(trapz(t,(command-y).^2)/t(end)),peak,min(elevator),max(elevator), ...
         rad2deg(max(abs(x(2,:)))),double(~h.no_saturation),double(h.finite),t90, ...
         max(0,max(y)-1)*100,holdValue,undershoot, ...
-        rad2deg(max(abs(x(6,:)))),y(end)];
+        rad2deg(max(abs(x(6,:)))),endDev];
 end
 design = struct('sigma',cl.sigma_max,'GM_dB',cl.GM_dB,'PM_deg',cl.PM_deg, ...
                 'margin_pass',all(cl.GM_dB>=6) && all(cl.PM_deg>=45) && all(cl.loopStable));
@@ -306,4 +373,11 @@ if mach == .6
     betaLimit = .99;
 end
 quality = rtm_metrics(stats,design,betaLimit,mach);
+if isStep
+    quality.roll_end_value_deg = (stats(2,18)+1)*5;
+    quality.pitch_end_error_pct = abs(stats(1,18))*100;
+    quality.command_shape = "step";
+else
+    quality.command_shape = "pulse";
+end
 end

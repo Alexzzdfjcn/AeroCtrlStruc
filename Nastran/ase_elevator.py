@@ -82,7 +82,8 @@ def box_geometry(model):
         points, elements = card.panel_points_elements()
         for box_id, element in zip(card.box_ids.ravel(), elements):
             corners = points[element]
-            normal = np.cross(corners[1]-corners[0], corners[3]-corners[0])
+            # Exact quad area/normal via diagonals (handles tapered trapezoids symmetrically).
+            normal = 0.5 * np.cross(corners[2]-corners[0], corners[3]-corners[1])
             area = float(np.linalg.norm(normal))
             if not area > 0:
                 raise ValueError(f'Degenerate aerodynamic box {box_id}.')

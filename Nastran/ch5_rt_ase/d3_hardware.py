@@ -388,23 +388,26 @@ def postprocess(config,case,subdivision,machs):
 
 
 def fit(config,case,subdivision):
-    from Nastran.ch5_rt_ase.m2_fit import fit_case,finalize_case
+    from Nastran.ch5_rt_ase.m2_fit import RFACacheError,fit_case,finalize_case
     from Nastran.ch5_rt_ase.native_checks import rfa_native_pk,piston_pk_check,validate_replay
     cfg=local_config(config,case);rows=[]
     for mach in (.6,1.4,4.,8.,12.):
         leaf=(f'gaf_sub{subdivision}_Ma' if mach<=4 else 'piston_Ma')+str(mach).replace('.','p')
         directory=case/leaf;row=dict(mach=mach,status='MISSING_GAF');rows.append(row)
         if not (directory/'physical_gaf.npz').is_file():continue
-        hold=fit_case(directory,True,cfg);row.update(holdout=hold['status'],status='HOLDOUT_FAIL')
-        if hold['holdout_score']>1:continue
-        final=finalize_case(cfg,directory);row.update(final_blind=final['status'],status='FINAL_BLIND_FAIL')
-        if final['status']!='PASS':continue
-        if mach<=4:
-            replay=case/f'pk_sweep_sub{subdivision}_Ma{str(mach).replace(".","p")}'
-            if not (replay/'main_sol145.f06').is_file():row['status']='PENDING_NATIVE_PK';continue
-            validate_replay(cfg,replay);pk=rfa_native_pk(cfg,directory,subdivision)
-        else:pk=piston_pk_check(cfg,directory)
-        row.update(pk=pk['status'],status=pk['status'])
+        try:
+            hold=fit_case(directory,True,cfg);row.update(holdout=hold['status'],status='HOLDOUT_FAIL')
+            if hold.get('status')!='HOLDOUT_PASS_PENDING_FINAL_BLIND' or hold['holdout_score']>1:continue
+            final=finalize_case(cfg,directory);row.update(final_blind=final['status'],status='FINAL_BLIND_FAIL')
+            if final['status']!='PASS':continue
+            if mach<=4:
+                replay=case/f'pk_sweep_sub{subdivision}_Ma{str(mach).replace(".","p")}'
+                if not (replay/'main_sol145.f06').is_file():row['status']='PENDING_NATIVE_PK';continue
+                validate_replay(cfg,replay);pk=rfa_native_pk(cfg,directory,subdivision)
+            else:pk=piston_pk_check(cfg,directory)
+            row.update(pk=pk['status'],status=pk['status'])
+        except RFACacheError as err:
+            row.update(status=err.cache_status,reason=err.reason)
     result=dict(status='PASS' if all(r['status']=='PASS' for r in rows) else 'INCOMPLETE_OR_FAILED',subdivision=subdivision,conditions=rows)
     write_json(case/'results_analysis'/f'm3_rfa_pk_summary_sub{subdivision}.json',result)
     write_json(case/'results_analysis/m3_rfa_pk_summary.json',result)

@@ -8,7 +8,19 @@ end
 assert(isequal(size(loop),[3 3]));
 frequency = sort(frequency);
 band = 2*pi*[.85*frequency(1) 1.15*frequency(end)];
-allPoles = [modalPoles; pole(loop)];
+useSchur = isempty(loop.E);
+if useSchur
+    [Aloop,Bloop,Cloop,Dloop] = ssdata(loop);
+    [Uloop,Tloop] = schur(Aloop,'complex');
+    Bt = Uloop'*Bloop;
+    Ct = Cloop*Uloop;
+    InLoop = eye(size(Tloop,1));
+    utOpts = struct('UT',true);
+    loopPoles = diag(Tloop);
+else
+    loopPoles = pole(loop);
+end
+allPoles = [modalPoles; loopPoles];
 allPoles = allPoles(imag(allPoles) >= .95*band(1) & imag(allPoles) <= 1.05*band(2));
 % Keep only lightly damped poles in the elastic band and deduplicate near-identical centers.
 rawCenters = [2*pi*frequency; imag(allPoles)];
@@ -68,12 +80,23 @@ result = struct('L_peak_el_dB',20*log10(peak(1)), ...
     'mode_peak_rad_s',modeFrequency,'sample_rad_s',grid,'sample_values',value);
 
     function values = evaluate(w)
-        response = freqresp(loop,w);
         nw = numel(w);
+        if useSchur
+            response = zeros(3,3,nw);
+            for k = 1:nw
+                response(:,:,k) = eval_single(w(k));
+            end
+        else
+            response = freqresp(loop,w);
+        end
         values = zeros(nw,4);
         others = [2 3; 1 3; 1 2];
         for k = 1:nw
             R = response(:,:,k);
+            if any(~isfinite(R),'all')
+                values(k,:) = Inf;
+                continue
+            end
             values(k,1) = max(svd(R));
             for ch = 1:3
                 o = others(ch,:);
@@ -89,8 +112,21 @@ result = struct('L_peak_el_dB',20*log10(peak(1)), ...
         end
     end
 
+    function R = eval_single(wk)
+        M = 1i*wk*InLoop-Tloop;
+        R = Ct*linsolve(M,Bt,utOpts)+Dloop;
+    end
+
     function score = metric_value(w,metric)
-        R = freqresp(loop,w);
+        if useSchur
+            R = eval_single(w);
+        else
+            R = freqresp(loop,w);
+        end
+        if any(~isfinite(R),'all')
+            score = Inf;
+            return
+        end
         if metric == 1
             score = max(svd(R));
         else

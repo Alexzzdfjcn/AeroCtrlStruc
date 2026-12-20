@@ -104,11 +104,11 @@ for index = 1:numel(options.Candidates)
             if ~resumed
                 clock = tic;
                 evaluator = @(x,f,s) ch5_rt_case_evaluate(ref,packet,"C4",x,f,zeta,stress, ...
-                    Stage=s,FastBTT=true,IMUStation="imu_fwd");
+                    Stage=s,FastBTT=true,IMUStation="imu_fwd",CommandShape="pulse");
                 tuning = ch5_rt_retune_xc(evaluator,ref.weights,Budget=options.Budget,Filter=true,Mode=options.Mode);
                 searchElapsed = toc(clock);
                 result = ch5_rt_case_evaluate(ref,packet,"C4",tuning.best.weights,tuning.best.filter,zeta,stress, ...
-                    Full=options.Subdivision==7,FastBTT=true,IMUStation="imu_fwd");
+                    Full=options.Subdivision==7,FastBTT=true,IMUStation="imu_fwd",CommandShape="pulse");
                 result.tuning = tuning;result.elapsed_s = toc(clock);
                 result.search_elapsed_s = searchElapsed;
                 result.runtime_target_met = result.elapsed_s<120;
@@ -142,9 +142,9 @@ for index = 1:numel(options.Candidates)
             end
             if ~resumed
                 if options.Subdivision==7
-                    result = ch5_rt_case_evaluate(ref,packet,"C2",ref.weights,[1 -6],0,stress,Full=true,IMUStation="imu_fwd");
+                    result = ch5_rt_case_evaluate(ref,packet,"C2",ref.weights,[1 -6],0,stress,Full=true,IMUStation="imu_fwd",CommandShape="pulse");
                 else
-                    result = ch5_rt_case_evaluate(ref,packet,"C2",ref.weights,[1 -6],0,stress,Stage=2,IMUStation="imu_fwd");
+                    result = ch5_rt_case_evaluate(ref,packet,"C2",ref.weights,[1 -6],0,stress,Stage=2,IMUStation="imu_fwd",CommandShape="pulse");
                 end
                 result = hardware_gates(result,native,k);save(path,'result','provenance','-v7.3');
             end

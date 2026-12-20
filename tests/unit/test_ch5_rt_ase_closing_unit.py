@@ -16,6 +16,12 @@ from Nastran.ch5_rt_ase.ch5_synthesis import (
     render_figures,
     render_report_md,
 )
+from Nastran.ch5_rt_ase.thermal_modulus_sweep import (
+    REDUCTION_GRID,
+    build_ch4_stress_linkage,
+    run_postprocess,
+    scale_thermal_modulus_parameters,
+)
 
 
 class ClosingDiagnosticsTests(unittest.TestCase):

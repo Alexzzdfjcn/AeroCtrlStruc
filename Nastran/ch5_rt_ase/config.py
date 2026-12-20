@@ -1,8 +1,9 @@
 """Frozen Chapter 5 configuration and write-boundary checks."""
 from __future__ import annotations
 
-import json
+import importlib
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -55,6 +56,8 @@ def chapter4_module(config, name):
     key = 'Nastran.' + name
     if key in sys.modules:
         return sys.modules[key]
+    if Path(config['ch4_root']).resolve() == ROOT:
+        return importlib.import_module(key)
     if name != 'ch4_config':
         chapter4_module(config, 'ch4_config')
     if name == 'ch4_aero_static':

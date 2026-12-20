@@ -19,6 +19,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 import run_ma37b_rt_knee_backsubstitution as base
 import run_ma37b_rt_morph_doe_61 as doe
+from Nastran.rt_common.cluster import get_node_spec, open_ssh_client
 
 PROJECT = HERE.parent
 ROOT = doe.DATA/'MA37B_RT_Morph_Knee_Backsub_Validation'
@@ -29,12 +30,22 @@ MATLAB = Path('D:/Program Files/MATLAB/R2026b/bin/matlab.exe')
 LIMIT_FIELDS = ['node', 'worker', 'worker_id', 'worker_process', 'case_id', 'geometry_id', 'mach', 'state',
                 'iteration', 'status', 'max_scaled_residual', 'max_coefficient_range',
                 'min_courant', 'max_courant', 'stop_reason', 'monitor_request_iteration']
-REMOTE = '/home/panx/Documents/MA37B_RT_Morph_Knee_Backsub_Fluent_60cases'
+_DEFAULT_REMOTE = get_node_spec('3389')['remote_roots']['fluent_morph_knee']
+REMOTE = _DEFAULT_REMOTE
 ADOPTED = PROJECT/'output/MA37B_RT_Morph_Ch3_AeroCtrl_CoOpt/results_analysis/chapter3_rt_adopted_morph_strategies.json'
 PARAMETERS = doe.PARAMETERS
 FLIGHTS = base.FLIGHTS
-NODES = {n: dict(fluent_bin=doe.NODES[n]['fluent_bin']) for n in ('3389', '6001', '6002')}
+NODES = {
+    n: dict(fluent_bin=doe.NODES[n]['fluent_bin'], remote_root=get_node_spec(n)['remote_roots']['fluent_morph_knee'])
+    for n in ('3389', '6001', '6002')
+}
 NODES['6002']['license_server'] = doe.NODES['6002']['license_server']
+
+
+def node_remote_root(node):
+    if REMOTE != _DEFAULT_REMOTE:
+        return REMOTE
+    return NODES[str(node)]['remote_root']
 ASSIGNMENT = {'3389': [(64, ((1, .6), (1, 4.), (1, 12.))),
                        (64, ((1, 1.4), (3, 1.4), (1, 8.)))],
               '6001': [(44, ((2, .6), (4, 4.)))],
@@ -132,7 +143,7 @@ def split_manifest(cases):
             queues.append(dict(worker=i, name='worker_'+node+'_'+chr(97+i), nproc=cores, case_ids=ids))
             assigned.extend(ids)
         selected = [c for c in cases if c['case_id'] in {v for q in queues for v in q['case_ids']}]
-        nodes[node] = dict(**NODES[node], remote_root=REMOTE, cases=len(selected), workers=queues,
+        nodes[node] = dict(**NODES[node], cases=len(selected), workers=queues,
             geometry_ids=sorted({c['geometry_id'] for c in selected}), meshes=sorted({c['mesh'] for c in selected}))
         require(len(nodes[node]['meshes']) == 8, '各节点应上传8份网格')
     require(len(assigned) == len(set(assigned)) == 60, '工况重复或遗漏')
@@ -307,16 +318,11 @@ def matlab(command):
 
 def connection(node):
     # 从HKCU用户环境读取；不回退到进程或系统环境。
-    import paramiko
     host, port, user, secret = [doe.user_env(n) for n in
         ('MA37B_HOST_'+node, 'MA37B_PORT_'+node, 'MA37B_USER_'+node, 'MA37B_SSH_PASSWORD')]
     require(all((host, port, user, secret)), 'Windows用户SSH环境变量缺失，节点'+node)
-    client = paramiko.SSHClient()
-    client.load_system_host_keys()
-    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-    client.connect(host, port=int(port), username=user, password=secret, timeout=30,
-                   allow_agent=False, look_for_keys=False)
-    return client
+    return open_ssh_client({'host': host, 'port': int(port), 'username': user},
+                           password=secret, host_key_policy='auto', timeout=30, keepalive=0)
 
 
 def remote_python(client, code):
@@ -382,7 +388,7 @@ for name,s in states.items():
 print(json.dumps(dict(node=%r,sampled_utc=time.strftime('%%Y-%%m-%%dT%%H:%%M:%%SZ',time.gmtime()),
  rows=[{k:v.get(k) for k in ('case_id','geometry_id','mach','state','status','iteration','max_scaled_residual',
  'max_coefficient_range','min_courant','max_courant','stop_reason','monitor_request_iteration')} for v in rows],workers=active,processes=processes)))
-''' % (REMOTE, node)
+''' % (node_remote_root(node), node)
     return json.loads(remote_python(client, code))
 
 
@@ -420,7 +426,7 @@ cores=os.cpu_count(); idle=cores*(after[1]-before[1])/(after[0]-before[0])
 print(json.dumps(dict(cores=cores,idle_cores=idle,disk_free=shutil.disk_usage(str(r.parent)).free,
  executable=os.access(%r,os.X_OK),other_fluent_jobs=jobs,conflicting_jobs=conflicting,
  existing=r.exists() and any(r.iterdir()))))
-''' % (REMOTE, doe.user_env('MA37B_USER_'+node), plan['spec']['fluent_bin'])
+''' % (node_remote_root(node), doe.user_env('MA37B_USER_'+node), plan['spec']['fluent_bin'])
     probe = json.loads(remote_python(client, code))
     required = sum(w['nproc'] for w in plan['spec']['workers'])
     require(probe['executable'], 'Fluent24.1不可执行，节点'+node)
@@ -432,16 +438,17 @@ print(json.dumps(dict(cores=cores,idle_cores=idle,disk_free=shutil.disk_usage(st
 
 def upload_node(client, node, plan, existing):
     import hashlib
+    remote_root = node_remote_root(node)
     manifest_bytes = p.base.json_bytes(plan['manifest'])
     with client.open_sftp() as sftp:
         if existing:
-            with sftp.open(REMOTE+'/cases_manifest.json', 'rb') as stream:
+            with sftp.open(remote_root+'/cases_manifest.json', 'rb') as stream:
                 require(stream.read() == manifest_bytes, '远端非空目录输入不一致')
-        base.deploy.mkdirs(sftp, REMOTE)
-        with sftp.open(REMOTE+'/cases_manifest.json', 'wb') as stream:
+        base.deploy.mkdirs(sftp, remote_root)
+        with sftp.open(remote_root+'/cases_manifest.json', 'wb') as stream:
             stream.write(manifest_bytes)
         for relative in plan['files']:
-            target = REMOTE+'/'+relative
+            target = remote_root+'/'+relative
             base.deploy.mkdirs(sftp, target.rsplit('/', 1)[0])
             try:
                 present = sftp.stat(target).st_size == (FLUENT/relative).stat().st_size
@@ -460,9 +467,9 @@ for f,v in expected.items():
   for chunk in iter(lambda:s.read(1024*1024),b''):h.update(chunk)
  assert p.stat().st_size==v['size'] and h.hexdigest()==v['sha256'],f
 print(json.dumps(dict(files=len(expected),sha256='PASS',size='PASS')))
-''' % (REMOTE, expected)
+''' % (remote_root, expected)
     checked = json.loads(remote_python(client, code))
-    log = base.deploy.execute(client, 'cd '+shlex.quote(REMOTE)+' && python3 -B run_fluent_batch.py --all-mach --check')
+    log = base.deploy.execute(client, 'cd '+shlex.quote(remote_root)+' && python3 -B run_fluent_batch.py --all-mach --check')
     (ANALYSIS/('remote_check_'+node+'.log')).write_text(log, encoding='utf-8')
     save(ANALYSIS/('remote_upload_'+node+'.json'), dict(node=node, cases=plan['spec']['cases'],
         meshes=len(plan['spec']['meshes']), **checked))
@@ -484,11 +491,12 @@ def deploy():
         for node, plan in plans.items():
             client = clients[node]
             checked = upload_node(client, node, plan, probes[node]['existing'])
+            remote_root = node_remote_root(node)
             commands = []
             for w in plan['spec']['workers']:
-                command = 'nohup python3 -u '+shlex.quote(REMOTE+'/run_ma37b_rt_node_worker.py')+' --node '+node+' --worker '+str(w['worker'])
-                commands.append(command+' < /dev/null > '+shlex.quote(REMOTE+'/results_analysis/'+w['name']+'.log')+' 2>&1 & echo $!')
-            prefix = 'cd '+shlex.quote(REMOTE)+'\nunset MA37B_SSH_PASSWORD\nexport FLUENT_BIN='+shlex.quote(plan['spec']['fluent_bin'])+'\nmkdir -p results_analysis\n'
+                command = 'nohup python3 -u '+shlex.quote(remote_root+'/run_ma37b_rt_node_worker.py')+' --node '+node+' --worker '+str(w['worker'])
+                commands.append(command+' < /dev/null > '+shlex.quote(remote_root+'/results_analysis/'+w['name']+'.log')+' 2>&1 & echo $!')
+            prefix = 'cd '+shlex.quote(remote_root)+'\nunset MA37B_SSH_PASSWORD\nexport FLUENT_BIN='+shlex.quote(plan['spec']['fluent_bin'])+'\nmkdir -p results_analysis\n'
             prefix += 'export PATH='+shlex.quote(plan['spec']['fluent_bin'].rsplit('/', 1)[0])+':"$PATH"\n'
             if plan['spec'].get('license_server'):
                 prefix += 'export ANSYSLMD_LICENSE_FILE='+shlex.quote(plan['spec']['license_server'])+'\n'
@@ -560,6 +568,7 @@ def collect():
     write_csv(ANALYSIS/'iteration_limit_cases_by_node.csv', [], fields)
     save(ANALYSIS/'collection_summary.json', dict(validated=False, iteration_limit_cases=[], transfers=[]))
     for node in NODES:
+        remote_root = node_remote_root(node)
         client = connection(node)
         try:
             code = '''import pathlib,os,sys,json,hashlib
@@ -571,7 +580,7 @@ for p in (r/'results_analysis').iterdir():
  if p.name.startswith(%r) and p.suffix in ('.csv','.json'):
   files.append(dict(name=p.name,size=p.stat().st_size,sha256=hashlib.sha256(p.read_bytes()).hexdigest()))
 print(json.dumps(files))
-''' % (REMOTE, FLUENT.name+'_')
+''' % (remote_root, FLUENT.name+'_')
             files = json.loads(remote_python(client, code).splitlines()[-1])
             require(files, '节点缺少轻量汇总')
             target = ANALYSIS/('node_'+node)
@@ -581,7 +590,7 @@ print(json.dumps(files))
                     name = f['name']
                     require(Path(name).name == name and Path(name).suffix in ('.csv', '.json'), '禁止下载非CSV/JSON')
                     path = target/name
-                    sftp.get(REMOTE+'/results_analysis/'+name, str(path))
+                    sftp.get(remote_root+'/results_analysis/'+name, str(path))
                     require(path.stat().st_size == f['size'] and base.sha(path) == f['sha256'], '下载校验失败')
                     transfers.append(dict(node=node, **f))
             node_cases = [c for c in read(FLUENT/'cases_manifest.json')['cases'] if c['case_id'] in

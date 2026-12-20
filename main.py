@@ -127,48 +127,21 @@ def _load_input_datasets(
 
 @output_entry
 def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> BuildResult:
-    if config.analysis_solution == 'current_structure_15km_ase':
-        from Nastran.current_structure_flight import run_flight
-        return run_flight(config, run_requested=run_sol144)
-    if config.analysis_solution == 'skin_geometry_low_modes_sol103':
-        from Nastran.skin_geometry_low_modes_sol103 import run_geometry_low_modes
-        return run_geometry_low_modes(config, run_requested=run_sol144)
-    if config.analysis_solution == 'skin_bending_regularization_sol103':
-        from Nastran.skin_bending_regularization import run_regularization
-        return run_regularization(config, run_requested=run_sol144)
-    if config.analysis_solution == 'skin_flange_connection_revision':
-        from Nastran.skin_flange_sol103 import run_revision
-        return run_revision(config, run_requested=run_sol144)
     if config.analysis_solution == 'equivalent_plate_structure':
         from Nastran.equivalent_plate_structure import run_equivalent
         return run_equivalent(config, run_requested=run_sol144)
     if config.analysis_solution == 'beam_plate_concept_sol103':
         from Nastran.beam_plate_concept import run_concept
         return run_concept(config, run_requested=run_sol144)
-    if config.analysis_solution == 'ase_ma4_1g_rigid_root_diagnostic':
-        from Nastran.ase_ma4_1g_rigid_root_diagnostic import run_diagnostic
-        return run_diagnostic(config, run_requested=run_sol144)
-    if config.analysis_solution == 'ase_ma4_1g_pole_repair':
-        from Nastran.ase_ma4_1g_pole_repair import run_repair
-        return run_repair(config, run_requested=run_sol144)
-    if config.analysis_solution == 'ase_ma4_1g_trim':
-        from Nastran.ase_ma4_1g_trim import run_ase
-        return run_ase(config, run_requested=run_sol144)
     if config.analysis_solution == 'stage1_wide_mach_pathfinding':
         from Nastran.stage1_wide_mach_pathfinding import run_pathfinding
         return run_pathfinding(config, run_requested=run_sol144)
-    if config.analysis_solution == 'internal_plate_revision':
-        from Nastran.internal_plate_revision import run_revision
-        return run_revision(config, run_requested=run_sol144)
     if config.analysis_solution == 'shell_thickness_revision':
         from Nastran.shell_thickness_revision import run_revision
         return run_revision(config, run_requested=run_sol144)
     if config.analysis_solution == 'sol145_current_flutter':
         from Nastran.current_flutter import run_current_flutter
         return run_current_flutter(config, run_requested=run_sol144)
-    if config.analysis_solution == 'sol144_cbaero_hybrid':
-        from Nastran.cbaero_hybrid import run_hybrid
-        return run_hybrid(config, run_requested=run_sol144)
     if config.analysis_solution == 'shell_wingbox_stiffness_sensitivity':
         from Nastran.shell_wingbox_sensitivity import run_sensitivity
         return run_sensitivity(config, run_requested=run_sol144)
@@ -187,27 +160,6 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
     if config.analysis_solution in {'sol145_flutter_speed', 'sol145_flutter_sensitivity'}:
         from Nastran.flutter_speed import run_speed_search
         return run_speed_search(config, run_requested=run_sol144)
-    if config.analysis_solution == 'ase_stability_evaluation':
-        from Nastran.ase_stability import run_stability_evaluation
-        return run_stability_evaluation(config)
-    if config.analysis_solution == 'ase_elastic_minimum_state':
-        from Nastran.ase_minimum_state import run_minimum_state
-        return run_minimum_state(config, run_requested=run_sol144)
-    if config.analysis_solution == 'ase_elastic_state_space':
-        from Nastran.ase_elastic import run_elastic_state_space
-        return run_elastic_state_space(config)
-    if config.analysis_solution == 'ase_native_low_k_validation':
-        from Nastran.native_low_k import run_low_k_validation
-        return run_low_k_validation(config, run_requested=run_sol144)
-    if config.analysis_solution == 'ase_rfa_weighted_validation':
-        from Nastran.ase_rfa_weighted import run_weighted_validation
-        return run_weighted_validation(config)
-    if config.analysis_solution == 'ase_rfa_refinement':
-        from Nastran.ase_rfa_refinement import run_refinement
-        return run_refinement(config, run_requested=run_sol144)
-    if config.analysis_solution == 'ase_rfa_validation':
-        from Nastran.ase_rfa_validation import run_rfa_validation
-        return run_rfa_validation(config)
     if config.analysis_solution == 'ase_state_space':
         from Nastran.ase_state_space import run_state_space
         return run_state_space(config)
@@ -239,9 +191,6 @@ def run_case_from_config(config: ProjectConfig, *, run_sol144: bool = False) -> 
             if config.analysis_solution == 'ase_elevator_coupling':
                 from Nastran.ase_elevator import run_elevator_coupling
                 return run_elevator_coupling(config, run_requested=run_sol144)
-            if config.analysis_solution == 'sol145_benchmark':
-                from Nastran.flutter_benchmark import run_benchmark
-                return run_benchmark(config, run_requested=run_sol144)
             if config.analysis_solution == 'sol145_soft_verification':
                 from Nastran.flutter_verification import run_soft_verification
                 result = run_soft_verification(config, run_case_from_config, run_requested=run_sol144)
@@ -1064,24 +1013,9 @@ def run_case(
     solution: str | None = None,
     postprocess_only: bool = False,
 ) -> BuildResult:
-    config = ProjectConfig.from_json(config_path)
+    config = ProjectConfig.from_json(config_path, validate=(solution is None))
     _apply_solution_override(config, solution)
     if postprocess_only:
-        if config.analysis_solution == 'ase_ma4_1g_rigid_root_diagnostic':
-            if run_sol144:
-                raise ValueError('--postprocess-only and --run are mutually exclusive.')
-            from Nastran.ase_ma4_1g_rigid_root_diagnostic import run_diagnostic
-            return run_diagnostic(config, postprocess_only=True)
-        if config.analysis_solution == 'ase_ma4_1g_pole_repair':
-            if run_sol144:
-                raise ValueError('--postprocess-only and --run are mutually exclusive.')
-            from Nastran.ase_ma4_1g_pole_repair import run_repair
-            return run_repair(config, postprocess_only=True)
-        if config.analysis_solution == 'ase_ma4_1g_trim':
-            if run_sol144:
-                raise ValueError('--postprocess-only and --run are mutually exclusive.')
-            from Nastran.ase_ma4_1g_trim import run_ase
-            return run_ase(config, postprocess_only=True)
         if (config.analysis_solution == 'sol145_current_flutter' and
                 config.sol145_current_flutter.get('flight_path_mode') == 'fixed_mach_qscan'):
             if run_sol144:
@@ -1093,27 +1027,21 @@ def run_case(
                 raise ValueError('--postprocess-only and --run are mutually exclusive.')
             from Nastran.stage1_wide_mach_pathfinding import run_pathfinding
             return run_pathfinding(config, postprocess_only=True)
-        if run_sol144 or config.analysis_solution != 'sol144_cbaero_hybrid':
-            raise ValueError('--postprocess-only requires sol144_cbaero_hybrid without --run.')
-        from Nastran.cbaero_hybrid_postprocess import load_previous, postprocess_hybrid
-        previous = load_previous(config)
-        return postprocess_hybrid(config, previous, run_requested=False)
+        raise ValueError('--postprocess-only requires stage1_wide_mach_pathfinding or fixed_mach_qscan without --run.')
     return run_case_from_config(config, run_sol144=run_sol144)
 
 
-def print_case_summary(config_path: str | Path, result: BuildResult) -> None:
-    config = ProjectConfig.from_json(config_path)
+def print_case_summary(
+    config_path: str | Path,
+    result: BuildResult,
+    *,
+    solution: str | None = None,
+) -> None:
+    config = ProjectConfig.from_json(config_path, validate=(solution is None))
+    if solution is not None:
+        _apply_solution_override(config, solution)
     print(f"Config: {Path(config_path).resolve()}")
     if isinstance(result, dict):
-        if result.get('label') in ('ASE_MA4_1G_TRIM', 'ASE_MA4_1G_POLE_REPAIR', 'ASE_MA4_1G_RIGID_ROOT_DIAGNOSTIC'):
-            for name in ('status', 'trim_numerical_status', 'ASE_STATE_SPACE_VALIDATED', 'solver_calls',
-                         'reused_native', 'final_case', 'final_directory', 'error'):
-                if name in result:
-                    print(f'  {name}: {result[name]}')
-            if result.get('ase'):
-                print(f'  ase_status: {result["ase"].get("status")}')
-                print(f'  rfa_fit_status: {result["ase"].get("rfa_fit_status")}')
-            return
         if result.get('label') in ('STAGE1_WIDE_MACH_PATHFINDING', 'CURRENT_MA4_PRESSURE_SCAN', 'CURRENT_MA3_PRESSURE_SCAN'):
             for name in ('status', 'audit_status', 'source_numerical_status', 'solver_calls',
                          'reused_native_cases', 'reused_pressure_points', 'gate1_status', 'numerical_status',
@@ -1121,7 +1049,7 @@ def print_case_summary(config_path: str | Path, result: BuildResult) -> None:
                 if name in result:
                     print(f'  {name}: {result[name]}')
             return
-        if result.get('label') in ('SHELL_THICKNESS_REVISION', 'INTERNAL_PLATE_REVISION', 'SKINLESS_MASS_RETAINED_SOL103', 'BEAM_PLATE_CONCEPT_SOL103', 'EQUIVALENT_PLATE_STRUCTURE'):
+        if result.get('label') in ('SHELL_THICKNESS_REVISION', 'BEAM_PLATE_CONCEPT_SOL103', 'EQUIVALENT_PLATE_STRUCTURE'):
             for name in ('status', 'numerical_status', 'elevator_status', 'final_case', 'final_directory', 'error'):
                 if name in result:
                     print(f'  {name}: {result[name]}')
@@ -1183,10 +1111,10 @@ def _parse_args() -> argparse.Namespace:
         help="Generate BDF files and run the enabled Nastran structural solution.",
     )
     execution.add_argument('--postprocess-only', action='store_true',
-        help='Read existing hybrid, Stage-1 or fixed-Mach pressure-scan results without generating native inputs or running solvers.')
+        help='Read existing Stage-1 or fixed-Mach pressure-scan results without generating native inputs or running solvers.')
     parser.add_argument(
         "--solution",
-        choices=("current_structure_15km_ase", "skin_geometry_low_modes_sol103", "skin_bending_regularization_sol103", "skin_flange_connection_revision", "equivalent_plate_structure", "beam_plate_concept_sol103", "ase_ma4_1g_rigid_root_diagnostic", "ase_ma4_1g_pole_repair", "ase_ma4_1g_trim", "stage1_wide_mach_pathfinding", "internal_plate_revision", "shell_thickness_revision", "sol145_current_flutter", "sol145_flutter_speed", "sol145_flutter_sensitivity", "sol101", "sol103", "sol144", "sol145", "sol103_then_sol144", "sol103_then_sol145", "sol145_soft_verification", "sol145_benchmark", "sol145_rigid_elastic_validation", "sol145_aero_mesh_convergence", "ase_elevator_coupling", "ase_elevator_actuator", "ase_longitudinal_feedback", "ase_single_point_validation", "ase_state_space", "ase_rfa_validation", "ase_rfa_refinement", "ase_rfa_weighted_validation", "ase_native_low_k_validation", "ase_elastic_state_space", "ase_elastic_minimum_state", "ase_stability_evaluation", "structural_stiffness_verification", "sol103_shell_wingbox", "sol144_shell_wingbox", "sol101_shell_wingbox_stiffness", "shell_wingbox_stiffness_sensitivity", "sol144_cbaero_hybrid"),
+        choices=("equivalent_plate_structure", "beam_plate_concept_sol103", "stage1_wide_mach_pathfinding", "shell_thickness_revision", "sol145_current_flutter", "sol145_flutter_speed", "sol145_flutter_sensitivity", "sol101", "sol103", "sol144", "sol145", "sol103_then_sol144", "sol103_then_sol145", "sol145_soft_verification", "sol145_rigid_elastic_validation", "sol145_aero_mesh_convergence", "ase_elevator_coupling", "ase_elevator_actuator", "ase_longitudinal_feedback", "ase_single_point_validation", "ase_state_space", "structural_stiffness_verification", "sol103_shell_wingbox", "sol144_shell_wingbox", "sol101_shell_wingbox_stiffness", "shell_wingbox_stiffness_sensitivity"),
         default=None,
         help="Override the structural solution enabled by the configuration file.",
     )
@@ -1197,7 +1125,7 @@ def main() -> None:
     args = _parse_args()
     result = run_case(args.config, run_sol144=args.run, solution=args.solution,
                       postprocess_only=args.postprocess_only)
-    print_case_summary(args.config, result)
+    print_case_summary(args.config, result, solution=args.solution)
     if (isinstance(result, dict) and result.get('label') in {'BEAM_PLATE_CONCEPT_SOL103', 'EQUIVALENT_PLATE_STRUCTURE'}
             and result.get('status') not in {'PASS', 'PREPARED_NOT_RUN', 'PREPARED_REFERENCE_NOT_RUN'}):
         raise SystemExit(2)

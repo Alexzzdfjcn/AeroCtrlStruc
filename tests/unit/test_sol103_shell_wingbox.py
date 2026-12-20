@@ -13,7 +13,7 @@ from Nastran.sol103_shell_wingbox import (REMOVED_ROLES, classify_modes, compare
     invariant_audit, mass_checks, rigid_residuals, run_screening, shape_diagnostics)
 from Nastran.structure_native import _write_modal
 from Nastran.structure_sections import prepare_structures
-from tests.test_structure_sections import cube_surface
+from tests.unit.test_structure_sections import cube_surface
 
 
 class ShellWingboxTests(unittest.TestCase):

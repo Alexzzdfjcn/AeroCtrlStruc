@@ -7,9 +7,16 @@ arguments
     options.Uref (1,1) double {mustBeNonnegative} = 0
     options.Dt (1,1) double {mustBePositive} = .01
     options.RelativeTolerance (1,1) double {mustBePositive} = 1e-6
+    options.CommandShape (1,1) string {mustBeMember(options.CommandShape,["step","pulse"])} = "step"
 end
 assert(isfield(cl.model.rigid,'rhs'), 'Ch5RT:Nonlinear', 'Supply the actual three-control nonlinear rigid RHS.');
-if cl.model.mach >= 8
+if options.Mode == "btt" && options.CommandShape == "step"
+    if cl.model.mach >= 8
+        profile = [1 1.5 10.5 11 15];
+    else
+        profile = [1 1.5 8 8.5 10];
+    end
+elseif cl.model.mach >= 8
     profile = [1 1.5 10.5 11 20];
 else
     profile = [1 1.5 8 8.5 15];
@@ -30,7 +37,7 @@ for j = 1:count
         cases{j} = integrate_case(0,j);
     end
 end
-result = struct('cases',{cases},'profile_s',profile,'gradients_m',gradients, ...
+result = struct('cases',{cases},'profile_s',profile,'command_shape',options.CommandShape,'gradients_m',gradients, ...
     'finite',all(cellfun(@(c) c.finite,cases)), ...
     'no_saturation',all(cellfun(@(c) c.no_saturation,cases)), ...
     'tip_rms_m',max(cellfun(@(c) c.tip_rms_m,cases)), ...
@@ -58,6 +65,12 @@ result = struct('cases',{cases},'profile_s',profile,'gradients_m',gradients, ...
         BrefAct = cl.Bref(active,:);
         BgAct = cl.Bg(active,:);
         cmdMapAct = cl.commandMap(:,active);
+        hasCmdRef = isfield(cl,'commandRefMap') && any(cl.commandRefMap(:) ~= 0);
+        if hasCmdRef
+            cmdRefMap = cl.commandRefMap;
+        else
+            cmdRefMap = zeros(3,2);
+        end
         CtipAct = cl.Ctip(:,active);
         CwrbmAct = cl.Cwrbm(:,active);
         CaccAct = cl.Cacc(:,active);
@@ -80,6 +93,10 @@ result = struct('cases',{cases},'profile_s',profile,'gradients_m',gradients, ...
         rigidRhs = rigid.rhs;
         amplitude = deg2rad([2;5]);
         speed = cl.model.speed;
+        hasDaccRef = isfield(cl,'DaccRef') && any(cl.DaccRef(:) ~= 0) && options.Mode == "btt";
+        if hasDaccRef
+            DaccRef = cl.DaccRef;
+        end
         hasDaccGust = isfield(cl,'DaccGust') && gradient > 0;
         if hasDaccGust
             DaccGust = cl.DaccGust;
@@ -97,9 +114,11 @@ result = struct('cases',{cases},'profile_s',profile,'gradients_m',gradients, ...
         positionPeak = abs(trim);ratePeak = zeros(3,1);
         maxEig = max(abs(eig(Aact)));
         maxStep = min(options.Dt,2.0/max(maxEig,1));
+        stepActive = false;
         for it = 2:numel(times)
             now = times(it-1);
             target = times(it);
+            stepActive = (now >= profile(1)-1e-12);
             step = min(maxStep,target-now);
             while now < target-1e-12
                 step = min(step,target-now);
@@ -126,6 +145,11 @@ result = struct('cases',{cases},'profile_s',profile,'gradients_m',gradients, ...
                 tipPeak = max(tipPeak,max(abs(tipNow)));
                 rootPeak = max(rootPeak,max(abs(CwrbmAct*x)));
                 acceleration = CaccAct*x;
+                if hasDaccRef
+                    rNow = zeros(2,1);
+                    rNow(trial) = amplitude(trial)*cmd_value(now);
+                    acceleration = acceleration+DaccRef*rNow;
+                end
                 if hasDaccGust
                     distance = speed*(now-1);
                     if distance>=0 && distance<=2*gradient
@@ -171,6 +195,8 @@ result = struct('cases',{cases},'profile_s',profile,'gradients_m',gradients, ...
             'imu_acc_peak_m_s2',accPeak, ...
             'actuator_peak_deg',rad2deg(positionPeak), ...
             'actuator_rate_peak_deg_s',rad2deg(ratePeak), ...
+            'actuator_deg',rad2deg(trim+historyActive(pos,:)), ...
+            'trim_deg',rad2deg(trim), ...
             'saturation_duration_s',saturationDuration,'accepted_substeps',accepted);
 
         function dx = rhs(ti,xi)
@@ -179,7 +205,7 @@ result = struct('cases',{cases},'profile_s',profile,'gradients_m',gradients, ...
             ref = zeros(2,1);
             gust = 0;
             if options.Mode == "btt"
-                ref(trial) = amplitude(trial)*smooth_profile(ti,profile);
+                ref(trial) = amplitude(trial)*cmd_value(ti);
             else
                 distance = speed*(ti-1);
                 if distance >= 0 && distance <= 2*gradient
@@ -188,7 +214,7 @@ result = struct('cases',{cases},'profile_s',profile,'gradients_m',gradients, ...
             end
             dx = Aact*xi+BrefAct*ref+BgAct*gust;
             delta = xi(pos);
-            command = cmdMapAct*xi;
+            command = cmdMapAct*xi + cmdRefMap*ref;
             clipped = max(-limit,min(limit,trim+command))-trim;
             if any(abs(clipped-command) > 1e-10)
                 saturated = true;
@@ -225,6 +251,14 @@ result = struct('cases',{cases},'profile_s',profile,'gradients_m',gradients, ...
             outward = abs(trim+out(pos)) >= limit & sign(out(rate)) == sign(trim+out(pos));
             out(rate(outward)) = 0;
             hit = norm(out-xi,inf) > 1e-10;
+        end
+
+        function val = cmd_value(tEval)
+            if options.CommandShape == "step"
+                val = double(stepActive);
+            else
+                val = smooth_profile(tEval,profile);
+            end
         end
     end
 end

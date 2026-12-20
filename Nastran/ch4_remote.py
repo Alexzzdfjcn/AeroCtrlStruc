@@ -17,6 +17,7 @@ from typing import Any
 
 from Nastran.ch4_config import REMOTE_SERVER, get_ssh_password
 from Nastran.ch4_aero_static import read_op4_numpy, compact_native_basis_op4
+from Nastran.rt_common.cluster import validate_node_budget
 import inspect
 
 # Server-side Python worker pool script uploaded into each remote batch directory
@@ -245,10 +246,13 @@ REMOTE_POOL_SCRIPT = "from __future__ import annotations\n" + inspect.getsource(
 def validate_thread_budget(workers: int, smp: int) -> None:
     if any(isinstance(x, bool) or not isinstance(x, int) for x in (workers, smp)) or workers <= 0 or smp <= 0:
         raise ValueError(f"workers={workers} and smp={smp} must be positive.")
-    if workers > REMOTE_SERVER["max_licenses"]:
-        raise ValueError("Requested workers exceed 32 Nastran licenses.")
-    if workers * smp > REMOTE_SERVER["max_total_threads"]:
-        raise ValueError(f"Requested {workers}*{smp}={workers*smp} exceeds 72-thread ceiling.")
+    spec = {**REMOTE_SERVER, "max_workers": REMOTE_SERVER["max_licenses"]}
+    plan = validate_node_budget(spec, workers, smp, max_licenses=REMOTE_SERVER["max_licenses"])
+    if plan["workers"] != workers:
+        raise ValueError(
+            f"Requested {workers}*{smp}={workers*smp} exceeds "
+            f"{REMOTE_SERVER['max_licenses']}-license / {REMOTE_SERVER['max_total_threads']}-thread ceiling."
+        )
 
 
 def build_batch_manifest(batch_name: str, jobs: list[dict[str, Any]]) -> dict[str, Any]:

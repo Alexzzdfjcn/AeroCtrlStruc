@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-PROJECT = Path(__file__).resolve().parents[1]
+PROJECT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT/'DOE_Calcu_process'))
 import run_ma37b_rt_morph_knee_backsubstitution as m
 

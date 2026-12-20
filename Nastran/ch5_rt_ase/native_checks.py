@@ -79,15 +79,28 @@ def validate_replay(config,directory):
 
 
 def rfa_native_pk(config,directory,subdivision=None):
+    from Nastran.ch5_rt_ase.m2_fit import RFACacheError,audit_rfa_cache_entry
     from Nastran.ch5_rt_ase.ms_rfa import solve_pk
     directory=Path(directory);data=np.load(directory/'physical_gaf.npz')
     if subdivision is None:
         m_sub=re.match(r'gaf_sub(\d+)_',directory.name)
         subdivision=int(m_sub.group(1)) if m_sub else int(config['aero']['subdivision'])
-    final_path=directory/'rfa_final_validation.json'
-    final=json.loads(final_path.read_text()) if final_path.is_file() else {}
-    hold=json.loads((directory/'rfa_holdout_validation.json').read_text())
-    require(hold['status']=='HOLDOUT_PASS_PENDING_FINAL_BLIND','PK comparison needs holdout-accepted locked RFA.')
+    req_msp=directory.name.startswith('gaf_')
+    if (directory/'rfa_final_validation.json').is_file():
+        cache=audit_rfa_cache_entry(directory,config=config,require_training_msp=req_msp,verify_offline=bool(req_msp and config is not None))
+        if not cache['reusable']:
+            err_status='NEEDS_REVERIFY' if cache['status']=='NEEDS_REVERIFY' else 'CACHE_VALIDATION_FAIL'
+            raise RFACacheError(directory,err_status,cache['reason'])
+        final=cache['final'];hold=cache['hold']
+    else:
+        final={}
+        hold=json.loads((directory/'rfa_holdout_validation.json').read_text(encoding='utf-8'))
+        require(hold.get('status')=='HOLDOUT_PASS_PENDING_FINAL_BLIND','PK comparison needs holdout-accepted locked RFA.')
+        if req_msp:
+            pole_pres=hold.get('pole_preservation') if isinstance(hold.get('pole_preservation'),dict) else {}
+            msp_val=pole_pres.get('training_msp_pass')
+            if msp_val is not None:
+                require(isinstance(msp_val,bool) and msp_val is True,'PK comparison rejected RFA failing training_msp_pass.')
     model=dict(np.load(directory/'ms_holdout_selected.npz'))
     mach=float(data['mach']);c=next(c for c in config['conditions'] if c['mach']==mach)
     suffix=f'_sub{subdivision}_Ma'+str(mach).replace('.','p')

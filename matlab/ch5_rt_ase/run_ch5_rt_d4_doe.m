@@ -81,12 +81,12 @@ for shape = shapes
                     if ~resumed
                         weights = ref.weights;filter = [1 -6];tuning = [];
                         if label=="C3" || label=="C4"
-                            evaluator = @(x,f,s) ch5_rt_case_evaluate(ref,packet,label,x,f,zeta,stress,Stage=s,FastBTT=true,IMUStation="imu_fwd");
+                            evaluator = @(x,f,s) ch5_rt_case_evaluate(ref,packet,label,x,f,zeta,stress,Stage=s,FastBTT=true,IMUStation="imu_fwd",CommandShape="pulse");
                             tuning = ch5_rt_retune_xc(evaluator,weights,Budget=options.Budget,Mode=options.Mode,Filter=label=="C4");
                             weights = tuning.best.weights;filter = tuning.best.filter;
                         end
                         result = ch5_rt_case_evaluate(ref,packet,label,weights,filter,zeta,stress, ...
-                            FastBTT=true,Full=options.Subdivision==7,IMUStation="imu_fwd",EvaluateStableMetrics=true);
+                            FastBTT=true,Full=options.Subdivision==7,IMUStation="imu_fwd",EvaluateStableMetrics=true,CommandShape="pulse");
                         result = decorate(result,ref,native,k,config.objective);
                         row = identity;names = fieldnames(result);
                         for field = 1:numel(names), row.(names{field}) = result.(names{field});end
