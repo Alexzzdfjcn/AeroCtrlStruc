@@ -1,5 +1,25 @@
 # MATLAB 架构与整理说明
 
+## 2026-12 现行 `MA37B_RT` MATLAB 7 模块架构说明
+
+现行 12 分区三控制面—翼面三变形量构型（`MA37B_RT`）通过 [matlab/setup_aeroctrlstruc.m](../matlab/setup_aeroctrlstruc.m) 显式注册 7 个活跃模块（不递归加载测试、结果或 `private` 目录），并由 [matlab/runtests_aeroctrlstruc.m](../matlab/runtests_aeroctrlstruc.m) 统一运行 `tests/matlab` 隔离回归与全部 `.m` 语法检查（参见 [matlab/README.md](../matlab/README.md)）：
+
+| 模块目录 | 职责与核心入口 |
+| :--- | :--- |
+| `rt_base_opt` | 第 3 章基准硬件 4 维混合代理与三通道 LQI 优化；`run_rt_base_fixed_opt`、`rt_backsubstitution_eval` |
+| `rt_morph_coopt` | 第 3 章 12 分区翼面三维变构—控制协同优化与闭环指标；`rtm_matlab_simulate`、`verify_rt_morph_ch3_coopt` |
+| `rt_morph_backsub` | 第 3 章变构采纳策略原生 Fluent 回代复验；`verify_rt_morph_backsub` |
+| `ch4_static` | 第 4 章静气弹协同优化、Step 8/9 原生校核与报告；`run_ch4_coopt`、`ch4_verify_native_backsub`、`ch4_step9_aero_backsub_eval` |
+| `ch5_rt_ase` | 第 5 章三通道伺服弹性、物理阵风协同及 `m6_symmetric_c5_closing` 对称化 `C5a` 收尾评估；`ch5_rt_ase_run_m2`、`ch5_rt_hardware_reference`、`run_ch5_rt_m6_c5_eval` |
+| `rigid6dof` | 共享通用 Kriging 代理拟合与预测函数；`universal_kriging_fit`、`universal_kriging_predict` |
+| `ma37b_multifidelity` | 共享五工况多保真校正预测函数；`ma37b_predict_correction` |
+
+`+aeroctrl` 继续仅承担跨模块 Simulink 临时缓存管理；旧版 10 区/单点模块留存于 Git 历史提交 `0cc0219`。`MA37B_RT` 建模约定与跨章冻结真源见 [docs/ma37b_rt_modeling_conventions.md](ma37b_rt_modeling_conventions.md)。
+
+---
+
+## 历史归档：2026-11-22 MATLAB 整理记录
+
 本说明对应 2026-11-22 的实际工作区。整理前对整个 `AeroCtrlStruc`（含隐藏、Git 忽略目录）扫描得到 43 个 `.m` 和 6 个 `.slx`，其中一个 `.m` 是测试文件；没有发现 `.mdl`、`.mlx`、`.mlapp`、`.p`、MEX、`.asv`、`.m~`、`.slxc` 或 MATLAB 文件的备份副本。整理后为 51 个 `.m`（49个程序、2个测试）及原6个 SLX，原有公开函数均保留。
 
 ## 目录和依赖约定

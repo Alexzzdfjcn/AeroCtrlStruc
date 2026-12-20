@@ -658,22 +658,13 @@ class ProjectConfig:
         return self.trim_variables
 
     def validate(self) -> None:
-        if self.analysis_solution == 'current_structure_15km_ase':
-            from Nastran.current_structure_flight import settings
-            settings(self)
-            return
-        if self.analysis_solution == 'skin_geometry_low_modes_sol103':
-            from Nastran.skin_geometry_low_modes_sol103 import settings
-            settings(self)
-            return
-        if self.analysis_solution == 'skin_bending_regularization_sol103':
-            from Nastran.skin_bending_regularization import settings
-            settings(self)
-            return
-        if self.analysis_solution == 'skin_flange_connection_revision':
-            from Nastran.skin_flange_sol103 import settings
-            settings(self)
-            return
+        if self.analysis_solution in {
+            'current_structure_15km_ase',
+            'skin_geometry_low_modes_sol103',
+            'skin_bending_regularization_sol103',
+            'skin_flange_connection_revision',
+        }:
+            raise ValueError(f"{self.analysis_solution} is retired; see docs/project_cleanup.md.")
         if self.nastran_run_mode not in {"in_place", "snapshot"}:
             raise ValueError("nastran_run_mode must be either 'in_place' or 'snapshot'.")
         # Fixed case outputs supersede historical timestamp snapshots.
@@ -688,26 +679,16 @@ class ProjectConfig:
             from Nastran.beam_plate_concept import settings
             settings(self)
             return
-        if self.analysis_solution == 'ase_ma4_1g_rigid_root_diagnostic':
-            from Nastran.ase_ma4_1g_rigid_root_diagnostic import settings
-            settings(self)
-            return
-        if self.analysis_solution == 'ase_ma4_1g_pole_repair':
-            from Nastran.ase_ma4_1g_pole_repair import settings
-            settings(self)
-            return
-        if self.analysis_solution == 'ase_ma4_1g_trim':
-            from Nastran.ase_ma4_1g_trim import settings
-            settings(self)
-            return
-        if self.analysis_solution == 'skinless_mass_retained_sol103':
-            raise ValueError("skinless_mass_retained_sol103 is retired; see docs/project_cleanup.md.")
+        if self.analysis_solution in {
+            'ase_ma4_1g_rigid_root_diagnostic',
+            'ase_ma4_1g_pole_repair',
+            'ase_ma4_1g_trim',
+            'skinless_mass_retained_sol103',
+            'internal_plate_revision',
+        }:
+            raise ValueError(f"{self.analysis_solution} is retired; see docs/project_cleanup.md.")
         if self.analysis_solution == 'stage1_wide_mach_pathfinding':
             from Nastran.stage1_wide_mach_pathfinding import settings
-            settings(self)
-            return
-        if self.analysis_solution == 'internal_plate_revision':
-            from Nastran.internal_plate_revision import settings
             settings(self)
             return
         if self.analysis_solution == 'shell_thickness_revision':
@@ -725,36 +706,13 @@ class ProjectConfig:
                                    else 'output/MA37_flutter_speed')
             speed_paths(self)
             return
-        if self.analysis_solution == 'ase_stability_evaluation':
-            from Nastran.ase_stability import evaluation_paths
-            if not self.output_dir:
-                self.output_dir = 'output/MA37_ase_stability_evaluation'
-            evaluation_paths(self)
-            return
-        if self.analysis_solution == 'ase_elastic_minimum_state':
-            from Nastran.ase_minimum_state import ms_settings
-            from Nastran.ase_actuator import actuator_parameters
-            from Nastran.rfa_conversion import conversion_settings
-            ms_settings(self.ase_minimum_state)
-            actuator_parameters(self.ase_elevator)
-            conversion_settings(self.ase_rfa_validation)
-            if abs(float(self.q_inf)-8971.365) > 1e-6 or not self.output_dir:
-                raise ValueError('Minimum-State validation requires q=8971.365 Pa and isolated output.')
-            if not self.ase_elevator.get('coupling_result_dir'):
-                raise ValueError('Frozen ASE evidence is required.')
-            return
-        if self.analysis_solution == 'ase_elastic_state_space':
-            from Nastran.ase_elastic import elastic_settings
-            from Nastran.ase_actuator import actuator_parameters
-            from Nastran.rfa_conversion import conversion_settings
-            elastic_settings(self.ase_elastic_state_space)
-            actuator_parameters(self.ase_elevator)
-            conversion_settings(self.ase_rfa_validation)
-            if abs(float(self.q_inf)-8971.365) > 1e-6 or not self.output_dir:
-                raise ValueError('Elastic ASE validation requires q=8971.365 Pa and isolated output.')
-            if not self.ase_elevator.get('coupling_result_dir'):
-                raise ValueError('Frozen ASE evidence is required.')
-            return
+        if self.analysis_solution in {
+            'ase_stability_evaluation',
+            'ase_elastic_minimum_state',
+            'ase_elastic_state_space',
+            'ase_rfa_refinement',
+        }:
+            raise ValueError(f"{self.analysis_solution} is retired; see docs/project_cleanup.md.")
         if self.analysis_solution == 'ase_native_low_k_validation':
             if not self.output_dir or not self.ase_elevator.get('coupling_result_dir'):
                 raise ValueError('Low-k audit requires frozen evidence and an isolated output directory.')
@@ -763,19 +721,19 @@ class ProjectConfig:
             from Nastran.rfa_conversion import conversion_settings
             conversion_settings(self.ase_rfa_validation)
             return
-        if self.analysis_solution in {'ase_elevator_coupling', 'ase_elevator_actuator', 'ase_longitudinal_feedback', 'ase_single_point_validation', 'ase_state_space', 'ase_rfa_validation', 'ase_rfa_refinement', 'ase_rfa_weighted_validation'}:
+        if self.analysis_solution in {'ase_elevator_coupling', 'ase_elevator_actuator', 'ase_longitudinal_feedback', 'ase_single_point_validation', 'ase_state_space', 'ase_rfa_validation', 'ase_rfa_weighted_validation'}:
             if not self.output_dir or not all(self.ase_elevator.get(k) for k in ('sol144_deck', 'sol145_deck')):
                 raise ValueError('ASE coupling requires output_dir and frozen SOL144/SOL145 decks.')
             if self.nastran_run_mode != 'in_place':
                 raise ValueError('ASE coupling uses fixed in-place result names.')
             if abs(float(self.q_inf) - 8971.365) > 1e-6:
                 raise ValueError('ASE coupling is restricted to q=8971.365 Pa.')
-            if self.analysis_solution in {'ase_elevator_actuator', 'ase_longitudinal_feedback', 'ase_single_point_validation', 'ase_state_space', 'ase_rfa_validation', 'ase_rfa_refinement', 'ase_rfa_weighted_validation'}:
+            if self.analysis_solution in {'ase_elevator_actuator', 'ase_longitudinal_feedback', 'ase_single_point_validation', 'ase_state_space', 'ase_rfa_validation', 'ase_rfa_weighted_validation'}:
                 from Nastran.ase_actuator import actuator_parameters
                 actuator_parameters(self.ase_elevator)
                 if not self.ase_elevator.get('coupling_result_dir'):
                     raise ValueError('Actuator verification requires accepted stage2 results.')
-                if self.analysis_solution in {'ase_longitudinal_feedback', 'ase_single_point_validation', 'ase_state_space', 'ase_rfa_validation', 'ase_rfa_refinement', 'ase_rfa_weighted_validation'}:
+                if self.analysis_solution in {'ase_longitudinal_feedback', 'ase_single_point_validation', 'ase_state_space', 'ase_rfa_validation', 'ase_rfa_weighted_validation'}:
                     from Nastran.ase_feedback import feedback_parameters
                     feedback_parameters(self.ase_elevator)
             if self.analysis_solution == 'ase_state_space':
@@ -783,12 +741,9 @@ class ProjectConfig:
                 settings_from_dict(self.ase_state_space)
                 if not self.ase_elevator.get('actuator_parameter_source'):
                     raise ValueError('State-space models require actuator_parameter_source.')
-            if self.analysis_solution in {'ase_rfa_validation', 'ase_rfa_refinement', 'ase_rfa_weighted_validation'}:
+            if self.analysis_solution in {'ase_rfa_validation', 'ase_rfa_weighted_validation'}:
                 from Nastran.rfa_conversion import conversion_settings
                 conversion_settings(self.ase_rfa_validation)
-            if self.analysis_solution == 'ase_rfa_refinement':
-                from Nastran.ase_rfa_refinement import refinement_settings
-                refinement_settings(self.ase_rfa_refinement)
             if self.analysis_solution == 'ase_rfa_weighted_validation':
                 from Nastran.weighted_roger import weighted_settings
                 weighted_settings(self.ase_rfa_weighted)

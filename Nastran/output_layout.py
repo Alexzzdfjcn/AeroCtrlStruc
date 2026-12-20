@@ -431,12 +431,9 @@ def output_entry(function):
                 getattr(config, 'sol145_current_flutter', {}).get('flight_path_mode') == 'fixed_mach_qscan'):
             # This independent entry publishes its native/reuse states itself.
             return function(config, *args, **kwargs)
-        if getattr(config, 'analysis_solution', '') in ('current_structure_15km_ase', 'skin_geometry_low_modes_sol103', 'skin_bending_regularization_sol103', 'skin_flange_connection_revision', 'equivalent_plate_structure', 'beam_plate_concept_sol103', 'stage1_wide_mach_pathfinding', 'ase_ma4_1g_trim', 'ase_ma4_1g_pole_repair', 'ase_ma4_1g_rigid_root_diagnostic'):
+        if getattr(config, 'analysis_solution', '') in ('equivalent_plate_structure', 'beam_plate_concept_sol103', 'stage1_wide_mach_pathfinding'):
             # The read-only gate owns its summary; never overwrite its prior state before source checks.
             return function(config, *args, **kwargs)
-        if getattr(config, 'analysis_solution', '') == 'internal_plate_revision':
-            from Nastran.internal_plate_revision import settings
-            settings(config)
         if getattr(config, 'analysis_solution', '') == 'shell_thickness_revision':
             from Nastran.shell_thickness_revision import settings
             settings(config)

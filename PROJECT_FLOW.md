@@ -1,10 +1,10 @@
 # 项目运行流程
 
-> 本文保留早期 Tecplot/外部压力路径的操作说明。当前 MA37 CAS、CAERO、SOL145 和 ASE 架构及验收进度见 [organize.md](organize.md)，不要将下述旧默认值直接套用于当前模型。
+> 本文保留早期 Tecplot/外部压力路径的操作说明。当前 `MA37B_RT` 建模约定与跨章冻结真源见 [docs/ma37b_rt_modeling_conventions.md](docs/ma37b_rt_modeling_conventions.md)，现行 MATLAB 7 模块架构见 [docs/matlab_architecture.md](docs/matlab_architecture.md)，不要将下述旧默认值直接套用于当前模型。
 
 内部承力盒单层化、内部板减网格及30 km、Ma4、10°配平使用独立配置`project_config_internal_plate_revision.json`，入口`internal_plate_revision`。准备／求解命令、来源保护、实际采用状态及GUI文件见[内部板修订说明](docs/internal_plate_revision.md)。原1g与既有颤振任务保持原采用关系。
 
-论文研究顺序以[总设计流程](E:/Project/PanxDissertation/大论文/大论文笔记本/气动-结构-控制一体化设计工作流程.md)为准：第3章先以 `(Lhead,Hbody,Wbody,x_ns)` 完成固定构型气动—质量优化与独立回代，再锁定采用外形 `x_g*` 及共享硬件开展翼尾变构—控制协同；第4、5章沿用该固定外形基准，分别进行静气弹与ASE继承及设计。`main.py` 的结构分析分派属于技术入口，不替代上述研究阶段；固定构型优化、Knee回代及九点筛查的独立入口见[当前索引](organize.md)。
+论文研究顺序以[总设计流程](E:/Project/PanxDissertation/大论文/大论文笔记本/气动-结构-控制一体化设计工作流程.md)为准：第 3 章先以 $(L_{\mathrm{head}}, H_{\mathrm{body}}, W_{\mathrm{body}}, x_{\mathrm{ns}})$ 完成固定构型气动—质量优化与独立回代，再锁定采用外形 $x_g^*$ 及共享硬件开展翼面变构—三通道控制协同；第 4、5 章沿用该固定外形基准，分别进行静气弹与 ASE 继承及设计。`main.py` 的结构分析分派属于技术入口，不替代上述研究阶段；现行 `MA37B_RT` 口径与交接真源见 [docs/ma37b_rt_modeling_conventions.md](docs/ma37b_rt_modeling_conventions.md)，MATLAB 模块与测试入口见 [docs/matlab_architecture.md](docs/matlab_architecture.md)。
 
 ## 解释器
 
