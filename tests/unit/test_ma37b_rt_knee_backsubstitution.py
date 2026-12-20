@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-HERE = Path(__file__).resolve().parents[1]
+HERE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(HERE/'DOE_Calcu_process'))
 import run_ma37b_rt_knee_backsubstitution as k
 k.local_modules()
