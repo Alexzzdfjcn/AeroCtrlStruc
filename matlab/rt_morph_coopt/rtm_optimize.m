@@ -13,8 +13,9 @@ for k=1:5
     baseline(k)=evaluate([0 0 0],k); pfSequential(k)=evaluate(pfSeq,k); pmSequential(k)=evaluate(pmSeq(k,:),k);
 end
 % All statically feasible discrete points share the same cold/warm rule.
-discrete=zeros(61,5);
-last=61; if o.smoke_mode, last=1; end
+nSamples=size(d.x,1);
+discrete=zeros(nSamples,5);
+last=nSamples; if o.smoke_mode, last=1; end
 for j=1:last
     for k=1:5
         if screen.valid(j,k), discrete(j,k)=evaluate(d.x(j,:),k); end
@@ -57,7 +58,7 @@ end
 pmFront=rtm_minkowski(perMach,w);
 discPM=rtm_minkowski(discreteFronts,w);
 discPF=emptyFront();
-for j=1:61
+for j=1:nSamples
     ids=discrete(j,:);
     if all(ids>0), discPF=[discPF;aggregate(ids)]; end %#ok<AGROW>
 end
@@ -75,7 +76,7 @@ push("P_F,disc61^R*",pick(discPF,"knee"),"optimized"); push("P_M,disc61^R*",pick
 result=struct('records',{records},'strategies',strategies,'pareto_PF',pfFront,'pareto_PM',pmFront, ...
     'pareto_PM_per_mach',{perMach},'pareto_PF_discrete',discPF,'pareto_PM_discrete',discPM, ...
     'PF_evaluated',PF,'baseline_ids',baseline,'PF_seq_x',pfSeq,'PM_seq_x',pmSeq, ...
-    'objective_scaling',scaling,'weights',w,'static_pool_points',size(pool,1), ...
+    'objective_scaling',scaling,'weights',w,'n_samples',nSamples,'static_pool_points',size(pool,1), ...
     'controller_cases',numel(records),'controller_evaluations',sum(cellfun(@(r)r.controller_evaluations,records)));
 
     function id=evaluate(x,k)
@@ -113,7 +114,7 @@ result=struct('records',{records},'strategies',strategies,'pareto_PF',pfFront,'p
     end
 
     function indices=representatives(valid,quota,k)
-        eligible=find(valid); mandatory=eligible(eligible<=61);
+        eligible=find(valid); mandatory=eligible(eligible<=nSamples);
         if o.smoke_mode, mandatory=eligible(eligible==1); end
         if k==0, score=screen.ratio*w'; control=max(abs(screen.elevator),[],2);
         else, score=screen.ratio(:,k); control=abs(screen.elevator(:,k)); end

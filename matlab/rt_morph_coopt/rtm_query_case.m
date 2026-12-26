@@ -15,4 +15,7 @@ smMin=[-.15 .02 .02 .02 0];
 base.static_feasible=s.valid && abs(s.elevator(k))<=20 && s.SM(k)>=smMin(k) ...
     && s.ratio(k)>=.95 && s.dynamic(k)>1e-10 && s.detLN(k)>1e-10;
 if k<=2, base.static_feasible=base.static_feasible && s.LCDP(k)>1e-10; end
+if kind=="smooth" && d.options.enforce_training_hull
+    base.static_feasible=base.static_feasible && c.inside_training_hull;
+end
 end

@@ -16,10 +16,19 @@ for j=1:8
     end
 end
 W=[log10(base);zeros(1,8);W];
-if ~isempty(warm), W=[log10(warm);W]; end
+warmGrid=[];
+if ~isempty(warm)
+    W=[log10(warm);W];
+    if ~cfg.smoke_mode, warmGrid=warmNeighborhood(warm); end
+end
 W=max(lower,min(upper,W));
 if cfg.smoke_mode, W=W(1:min(4,size(W,1)),:); end
 [best,design,details]=evaluate(W);
+warmBest=[]; warmDesign=[];
+if ~cfg.smoke_mode && ~isempty(warmGrid)
+    [warmBest,warmDesign,part]=evaluate(warmGrid); details=[details;part];
+    if better(warmBest,best,objective), best=warmBest; design=warmDesign; end
+end
 if ~cfg.smoke_mode
     % Recombine lateral damping seeds with the independently selected pitch weights.
     lateral=[50 10 1 .06 10;20 2 .5 .06 .5;20 2 1 .06 1;20 2 2 .06 2; ...
@@ -27,17 +36,62 @@ if ~cfg.smoke_mode
         200 50 15 .15 25;200 10 2 .02 2;50 2 2 .15 .5;10 50 15 .02 10];
     W=[log10(design.weights);log10([repmat(design.weights(1:3),size(lateral,1),1),lateral])];
     [candidate,next,part]=evaluate(W); details=[details;part];
-    if key(candidate,objective)<key(best,objective), best=candidate; design=next; end
+    if better(candidate,best,objective), best=candidate; design=next; end
 end
-iterations=5; if P.mach>=8, iterations=7; end
-if cfg.smoke_mode, iterations=0; end
-for iteration=1:iterations
-    step=.5/2^floor((iteration-1)/2); center=log10(design.weights);
-    W=[center;center+step*eye(8);center-step*eye(8)]; W=max(lower,min(upper,W));
-    [candidate,next,part]=evaluate(W); details=[details;part]; %#ok<AGROW>
-    if key(candidate,objective)<key(best,objective), best=candidate; design=next; end
+if ~cfg.smoke_mode
+    maxSteps=8; if P.mach>=8, maxSteps=10; end
+    starts={{best,design,0.5}};
+    if ~isempty(warmDesign) && max(abs(log10(warmDesign.weights)-log10(design.weights)))>1e-4
+        starts{end+1}={warmBest,warmDesign,0.25};
+    end
+    for sIdx=1:numel(starts)
+        curBest=starts{sIdx}{1}; curDesign=starts{sIdx}{2}; step=starts{sIdx}{3};
+        for iteration=1:maxSteps
+            center=log10(curDesign.weights);
+            W=[center;center+step*eye(8);center-step*eye(8)]; W=max(lower,min(upper,W));
+            [candidate,next,part]=evaluate(W); details=[details;part]; %#ok<AGROW>
+            if better(candidate,curBest,objective)
+                curBest=candidate; curDesign=next;
+            else
+                step=step/2;
+                if step<0.015, break; end
+            end
+        end
+        if better(curBest,best,objective), best=curBest; design=curDesign; end
+    end
 end
 best.controller_evaluations=height(details);
+
+    function logW=warmNeighborhood(seeds)
+        rScales=[1.25 1.5 2 3 5];
+        rows=zeros(0,8);
+        for sRow=1:size(seeds,1)
+            w0=seeds(sRow,:);
+            rows=[rows;w0]; %#ok<AGROW>
+            for sc=rScales
+                w=w0; w([3 6 7])=w([3 6 7])*sc; rows=[rows;w]; %#ok<AGROW>
+                for ch=[3 6 7]
+                    w=w0; w(ch)=w(ch)*sc; rows=[rows;w]; %#ok<AGROW>
+                end
+            end
+            for qb=[0.5 0.8 1.25 1.5]
+                for sc=[1 2]
+                    w=w0; w(4)=w(4)*qb; w([3 6 7])=w([3 6 7])*sc; rows=[rows;w]; %#ok<AGROW>
+                end
+            end
+            for qa=[0.5 2]
+                for sc=[1 2]
+                    w=w0; w(1)=w(1)*qa; w([3 6 7])=w([3 6 7])*sc; rows=[rows;w]; %#ok<AGROW>
+                end
+            end
+            for qi=[0.5 0.7]
+                for sc=[1.5 2]
+                    w=w0; w([2 5])=w([2 5])*qi; w([3 6 7])=w([3 6 7])*sc; rows=[rows;w]; %#ok<AGROW>
+                end
+            end
+        end
+        logW=unique(max(lower,min(upper,log10(rows))),'rows','stable');
+    end
 
     function [chosen,selected,records]=evaluate(logWeights)
         logWeights=max(lower,min(upper,logWeights));
@@ -59,6 +113,12 @@ best.controller_evaluations=height(details);
         records=array2table([10.^logWeights,rank],VariableNames= ...
             ["q_att_lon","q_int_lon","r_de","q_beta","q_int_lat","r_da","r_dr","q_phi","rank_score"]);
     end
+end
+
+function tf=better(cand,curr,objective)
+if isempty(curr), tf=true; return; end
+if cand.r1_pass~=curr.r1_pass, tf=cand.r1_pass; return; end
+tf=key(cand,objective)<key(curr,objective);
 end
 
 function score=key(r,objective)

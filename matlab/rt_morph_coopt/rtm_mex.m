@@ -15,9 +15,9 @@ if ~initialized
     initialized=true;
     try
         code=rtm_rk4_source;
-        key=char(matlab.net.base64encode(java.security.MessageDigest.getInstance('SHA-256').digest(uint8(code))));
-        folder=fullfile(tempdir,'rt_morph_ch3_mex',regexprep(key,'[^a-zA-Z0-9]','x')); name=['rtm_base_rk4_' regexprep(key(1:16),'[^a-zA-Z0-9]','x')];
-        state.cache_dir=string(folder); state.source_sha256=string(key);
+        hexKey=rtm_sha256(uint8(code));
+        folder=fullfile(tempdir,'rt_morph_ch3_mex',hexKey(1:24)); name=['rtm_base_rk4_' hexKey(1:16)];
+        state.cache_dir=string(folder); state.source_sha256=string(hexKey);
         binary=fullfile(folder,[name '.' mexext]);
         if ~isfile(binary)
             compiler=mex.getCompilerConfigurations('C');
@@ -37,7 +37,12 @@ if ~initialized
                     evalc('mex(common{:},''COMPFLAGS=$COMPFLAGS /std:c11 /fp:precise'',filename);');
                 end
             else
-                evalc('mex(common{:},filename);');
+                try
+                    evalc('mex(common{:},''CFLAGS=$CFLAGS -std=c11 -fopenmp'',''LDFLAGS=$LDFLAGS -fopenmp'',filename);');
+                catch exception
+                    state.openmp_build_error=string(exception.message);
+                    evalc('mex(common{:},filename);');
+                end
             end
             clear restore
         end

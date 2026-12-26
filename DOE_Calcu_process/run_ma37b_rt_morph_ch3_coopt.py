@@ -58,7 +58,7 @@ def vnote_issues(text):
     return sorted(set(issues))
 
 
-def load_results():
+def load_results(allow_limit_cases=False):
     import pandas as pd
     data = {}
     files = {'strategies': 'strategy_comparison_summary', 'details': 'strategy_per_mach_details',
@@ -72,19 +72,62 @@ def load_results():
                       'no_saturation', 'predicted_feasible', 'native_feasible', 'both_feasible']:
             if field in data[key]:
                 data[key][field] = data[key][field].astype(str).str.lower().isin(['true', '1'])
+    for opt_key, opt_name in [('paired_slices', 'pareto_paired_slices'), ('tzero', 'ch3_openloop_tzero')]:
+        opt_path = ROOT/(opt_name+'.csv')
+        if opt_path.exists():
+            data[opt_key] = pd.read_csv(opt_path, encoding='utf-8-sig')
     data['summary'] = read_json(ROOT/'analysis_summary.json')
     if data['summary']['smoke_mode']:
         raise ValueError('冒烟结果不可作为正式产物后处理')
     if len(data['strategies']) != 10 or len(data['details']) != 50:
         raise ValueError('十策略五马赫比较矩阵不完整')
     check_pareto(data['PF']); check_pareto(data['PM'])
-    if len(data['aero']) != 420 or len(data['closedloop']) != 20:
-        raise ValueError('行内公式定界不成对')
+    val_ids = sorted(data['summary'].get('validation_ids', [3, 31, 36, 60]))
+    if len(data['aero']) != 5 * 21 * len(val_ids) or len(data['closedloop']) != 5 * len(val_ids):
+        raise ValueError('独立留出表行数不符')
     if sorted(data['aero'].geometry_id.unique()) != [3, 31, 36, 60]:
         raise ValueError('独立留出ID错误')
-    if (data['statuses'].status == 'ITERATION_LIMIT_SAVED').sum() != 6:
-        raise ValueError('原始迭代状态标记不符')
+    limit_count = int((data['statuses'].status == 'ITERATION_LIMIT_SAVED').sum())
+    if not allow_limit_cases and limit_count != 0:
+        raise ValueError(f'存在未收敛限步算例：{limit_count}')
     return data
+
+
+def export_window_check(data):
+    """Compare P_F,A^R* (default xc) Ma>=8 between 15 s frozen baseline and 20 s CoOpt trace."""
+    import pandas as pd
+    baseline = read_json(PROJECT/'output/MA37B_RT_Base_knee_backsubstitution/results_analysis/x_b_star_rt.json')
+    det = data['details']
+    base_rows = det[det.strategy == BASE].sort_values('Mach')
+    trace = pd.read_csv(ROOT/'selected_trajectories.csv', encoding='utf-8-sig')
+    rows = []
+    for k, ma in enumerate(MACHS):
+        if ma < 8:
+            continue
+        b_ctrl = baseline['performance']['roll_tracking'][k]
+        d_row = base_rows[base_rows.Mach == ma].iloc[0]
+        # Stage I baseline used 15 s window (hold=8 s); Stage II uses 20 s window (hold=10.5 s).
+        tr_roll = trace[(trace.strategy == BASE) & (trace.Mach == ma) & (trace.trial == 'roll')]
+        end_15s_deg = float('nan')
+        if len(tr_roll):
+            sub = tr_roll[tr_roll.time_s <= 15.0 + 1e-9]
+            if len(sub):
+                end_15s_deg = float((sub.iloc[-1].phi_rad - sub.iloc[-1].trim_phi_rad) * 180.0 / math.pi)
+        rows.append(dict(
+            Mach=ma,
+            baseline_15s_roll_t90_s=b_ctrl['roll_t90_s'],
+            coopt_20s_roll_t90_s=float(d_row.roll_t90_s),
+            baseline_15s_roll_end_deg=float(b_ctrl.get('roll_end_value_deg', float('nan'))),
+            coopt_20s_trace_at_15s_deg=end_15s_deg,
+            coopt_20s_roll_end_deg=float(d_row.roll_end_value_deg),
+            baseline_15s_r1_pass=bool(baseline['backsubstitution']['retuned_r1_pass']),
+            coopt_20s_r1_pass=bool(d_row.R1_feasible),
+            ma12_t90_limit_s=float(baseline['btt_quality']['Ma12_acceptance']['t90_limit_s']),
+            note='15s frozen baseline vs 20s CoOpt window (same weights, hold=8s vs 10.5s)',
+        ))
+    out_path = ROOT/'baseline_15s_vs_20s_window_check.csv'
+    pd.DataFrame(rows).to_csv(out_path, index=False, encoding='utf-8-sig')
+    return out_path
 
 
 def generate_figures(data, dpi=300):
@@ -102,7 +145,7 @@ def generate_figures(data, dpi=300):
         fig.savefig(ROOT/('fig_ch3_rt_'+name+'.png'), dpi=dpi, facecolor='white'); plt.close(fig)
     fig, axes = plt.subplots(2, 2, figsize=(13, 9), layout='constrained')
     a = data['aero']; stage1 = data['stage1']
-    for j, (col, label) in enumerate([('holdout_stage1_RMSE', 'Stage 1: 61 low sites'), ('holdout_stage2_RMSE', 'Stage 2: strict 57 low sites')]):
+    for j, (col, label) in enumerate([('holdout_stage1_RMSE', f'Stage 1: {data["summary"]["source_counts"]["mass_rows"]} low sites'), ('holdout_stage2_RMSE', f'Stage 2: strict {data["summary"]["holdout_low_sites"]} low sites')]):
         matrix = stage1.pivot(index='coefficient', columns='Mach', values=col)
         scale = a.groupby('coefficient').truth.apply(lambda x: max(np.mean(np.abs(x)), 1e-6))
         im = axes[0, j].imshow(np.log10(np.maximum(matrix.to_numpy()/scale.reindex(matrix.index).to_numpy()[:, None], 1e-6)), aspect='auto', cmap='viridis', vmin=-4, vmax=0)
@@ -233,16 +276,23 @@ def generate_report(data):
     lines += ['', '![](fig_ch3_rt_morph_schedule_and_margins.png)', '',
         r'升降舵、副翼及方向舵采用八增广状态 LQI，三个20 Hz二阶舵机组成14状态闭环。方向舵纵向偶对称项按 $c_{\mathrm{lon},\delta_r}\delta_r^2/\operatorname{deg2rad}(15)$ 计算后进行完整FRD力矩转移。统一配平满足 $L=n_zmg$、$C_l=C_m=C_n=0$、$T\equiv0$。', '',
         r'低、中马赫窗口为15 s，高马赫窗口为20 s；高马赫在1.5 s建立指令、10.5 s检查保持、11 s完成回零、20 s检查终点，保持平台与回零后各有9 s。原权重和重整定结果均使用此时序，负向峰值覆盖完整响应。', '',
-        '![](fig_ch3_rt_pitch_tracking_response.png)', '', '![](fig_ch3_rt_roll_tracking_response.png)', '',
-        '## 多保真验证与敏感性', '',
-        r'105个气动目标分别拟合61构型低保真UK，仅用12个Fluent拟合构型的留一误差选择低保真、加性、缩放或混合差异模型。严格第二阶段从低保真与几何训练中剔除4个独立留出构型，以57低保真/12高保真模型预测；闭环对照在预测和原生Fluent模型中使用相同的八维权重。', '',
+        '![](fig_ch3_rt_pitch_tracking_response.png)', '', '![](fig_ch3_rt_roll_tracking_response.png)', '']
+    n_mass = data['summary']['source_counts']['mass_rows']
+    n_low_ho = data['summary']['holdout_low_sites']
+    n_fit = len(data['summary']['fit_ids'])
+    n_conv = data['summary']['source_counts']['converged']
+    n_lim = data['summary']['source_counts']['iteration_limit_saved']
+    n_tot = n_conv + n_lim
+    n_dhf = int((data['stage1']['selected_branch'] == 'direct_hf').sum()) if 'selected_branch' in data['stage1'] else 0
+    lines += ['', '## 多保真验证与敏感性', '',
+        rf'105个气动目标分别拟合{n_mass}构型低保真UK，仅用{n_fit}个Fluent拟合构型的留一误差在多保真残差修正与直接高保真回归间择优（选中直接高保真 {n_dhf} 项）。严格第二阶段从低保真与几何训练中剔除4个独立留出构型，以{n_low_ho}低保真/{n_fit}高保真模型独立选模预测；闭环对照在预测和原生Fluent模型中使用相同的八维权重。', '',
         '![](fig_ch3_rt_multifidelity_validation.png)', '']
     improved = int((data['stage1'].holdout_stage2_RMSE < data['stage1'].holdout_low_RMSE).sum())
     rmse = math.sqrt((data['closedloop'].error_J_Ck**2).mean())
     lines += [f'四构型独立留出中，105项系数目标有 {improved} 项相对低保真UK降低RMSE；闭环目标预测RMSE为 {rmse:.6f}。逐系数误差、跟踪指标及三个逐回路裕度见留出CSV。', '',
-        r'480个原始状态保留474个监测收敛和6个迭代上限保存标记。敏感性审查在 $\mathrm{Ma}=1.4$ 去掉拟合组7、19、49，在 $\mathrm{Ma}=4$ 去掉拟合组40后重新选模，比较相同4个留出构型；主模型采用全部用户确认数据。', '',
+        rf'{n_tot}个原始状态包含{n_conv}个监测收敛和{n_lim}个迭代上限保存标记。', '',
         '## 几何重建与回代候选', '',
-        r'61份原生同拓扑网格以17项运动学三角交叉项及1项参考常数重建，逐顶点留一检查包含零号参考构型。裸质量固定为31665.30723232659 kg，4000 kg非结构质量安装于BASIC [8.55, 0, 0] m；惯量经Cholesky参数插值后用Steiner定理合成。', '',
+        rf'{n_mass}份样本中基准61份原生同拓扑网格以17项运动学三角交叉项及1项参考常数重建，逐顶点留一检查包含零号参考构型。裸质量固定为31665.30723232659 kg，4000 kg非结构质量安装于BASIC [8.55, 0, 0] m；惯量经Cholesky参数插值后用Steiner定理合成。', '',
         '![](fig_ch3_rt_morph_geometry_3d_gallery.png)', '', '![](fig_ch3_rt_morph_geometry_three_view_overlay.png)', '',
         r'本次性能规律针对冻结轨迹点的离散刚体构型和已评估的有限优化候选；独立留出误差量化代理支持程度，连续选点由 `backsubstitution_candidates.csv` 登记为后续原生气动回代候选。', '']
     text = '\n'.join(lines)
@@ -258,6 +308,7 @@ def build_parser():
     p.add_argument('--run-matlab', action='store_true', help='先执行MATLAB正式优化，再生成全部图表。')
     p.add_argument('--verify', action='store_true', help='执行MATLAB断言自检；单独使用时仅自检。')
     p.add_argument('--matlab-exe', type=Path, default=MATLAB, help='MATLAB可执行文件，默认R2026b。')
+    p.add_argument('--allow-limit-cases', action='store_true', help='允许读取含 ITERATION_LIMIT_SAVED 的历史数据集。')
     p.add_argument('--dpi', type=int, default=300, help='PNG分辨率，至少300 DPI。')
     return p
 
@@ -272,7 +323,9 @@ def main(argv=None):
         if args.run_matlab: code += 'run_rt_morph_ch3_coopt(struct);'
         subprocess.run([str(args.matlab_exe), '-batch', code], cwd=PROJECT, check=True)
         if not args.run_matlab: return
-    data = load_results(); generate_figures(data, args.dpi)
+    data = load_results(allow_limit_cases=args.allow_limit_cases)
+    export_window_check(data)
+    generate_figures(data, args.dpi)
     from DOE_Calcu_process.plot_ma37b_rt_morph_ch3_geometry_comparison import generate_geometry
     geometry = generate_geometry(ROOT, args.dpi, write_summary=args.run_matlab)
     if not args.run_matlab:
@@ -283,19 +336,29 @@ def main(argv=None):
         geometry_loocv_max_error_mm=geometry['kinematic_reconstruction']['loo_max_mm'],
         report=str(report), vnote_issues=vnote_issues(report.read_text(encoding='utf-8')))
     write_json(ROOT/'analysis_summary.json', summary)
+    n_mass = data['summary']['source_counts']['mass_rows']
+    n_low_rows = data['summary']['source_counts']['low_rows']
+    n_high_rows = data['summary']['source_counts']['high_rows']
+    n_conv = data['summary']['source_counts']['converged']
+    n_lim = data['summary']['source_counts']['iteration_limit_saved']
+    n_tot = n_conv + n_lim
+    n_fit = len(data['summary']['fit_ids'])
+    n_non_m00 = (n_fit + len(data['summary']['validation_ids']) - 1) * 5 * 6
     (ROOT/'文件说明.txt').write_text(
         '本目录为十二分区第三章R4-R7正式结果。CSV/JSON使用UTF-8。\n'
-        'multifidelity_stage1_metrics：105目标模型选择、UK留一和两阶段四构型留出误差；气动导数每弧度。\n'
+        'multifidelity_stage1_metrics：105目标模型选择（含 selected_branch/validation_branch）、UK留一和两阶段四构型留出误差；气动导数每弧度。\n'
         'holdout_4pt_*：420项气动和20个闭环案例，同权重比较预测与原生Fluent。\n'
         'mass_geometry_loocv：质量kg、质心m、惯量kg m2及参考量的物理留一误差。\n'
-        'source_status_flags / iteration_limit_sensitivity：原始480状态和拟合组敏感性，不改变主数据采用。\n'
+        f'source_status_flags / iteration_limit_sensitivity：原始{n_tot}状态（{n_conv}收敛/{n_lim}限步）和拟合组敏感性。\n'
         'M00_native_surrogate_parity：零号系数、配平、升阻比、闭环和三通道裕度对照。\n'
-        'pareto_* / strategy_*：目标、候选身份、十策略五工况约束、八维权重及增益。\n'
+        'baseline_15s_vs_20s_window_check：默认基线 15 s 与 20 s 对称窗同口径对照核验。\n'
+        'pareto_* / strategy_*：目标、候选身份、十策略五工况约束、八维权重、增益及等 KA/JC 切片 pareto_paired_slices。\n'
+        'ch3_openloop_tzero / ch3_control_margin_release：2/3 输入开环传输零点 RHP 统计与操控裕度释放定量表。\n'
         'contribution_decomposition：四步后项减前项；backsubstitution_candidates：代表策略用点和原生回代需求。\n'
         'selected_trajectories：14状态三通道，角度rad、角速率rad/s、积分rad s，15/20s明确时窗。\n'
         'chapter3_rt_adopted_morph_strategies.json：冻结硬件及采用策略；analysis_summary.json：实际计数、预算和核验摘要。\n'
         'rtm_surrogates.mat：匹配输入和实现的代理；chapter3_rt_coopt_results.mat：完整候选、控制评次及结果。\n'
-        'matlab_verification.json：checkcode和实际断言；morph_geometry_comparison_summary.json：61网格17项基底留一精度。\n'
+        'matlab_verification.json：checkcode和实际断言；morph_geometry_comparison_summary.json：基准61网格17项基底留一精度。\n'
         '七张fig_ch3_rt_*.png：300 DPI验证、Pareto/贡献、调度/裕度、俯仰、三通道滚转、三维几何和三视图。\n'
         'MA37B_RT_Morph_Ch3_AeroCtrl_CoOpt_report.md：VNote研究报告。\n', encoding='utf-8')
     feasible = int(data['strategies'].all_feasible.sum())
@@ -305,10 +368,10 @@ def main(argv=None):
         '网格：61份只读原生msh，17项三角交叉运动学重建；留一最大顶点误差门限0.001mm。\n'
         '数值设置：RK4步长0.002s，15/20s时窗；双实现差异小于1e-10，配平残差小于1e-8。\n'
         '报告：results_analysis/MA37B_RT_Morph_Ch3_AeroCtrl_CoOpt_report.md。\n'
-        '来源关系：冻结x_b_star_rt.json用于外形、结构厚度、质量安装、参考升阻比和原权重；61点质量表用于CG/惯量插值。\n'
-        '61构型305行CBAERO/FastPanel及16构型80行Fluent表用于105目标多保真模型；主模型采用全部确认状态。\n'
-        '450例新增清单提供流速、动压、参考量和原点；零号30例由合并表复用。原生msh只用于几何重建。\n'
-        '执行顺序：输入核对、代理选模、四构型严格留出、静态筛查、八维控制搜索、前沿末轮精搜、七图及报告。\n'
+        f'来源关系：冻结x_b_star_rt.json（Ma12 t90_limit_s=4.5）用于外形、结构厚度、质量安装、参考升阻比和原权重；{n_mass}点质量表用于CG/惯量插值。\n'
+        f'{n_mass}构型{n_low_rows}行CBAERO/FastPanel及{n_high_rows//5}构型{n_high_rows}行Fluent表用于105目标多保真/直接高保真竞争模型（{n_conv}收敛/{n_lim}限步）。\n'
+        f'{n_non_m00}例新增清单提供流速、动压、参考量和原点；零号30例由合并表复用。原生msh只用于几何重建。\n'
+        '执行顺序：输入核对、代理竞争选模、四构型严格留出、凸包内静态筛查、八维控制搜索、双起点前沿末轮精搜、七图及报告。\n'
         '实际一级目录：results_analysis，全部CSV/JSON/MAT/PNG/报告及文件说明；其他既有任务本次未参与。\n', encoding='utf-8')
     print(json.dumps(summary['postprocessing'], ensure_ascii=False))
 

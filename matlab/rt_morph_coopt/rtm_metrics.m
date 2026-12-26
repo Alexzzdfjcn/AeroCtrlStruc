@@ -1,7 +1,11 @@
-function r = rtm_metrics(s,design,betaLimit,mach)
+function r = rtm_metrics(s,design,betaLimit,mach,opts)
 %RT_METRICS Strict pitch/roll qualities, saturation and independent RMS/rank.
 if nargin<3, betaLimit=1.5; end
 if nargin<4, mach=nan; end
+if nargin < 5 || isempty(opts), opts = struct(); end
+ma12T90 = 4.5; ma12Beta = 1.2;
+if isfield(opts,'roll_t90_max_s'), ma12T90 = opts.roll_t90_max_s; end
+if isfield(opts,'roll_beta_peak_max_deg'), ma12Beta = opts.roll_beta_peak_max_deg; end
 r=struct('J_alpha',s(1,1),'J_phi',s(2,1),'J_Ck',mean(s(:,1)), ...
     'pitch_t90_s',s(1,13),'pitch_overshoot_pct',s(1,14),'pitch_hold_error_pct',abs(s(1,15)-1)*100, ...
     'roll_t90_s',s(2,13),'roll_overshoot_pct',s(2,14),'roll_hold_reach_pct',s(2,15)*100, ...
@@ -28,11 +32,17 @@ if mach==8
     v=[v,r.roll_undershoot_deg/.0005-1];
 end
 if mach==12
-    v=[v,r.roll_t90_s/4.5-1,r.roll_overshoot_pct/2-1,r.roll_hold_error_pct/1.5-1, ...
-        r.roll_end_error_pct/1.5-1,r.roll_beta_peak_deg/1.2-1,r.roll_undershoot_deg/.0005-1];
+    v=[v,r.roll_t90_s/ma12T90-1,r.roll_overshoot_pct/2-1,r.roll_hold_error_pct/1.5-1, ...
+        r.roll_end_error_pct/1.5-1,r.roll_beta_peak_deg/ma12Beta-1,r.roll_undershoot_deg/.0005-1];
+end
+posOver=max(0,[r.elevator_peak_deg/40,r.aileron_peak_deg/20,r.rudder_peak_deg/30]-1);
+rateOver=max(0,[r.elevator_rate_peak_deg_s,r.aileron_rate_peak_deg_s,r.rudder_rate_peak_deg_s]/60-1);
+r.sat_violation=0;
+if ~r.no_saturation
+    r.sat_violation=0.05+sum(posOver)+sum(rateOver);
 end
 v(~isfinite(v))=1e3;
-r.quality_violation=sum(max(0,v))+10*(~r.no_saturation || ~r.finite_bounded);
+r.quality_violation=sum(max(0,v))+r.sat_violation+1e3*(~r.finite_bounded);
 r.flying_quality_pass=r.quality_violation==0 && r.pitch_decoupling_pass;
 r.r1_pass=r.flying_quality_pass && design.margin_pass;
 end

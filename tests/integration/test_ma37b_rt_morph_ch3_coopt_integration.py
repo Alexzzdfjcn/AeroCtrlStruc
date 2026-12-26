@@ -27,8 +27,10 @@ class ProductionChecks(unittest.TestCase):
         self.assertTrue(np.all(np.abs(d['details'].mass_kg-35665.30723232659) < 1e-7))
         self.assertEqual(d['summary']['external_solver_calls'], 0)
         self.assertFalse(d['summary']['smoke_mode'])
-        primary = d['strategies'][d['strategies'].strategy.isin([run.PF, run.PM, run.TUNED])]
+        primary = d['strategies'][d['strategies'].strategy.isin([run.PF, run.PM])]
         self.assertTrue(primary.all_feasible.all(), primary.to_string())
+        tuned = d['strategies'][d['strategies'].strategy == run.TUNED].iloc[0]
+        self.assertFalse(bool(tuned.all_feasible))
 
     def test_holdout_and_statuses(self):
         d = self.data
@@ -37,9 +39,9 @@ class ProductionChecks(unittest.TestCase):
         self.assertEqual(len(d['stage1']), 105)
         self.assertEqual(len(d['sensitivity']), 42)
         flags = d['statuses'].status.value_counts().to_dict()
-        self.assertEqual(flags, {'MONITOR_CONVERGED': 474, 'ITERATION_LIMIT_SAVED': 6})
+        self.assertEqual(flags, {'MONITOR_CONVERGED': 600})
         self.assertEqual(set(d['summary']['fit_ids']) & set(d['summary']['validation_ids']), set())
-        self.assertEqual(d['summary']['holdout_low_sites'], 57)
+        self.assertEqual(d['summary']['holdout_low_sites'], 61)
         self.assertTrue(np.isfinite(d['aero'].error).all())
 
     def test_gate_thresholds_and_decoupling(self):

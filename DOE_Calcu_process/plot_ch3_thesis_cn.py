@@ -577,9 +577,13 @@ def plot_fig_3_06(out_dir: Path, morph_data: dict, dpi: int) -> dict:
 
     a = morph_data["aero"]
     stage1 = morph_data["stage1"]
+    n_mass = morph_data["summary"]["source_counts"]["mass_rows"]
+    n_low_ho = morph_data["summary"]["holdout_low_sites"]
+    n_fit = len(morph_data["summary"]["fit_ids"])
+    improved = int((stage1.holdout_stage2_RMSE < stage1.holdout_low_RMSE).sum())
     for j, (col, title) in enumerate([
-        ("holdout_stage1_RMSE", "(a) 阶段 1 代理（61 低保真锚点）归一化留出 RMSE"),
-        ("holdout_stage2_RMSE", "(b) 严格阶段 2 代理（剔除 4 留出，57 低保真 + 12 Fluent）"),
+        ("holdout_stage1_RMSE", f"(a) 阶段 1 代理（{n_mass} 低保真锚点）归一化留出 RMSE"),
+        ("holdout_stage2_RMSE", f"(b) 严格阶段 2 代理（剔除 4 留出，{n_low_ho} 低保真 + {n_fit} Fluent）"),
     ]):
         matrix = stage1.pivot(index="coefficient", columns="Mach", values=col).reindex(index=COEFFICIENTS, columns=MACHS)
         scale = a.groupby("coefficient").truth.apply(lambda x: max(np.mean(np.abs(x)), 1e-6))
@@ -626,7 +630,7 @@ def plot_fig_3_06(out_dir: Path, morph_data: dict, dpi: int) -> dict:
     ax.set_ylabel("代理预测 - 原生 Fluent 偏差（dB 或 °）")
     ax.set_title("(d) 独立留出构型三通道逐回路增益/相位裕度预测偏差", loc="left", pad=6)
 
-    fig.suptitle("阶段 II 61 变构多保真气动与闭环代理模型独立留出验证（104/105 项降误差）", y=0.968, fontsize=12.2)
+    fig.suptitle(f"阶段 II {n_mass} 变构多保真气动与闭环代理模型独立留出验证（{improved}/105 项降误差）", y=0.968, fontsize=12.2)
     return export_figure(fig, out_dir, "fig_ch3_06_morph_multifidelity_validation", dpi)
 
 
@@ -654,12 +658,16 @@ def plot_fig_3_07(out_dir: Path, morph_data: dict, dpi: int) -> dict:
     r_base, r_tuned = st.loc[BASE], st.loc[TUNED]
     ax_top.scatter(r_base.K_A, r_base.J_C, s=75, color=C_GRAY, marker="x", lw=2.0, zorder=5)
     ax_top.scatter(r_tuned.K_A, r_tuned.J_C, s=70, color=C_TEAL, edgecolors="white", lw=0.8, zorder=5)
-    ax_top.annotate(rf"$P_{{F,A}}^{{R*}}$ 原权重（不可行，$J_C={r_base.J_C:.4f}$）", (r_base.K_A, r_base.J_C),
+    b_tag = "可行" if bool(r_base.all_feasible) else "不可行"
+    t_tag = "可行" if bool(r_tuned.all_feasible) else "不可行"
+    ax_top.annotate(rf"$P_{{F,A}}^{{R*}}$ 原权重（{b_tag}，$J_C={r_base.J_C:.4f}$）", (r_base.K_A, r_base.J_C),
                     xytext=(8, 0), textcoords="offset points", va="center", fontsize=7.8, color="#444444")
-    ax_top.annotate(rf"$P_{{F,A}}^{{R*}}$ 重整定（$J_C={r_tuned.J_C:.4f}$）", (r_tuned.K_A, r_tuned.J_C),
+    ax_top.annotate(rf"$P_{{F,A}}^{{R*}}$ 重整定（{t_tag}，$J_C={r_tuned.J_C:.4f}$）", (r_tuned.K_A, r_tuned.J_C),
                     xytext=(8, 0), textcoords="offset points", va="center", fontsize=7.8, color=C_TEAL)
-    ax_top.set_ylim(0.1855, 0.2065)
-    ax_top.set_yticks([0.1885, 0.2026])
+    j_vals = sorted([float(r_tuned.J_C), float(r_base.J_C)])
+    j_pad = max(0.0025, 0.25 * (j_vals[1] - j_vals[0]))
+    ax_top.set_ylim(j_vals[0] - j_pad, j_vals[1] + j_pad)
+    ax_top.set_yticks(j_vals, [f"{v:.4f}" for v in j_vals])
     ax_top.tick_params(axis="x", which="both", bottom=False, labelbottom=False)
     ax_top.spines["bottom"].set_visible(False)
     ax_top.set_title("(a) 共同冻结硬件下十策略 $(K_A, J_C)$ 帕累托权衡", loc="left", pad=8)
@@ -686,7 +694,8 @@ def plot_fig_3_07(out_dir: Path, morph_data: dict, dpi: int) -> dict:
     trade = np.concatenate([pf_f.J_C, pm_f.J_C])
     pad_y = 0.14 * np.ptp(trade)
     ax_bot.set_ylim(trade.min() - pad_y, trade.max() + pad_y)
-    ax_bot.set_xlim(1.0845, 1.1215)
+    ax_bot.set_xlim(min(float(r_base.K_A), float(pf_f.K_A.min())) - 0.003,
+                    max(float(pm_f.K_A.max()), float(r_pm_seq.K_A)) + 0.003)
     ax_bot.set_xlabel(r"五马赫综合气动效率 $K_A$（越大越优）")
     ax_bot.set_ylabel(r"综合闭环跟踪误差 $J_C$（越小越优）")
     ax_bot.legend(loc="lower left", fontsize=7.5, ncol=1)
@@ -711,7 +720,8 @@ def plot_fig_3_07(out_dir: Path, morph_data: dict, dpi: int) -> dict:
                   ha="center", va="bottom" if djc >= 0 else "top", fontsize=7.6, color=C_RED)
     ax_r.set_xticks(x, ["步骤①\n控制重整定", "步骤②\n固定顺序变构", "步骤③\n固定联合权衡", "步骤④\n逐工况变构调度"], fontsize=8.4)
     ax_r.set_ylabel(r"单步增量改善量（$\Delta K_A$ 或 $-\Delta J_C$）")
-    ax_r.set_ylim(-0.0065, 0.0325)
+    vals_r = np.concatenate([dep.delta_K_A.to_numpy(float), (-dep.delta_J_C).to_numpy(float)])
+    ax_r.set_ylim(min(-0.006, float(vals_r.min()) - 0.0045), max(0.0325, float(vals_r.max()) + 0.0055))
     ax_r.set_title("(b) 四步成对设计贡献定量分解", loc="left", pad=8)
     ax_r.legend(loc="upper right", fontsize=8.0)
 
@@ -774,9 +784,11 @@ def plot_fig_3_08(out_dir: Path, morph_data: dict, dpi: int) -> dict:
     axes[1, 2].set_ylim(0, 30)
     axes[1, 3].set_ylim(40, 110)
 
+    pf_lam = float(det[det.strategy == PF].sweep_le_deg.iloc[0])
+    pm_lams = det[det.strategy == PM].sweep_le_deg
     top_handles = [
-        Line2D([], [], color=C_BLUE, marker="s", lw=1.6, label=r"跨工况固定最优 $P_F^{R*}$（$\Lambda_o=68.73^\circ$）"),
-        Line2D([], [], color=C_RED, marker="o", lw=1.6, label=r"逐工况变构最优 $P_M^{R*}$（$\Lambda_o\in[57.71^\circ,68.90^\circ]$）"),
+        Line2D([], [], color=C_BLUE, marker="s", lw=1.6, label=rf"跨工况固定最优 $P_F^{{R*}}$（$\Lambda_o={pf_lam:.2f}^\circ$）"),
+        Line2D([], [], color=C_RED, marker="o", lw=1.6, label=rf"逐工况变构最优 $P_M^{{R*}}$（$\Lambda_o\in[{pm_lams.min():.2f}^\circ,{pm_lams.max():.2f}^\circ]$）"),
         Line2D([], [], color="#333333", ls="-", lw=1.3, label="升降舵回路（实线）"),
         Line2D([], [], color="#333333", ls="--", lw=1.3, label="副翼回路（虚线）"),
         Line2D([], [], color="#333333", ls=":", lw=1.3, label="方向舵回路（点线）"),
@@ -1009,7 +1021,7 @@ def plot_fig_3_11(out_dir: Path, dpi: int) -> dict:
         ax.text(xi - 0.20, pf_jc[xi] + 0.004, f"{pf_jc[xi]:.3f}\n({pf_ok[xi]}/5)", ha="center", va="bottom", fontsize=6.7, color=C_NAVY)
         ax.text(xi + 0.20, pm_jc[xi] + 0.004, f"{pm_jc[xi]:.3f}\n({pm_ok[xi]}/5)", ha="center", va="bottom", fontsize=6.7, color=C_RED)
     ax.set_xticks(x3, mode_lbls)
-    ax.set_ylim(0, 0.268)
+    ax.set_ylim(0, max(0.268, max(pf_jc + pm_jc) * 1.24))
     ax.set_ylabel(r"五马赫均值 $J_C$（括号为 R1 通过数）")
     ax.set_title("(d) 原生回代 R1 通过数与重整定代价", loc="left", pad=6)
     ax.legend(fontsize=7.6, loc="upper left")
@@ -1049,14 +1061,14 @@ def plot_fig_3_11(out_dir: Path, dpi: int) -> dict:
             ax_beta.set_ylabel(r"侧滑角 $\beta\ (^\circ)$")
 
     handles_top = [
-        Line2D([], [], color=C_BLUE, ls="-", lw=1.8, label=r"$P_F^{R*}$ 原生 Fluent 重整定（5/5 通过）"),
+        Line2D([], [], color=C_BLUE, ls="-", lw=1.8, label=rf"$P_F^{{R*}}$ 原生 Fluent 重整定（{pf_ok[-1]}/5 通过）"),
         Line2D([], [], color=C_BLUE, ls="--", lw=1.2, label=r"$P_F^{R*}$ 代理预测基准"),
-        Line2D([], [], color=C_RED, ls="-", lw=1.8, label=r"$P_M^{R*}$ 原生 Fluent 重整定（5/5 通过）"),
+        Line2D([], [], color=C_RED, ls="-", lw=1.8, label=rf"$P_M^{{R*}}$ 原生 Fluent 重整定（{pm_ok[-1]}/5 通过）"),
         Line2D([], [], color=C_RED, ls=":", lw=1.3, label=r"$P_M^{R*}$ 代理预测基准"),
         Line2D([], [], color="black", ls=":", lw=1.2, label=r"滚转指令（$+5^\circ$）"),
     ]
     fig.legend(handles=handles_top, loc="upper center", bbox_to_anchor=(0.5, 0.946), ncol=3, frameon=False, fontsize=8.8)
-    fig.suptitle("阶段 II 6 组采用外形 60 例原生 Fluent 独立闭环回代综合验证（60/60 监控收敛，10/10 重整定通过）",
+    fig.suptitle(f"阶段 II 6 组采用外形 60 例原生 Fluent 独立闭环回代综合验证（60/60 监控收敛，{pf_ok[-1] + pm_ok[-1]}/10 重整定通过）",
                  y=0.982, fontsize=12.4)
     return export_figure(fig, out_dir, "fig_ch3_11_morph_native_fluent_backsub", dpi)
 

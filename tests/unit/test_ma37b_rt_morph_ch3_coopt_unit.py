@@ -65,6 +65,31 @@ class UnitChecks(unittest.TestCase):
         self.assertIn('[20 1 1.5 10.5 11 20]', source)
         self.assertIn('[15 1 1.5 8 8.5 15]', source)
 
+    def test_control_margin_release_table(self):
+        from DOE_Calcu_process import analyze_ch3_control_margins as cm
+        details = pd.DataFrame([dict(
+            strategy='P_F^R* (Knee)', Mach=4.0, LD_ratio=1.1, J_Ck=0.2,
+            all_feasible=True, no_saturation=True, trim_elevator_deg=-15.0,
+            elevator_peak_deg=30.0, aileron_peak_deg=10.0, rudder_peak_deg=12.0,
+            elevator_rate_peak_deg_s=45.0, aileron_rate_peak_deg_s=50.0, rudder_rate_peak_deg_s=40.0,
+            detLN=2e-4, Cn_beta_dyn=0.05, LCDP=-0.05,
+            GM_e_dB=10.0, GM_a_dB=8.0, GM_r_dB=12.0,
+            PM_e_deg=55.0, PM_a_deg=48.0, PM_r_deg=62.0,
+        )])
+        tzero = pd.DataFrame([dict(
+            strategy='P_F^R* (Knee)', Mach=4.0,
+            tzero_2in_de_da_rhp_count=1, tzero_2in_de_da_max_real=0.5,
+            tzero_3in_sq_rhp_count=0, tzero_3in_sq_max_real=0.0,
+        )])
+        out = cm.build_margin_table(details, tzero=tzero)
+        self.assertAlmostEqual(out.loc[0, 'trim_de_margin_deg'], 5.0)
+        self.assertAlmostEqual(out.loc[0, 'dyn_de_margin_deg'], 10.0)
+        self.assertAlmostEqual(out.loc[0, 'dyn_da_rate_margin_deg_s'], 10.0)
+        self.assertAlmostEqual(out.loc[0, 'GM_min_dB'], 8.0)
+        self.assertAlmostEqual(out.loc[0, 'PM_min_deg'], 48.0)
+        self.assertEqual(int(out.loc[0, 'tzero_2in_de_da_rhp_count']), 1)
+        self.assertEqual(int(out.loc[0, 'tzero_3in_sq_rhp_count']), 0)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -5,6 +5,7 @@ function varargout = rtm_regression(action,varargin)
 % y=rtm_regression('predict',bundle,u,low).
 if action=="predict"
     b=varargin{1}; x=varargin{2}; low=varargin{3};
+    if isempty(low), low=zeros(size(x,1),1); end
     y=zeros(size(x,1),numel(b.choice));
     for j=1:numel(b.models)
         columns=find(b.choice==j); if isempty(columns), continue; end
@@ -14,8 +15,10 @@ if action=="predict"
 end
 assert(action=="fit");
 x=varargin{1}; y=varargin{2}; low=varargin{3}; mode=string(varargin{4});
-assert(all(isfinite(x),'all') && all(isfinite(y),'all') && size(x,1)==size(y,1));
-specs=candidates(mode); count=numel(specs); n=size(x,1); q=size(y,2);
+n=size(x,1); q=size(y,2);
+if isempty(low), low=zeros(n,1); end
+assert(all(isfinite(x),'all') && all(isfinite(y),'all') && n==size(y,1));
+specs=candidates(mode); count=numel(specs);
 errors=zeros(count,q); predictions=zeros(n,q,count);
 for j=1:count
     for fold=1:n

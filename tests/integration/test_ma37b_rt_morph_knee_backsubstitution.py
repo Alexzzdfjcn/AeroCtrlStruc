@@ -68,7 +68,7 @@ class PipelineTests(unittest.TestCase):
     def test_exact_adopted_unrounded_inputs(self):
         value, rows = m.adopted()
         self.assertEqual(len(rows), 10)
-        self.assertEqual(rows[0]['x_m']['m_wing_TW_deg'], 1.1591220850480113)
+        self.assertEqual(rows[0]['x_m']['m_wing_TW_deg'], 2.6403749428440797)
         self.assertEqual(rows[0]['weights'], value['strategies']['P_F_R_star_knee']['per_mach'][0]['weights'])
         with m.isolated():
             for s in m.shapes():

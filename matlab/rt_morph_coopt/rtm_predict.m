@@ -3,16 +3,24 @@ function [Y,coverage,cy] = rtm_predict(model,x,kind)
 if nargin<3, kind="smooth"; end
 d=model.data; validateattributes(x,{'double'},{'2d','ncols',3,'real','finite'});
 assert(all(x>=d.lower-1e-9 & x<=d.upper+1e-9,'all'),'RTM:Bounds','Morph coordinates outside box.');
-u=2*(x-d.lower)./(d.upper-d.lower)-1; n=size(x,1); geom=zeros(n,12); aero=zeros(n,105);
-gm=model.geometry; lm=model.low; cm=model.correction;
-if kind=="holdout", gm=model.hold_geometry; lm=model.independent; cm=model.validation_correction; end
-distance=zeros(n,61);
+u=2*(x-d.lower)./(d.upper-d.lower)-1; n=size(x,1); nSamples=size(d.u,1);
+geom=zeros(n,12); aero=zeros(n,105);
+gm=model.geometry; lm=model.low; cm=model.correction; branches=model.selected_branch;
+if kind=="holdout"
+    gm=model.hold_geometry; lm=model.independent; cm=model.validation_correction;
+    branches=model.validation_branch;
+end
+distance=zeros(n,nSamples);
 for j=1:n, distance(j,:)=sqrt(sum((d.u-u(j,:)).^2,2))'; end
 [nearest,index]=min(distance,[],2);
 for j=1:12, geom(:,j)=universal_kriging_predict(gm{j},u); end
 for j=1:105
-    lf=universal_kriging_predict(lm{j},u);
-    aero(:,j)=lf+rtm_regression("predict",cm{j},u,lf);
+    if branches(j)=="direct_hf"
+        aero(:,j)=rtm_regression("predict",cm{j},u,[]);
+    else
+        lf=universal_kriging_predict(lm{j},u);
+        aero(:,j)=lf+rtm_regression("predict",cm{j},u,lf);
+    end
 end
 if kind=="true"
     assert(all(nearest<1e-10)); aero=d.high(index,:); geom=d.geometry(index,:);

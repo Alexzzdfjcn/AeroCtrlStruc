@@ -147,6 +147,7 @@ if strcmp(stage,'stage_b')
         adopted.native_structure=struct('bare_mass_kg',Y(1),'cg_basic_m',[Y(2) cy Y(3)], ...
             'bare_inertia_FRD_tensor_components_kg_m2',Y(7:12),'total_mass_kg',Y(1)+4000);
         adopted.native_model_csv=modelPath;
+        adopted.btt_quality.Ma12_acceptance.t90_limit_s=4.5;
         adopted.backsubstitution=result;
         fid=fopen(fullfile(out,'x_b_star_rt.json'),'w','n','UTF-8'); assert(fid>=0);
         cleanup=onCleanup(@()fclose(fid)); fprintf(fid,'%s\n',jsonencode(adopted,PrettyPrint=true)); clear cleanup

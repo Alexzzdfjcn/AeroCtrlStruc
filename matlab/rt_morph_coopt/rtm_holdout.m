@@ -1,9 +1,10 @@
 function holdout = rtm_holdout(model)
-%RTM_HOLDOUT Strict 57-low/12-high validation and paired identical-weight replays.
-d=model.data; aero=cell(105,1); closed=cell(20,1); parity=cell(5,1);
+%RTM_HOLDOUT Strict low/high holdout validation and paired identical-weight replays.
+d=model.data; nSamples=size(d.u,1); nVal=numel(d.val_ids);
+aero=cell(105,1); closed=cell(5*nVal,1); parity=cell(5,1);
 for j=1:105
     k=ceil(j/21); truth=d.high(d.val_ids+1,j);
-    aero{j}=table(d.val_ids',repmat(d.machs(k),4,1),repmat(d.names(mod(j-1,21)+1),4,1), ...
+    aero{j}=table(d.val_ids',repmat(d.machs(k),nVal,1),repmat(d.names(mod(j-1,21)+1),nVal,1), ...
         truth,model.hold_low(:,j),model.stage1_predictions(:,j),model.hold_predictions(:,j), ...
         model.hold_predictions(:,j)-truth,VariableNames=["geometry_id","Mach","coefficient", ...
         "truth","low_UK","stage1_prediction","stage2_prediction","error"]);
@@ -26,7 +27,7 @@ for k=1:5
             "GM_e_dB","GM_a_dB","GM_r_dB","PM_e_deg","PM_a_deg","PM_r_deg","r1_pass"]
         parity{k}.("surrogate_"+field)=rp.(field); parity{k}.("native_"+field)=rn.(field);
     end
-    for j=1:4
+    for j=1:nVal
         x=d.x(d.val_ids(j)+1,:); [P,tr,base]=rtm_query_case(model,x,k,"holdout");
         [N,nt,nb]=rtm_query_case(model,x,k,"true"); cfg=rtm_profile(d.options,P.mach);
         names=string(d.baseline.control.weight_order); w=zeros(1,8);
@@ -47,18 +48,18 @@ for k=1:5
             T.("pred_"+field)=r.(field); T.("true_"+field)=nr.(field);
             T.("error_"+field)=r.(field)-nr.(field);
         end
-        closed{(k-1)*4+j}=T;
+        closed{(k-1)*nVal+j}=T;
     end
 end
-encoded=zeros(61,12);
+encoded=zeros(nSamples,12);
 for j=1:12, encoded(:,j)=model.geometry{j}.loo_pred; end
-inertia=zeros(61,6);
-for j=1:61
+inertia=zeros(nSamples,6);
+for j=1:nSamples
     a=encoded(j,4:9); L=[exp(a(1)) 0 0;a(4) exp(a(2)) 0;a(5) a(6) exp(a(3))]; I=L*L';
     assert(all(eig(I)>0));
     inertia(j,:)=[I(1,1) I(2,2) I(3,3) I(1,2) I(1,3) I(2,3)];
 end
-truth=[d.bare_mass_kg+zeros(61,1),d.total_mass_kg+zeros(61,1),d.geometry(:,1:3),d.raw_inertia,d.geometry(:,10:12)];
+truth=[d.bare_mass_kg+zeros(nSamples,1),d.total_mass_kg+zeros(nSamples,1),d.geometry(:,1:3),d.raw_inertia,d.geometry(:,10:12)];
 prediction=[truth(:,1:2),encoded(:,1:3),inertia,encoded(:,10:12)];
 quantities=["bare_mass_kg","total_mass_kg","cg_x_m","cg_y_m","cg_z_m", ...
     "Ixx","Iyy","Izz","Ixy","Ixz","Iyz","sref","cref","bref"];

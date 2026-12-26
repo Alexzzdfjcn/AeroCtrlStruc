@@ -1,7 +1,8 @@
 function result = rtm_refront(result)
 %RTM_REFRONT Exact objective fronts on the evaluated set after JC polishing.
 records=result.records; map=containers.Map('KeyType','char','ValueType','any');
-discrete=zeros(61,5); local=cell(1,5); discreteLocal=local;
+nSamples=result.n_samples;
+discrete=zeros(nSamples,5); local=cell(1,5); discreteLocal=local;
 for id=1:numel(records)
     r=records{id}; key=reshape(num2hex(r.x(:))',1,[]); ids=zeros(1,5);
     if isKey(map,key), ids=map(key); end
@@ -10,7 +11,7 @@ for id=1:numel(records)
 end
 fixed=empty(); discFixed=empty();
 for key=string(keys(map)), fixed=[fixed;aggregate(map(char(key)))]; end %#ok<AGROW>
-for j=1:61, discFixed=[discFixed;aggregate(discrete(j,:))]; end %#ok<AGROW>
+for j=1:nSamples, discFixed=[discFixed;aggregate(discrete(j,:))]; end %#ok<AGROW>
 fixed=fixed(rtm_pareto(fixed.K_A,fixed.J_C),:);
 discFixed=discFixed(rtm_pareto(discFixed.K_A,discFixed.J_C),:);
 for k=1:5
