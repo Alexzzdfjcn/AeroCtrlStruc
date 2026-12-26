@@ -48,12 +48,14 @@ from Nastran.pynastran_adapter import read_bdf_no_xref
 class TestCh4StaticAeroelasticUnit(unittest.TestCase):
 
     def test_thread_budget_and_manifest(self):
-        validate_thread_budget(24, 3)
+        validate_thread_budget(22, 3)
         validate_thread_budget(32, 2)
         with self.assertRaises(ValueError):
             validate_thread_budget(33, 1)
         with self.assertRaises(ValueError):
-            validate_thread_budget(25, 3)  # 75 > 72
+            validate_thread_budget(23, 3)  # 69 > 68
+        with self.assertRaises(ValueError):
+            validate_thread_budget(24, 3)  # 72 > 68
         manifest = build_batch_manifest("demo", [{"id": "j1", "rel_dir": "a/b", "bdf": "main.bdf"}])
         self.assertEqual(manifest["jobs"][0]["id"], "j1")
         with self.assertRaises(ValueError):

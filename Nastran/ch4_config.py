@@ -10,6 +10,9 @@ from Nastran.rt_common.baseline import (
     CONSTRAINTS,
     E0_PA,
     FLIGHT_CONDITIONS,
+    FLIGHT_CONDITIONS_ALL_MACH_T177,
+    FLIGHT_CONDITIONS_LEGACY,
+    FLIGHT_CONDITIONS_V2,
     GROUP_BASE_MASS_KG,
     MAIN_REPO_ROOT,
     MANEUVER_LOAD_FACTOR,
@@ -25,13 +28,19 @@ from Nastran.rt_common.baseline import (
     SCULPTOR_EXE,
     SIGMA_YIELD_RT_PA,
     SIZING_GROUPS,
+    THERMAL_PROFILES,
+    THERMAL_PROFILE_DEFAULT_CH4_V2,
+    THERMAL_PROFILE_LEGACY,
     X_G_STAR_MM,
     X_NS_BOUNDS_M,
     X_NS_REF_M,
     FlightCondition,
     SizingGroup,
+    ThermalProfile,
+    get_flight_conditions,
+    get_thermal_profile,
 )
-from Nastran.rt_common.cluster import get_node_spec, get_ssh_password
+from Nastran.rt_common.cluster import effective_max_threads, get_node_spec, get_ssh_password
 
 WORKTREE_ROOT = REPO_ROOT
 
@@ -62,9 +71,62 @@ CH3_SURROGATES_MAT = CH3_COOPT_DIR / "rtm_surrogates.mat"
 CH3_RESULTS_MAT = CH3_COOPT_DIR / "chapter3_rt_coopt_results.mat"
 CH3_MATLAB_COOPT_DIR = MAIN_REPO_ROOT / "matlab" / "rt_morph_coopt"
 CH3_X_B_STAR_JSON = MAIN_REPO_ROOT / "output" / "MA37B_RT_Base_knee_backsubstitution" / "results_analysis" / "x_b_star_rt.json"
-# Fixed Chapter 4 output root inside this isolated worktree
+# Fixed Chapter 4 output roots inside this worktree.
+# Legacy CH4_OUTPUT_ROOT is strictly read-only for Ch4 v2 workflows; v2 writes only to CH4_V2_OUTPUT_ROOT.
 CH4_OUTPUT_ROOT = WORKTREE_ROOT / "output" / "MA37B_RT_Ch4_Static_Aeroelastic"
 CH4_RESULTS_DIR = CH4_OUTPUT_ROOT / "results_analysis"
+CH4_LEGACY_OUTPUT_ROOT = CH4_OUTPUT_ROOT
+CH4_V2_OUTPUT_ROOT = WORKTREE_ROOT / "output" / "MA37B_RT_Ch4_Static_Aeroelastic_v2"
+CH4_V2_RESULTS_DIR = CH4_V2_OUTPUT_ROOT / "results_analysis"
+CH4_V2_STEP8_DIR = CH4_V2_OUTPUT_ROOT / "step8_backsubstitution"
+CH4_V2_STEP9_DIR = CH4_V2_OUTPUT_ROOT / "step9_aero_backsub"
+CH4_V2_STEP9_RESULTS_DIR = CH4_V2_STEP9_DIR / "results_analysis"
+CH4_V2_HANDOFF_V3_JSON = CH4_V2_RESULTS_DIR / "ch4_to_ch5_rt_handoff_v3.json"
+CH4_V2_STEP9_VAL_ROOT = MODEL_DESIGN_ROOT / "MA37B_RT_Ch4_v2_Backsub_Validation"
+CH4_V2_STEP9_FLUENT_ROOT = MODEL_DESIGN_ROOT / "MA37B_RT_Ch4_v2_Backsub_Fluent_60cases"
+CH4_V2_STEP9_FLUENT_NODES: tuple[str, ...] = ("3389", "6002")
+
+
+def ch4_output_root(profile: str = "ch4_v2") -> Path:
+    """Resolve the fixed Chapter 4 local output root for a profile ('ch4_v2' or legacy 'ch4')."""
+    key = str(profile).strip()
+    if key in ("ch4_v2", "v2", THERMAL_PROFILE_DEFAULT_CH4_V2, "ALL_MACH_T177"):
+        return CH4_V2_OUTPUT_ROOT
+    if key in ("ch4", "v1", "legacy", THERMAL_PROFILE_LEGACY):
+        return CH4_OUTPUT_ROOT
+    raise ValueError(f"Unknown Chapter 4 output profile: {profile!r}")
+
+
+def ch4_v2_output_path(path: str | Path) -> Path:
+    """Resolve path and enforce strict containment inside CH4_V2_OUTPUT_ROOT (blocks legacy writes)."""
+    v2_root = CH4_V2_OUTPUT_ROOT.resolve()
+    resolved = Path(path).resolve()
+    if resolved != v2_root and v2_root not in resolved.parents:
+        raise ValueError(f"Ch4 v2 output path escaped {v2_root}: {resolved}")
+    return resolved
+
+
+def ch4_v2_step9_output_path(path: str | Path) -> Path:
+    """Resolve path and enforce strict containment inside CH4_V2_STEP9_DIR."""
+    step9_root = CH4_V2_STEP9_DIR.resolve()
+    resolved = Path(path).resolve()
+    if resolved != step9_root and step9_root not in resolved.parents:
+        raise ValueError(f"Ch4 v2 Step 9 output path escaped {step9_root}: {resolved}")
+    return resolved
+
+
+def ch4_v2_step9_asset_path(path: str | Path, *, kind: str = "fluent") -> Path:
+    """Resolve path and enforce strict containment inside the isolated Ch4 v2 Step 9 ModelDesign root."""
+    if kind == "fluent":
+        asset_root = CH4_V2_STEP9_FLUENT_ROOT.resolve()
+    elif kind == "validation":
+        asset_root = CH4_V2_STEP9_VAL_ROOT.resolve()
+    else:
+        raise ValueError(f"Unsupported Ch4 v2 Step 9 asset kind: {kind!r} (expected 'fluent' or 'validation').")
+    resolved = Path(path).resolve()
+    if resolved != asset_root and asset_root not in resolved.parents:
+        raise ValueError(f"Ch4 v2 Step 9 {kind} asset path escaped {asset_root}: {resolved}")
+    return resolved
 
 # Adopted fixed body geometry x_g* (mm) and Scheme A [7, 7, 7, 5] mm baseline mass aliases
 BASELINE_THICKNESS_MM = RAW_BDF_THICKNESS_MM
@@ -113,6 +175,78 @@ REMOTE_SERVER: dict[str, Any] = {
     "memory_per_job": _NODE_6002["memory_per_job"],
     "timeout_seconds": int(_NODE_6002["timeout_seconds"]),
     "local_paramiko_python": _NODE_6002["local_paramiko_python"],
+}
+
+
+def get_ch4_v2_node_spec(node: str, *, path: str | Path | None = None) -> dict[str, Any]:
+    """Return cluster node specification projected for the ch4_v2 remote and scratch roots."""
+    spec = get_node_spec(str(node), path=path, profile="ch4_v2")
+    if "remote_root" not in spec or "remote_scratch_root" not in spec:
+        raise ValueError(f"Node {node!r} does not define ch4_v2 remote_roots/scratch_roots.")
+    return spec
+
+
+CH4_V2_REMOTE_NODES: dict[str, dict[str, Any]] = {
+    node: get_ch4_v2_node_spec(node) for node in ("3389", "6002")
+}
+
+
+def get_ch4_v2_fluent_node_spec(node: str, *, path: str | Path | None = None) -> dict[str, Any]:
+    """Return cluster node specification projected for Ch4 v2 Step 9 dual-node Fluent (3389/6002 only)."""
+    key = str(node)
+    if key not in CH4_V2_STEP9_FLUENT_NODES:
+        raise ValueError(
+            f"Unsupported Ch4 v2 Step 9 Fluent node: {node!r} (expected one of {CH4_V2_STEP9_FLUENT_NODES})."
+        )
+    spec = get_node_spec(key, path=path, profile="fluent_ch4_v2_step9")
+    if "remote_root" not in spec or not spec.get("fluent_bin"):
+        raise ValueError(f"Node {key!r} is missing fluent_ch4_v2_step9 remote_root or fluent_bin.")
+    return spec
+
+
+def resolve_ch4_v2_fluent_plan(
+    node: str,
+    *,
+    available_licenses: int | None = None,
+    path: str | Path | None = None,
+) -> dict[str, int]:
+    """Resolve authorized Fluent (workers, nproc, total_threads) within node caps (3389<=224, 6002<=68).
+
+    On 3389, selects 4x56=224 when >=4 concurrent Fluent workers are licensed (or when available_licenses
+    is omitted), and automatically falls back to 3x72=216 when licensed concurrency is capped at 3.
+    """
+    spec = get_ch4_v2_fluent_node_spec(node, path=path)
+    key = str(node)
+    max_threads = min(effective_max_threads(spec), int(spec.get("fluent_max_threads", effective_max_threads(spec))))
+    if available_licenses is not None:
+        if isinstance(available_licenses, bool) or not isinstance(available_licenses, int) or available_licenses <= 0:
+            raise ValueError(f"available_licenses must be a positive integer for node {key}, got {available_licenses!r}.")
+    if key == "3389":
+        primary_w = int(spec.get("fluent_max_workers_3389", 4))
+        primary_n = int(spec.get("fluent_nproc_4w", 56))
+        fallback_w = int(spec.get("fluent_fallback_workers", spec.get("fluent_workers", 3)))
+        fallback_n = int(spec.get("fluent_fallback_nproc", spec.get("fluent_nproc", 72)))
+        if available_licenses is None or available_licenses >= primary_w:
+            workers, nproc = primary_w, min(primary_n, max_threads // primary_w)
+        elif available_licenses >= fallback_w:
+            workers, nproc = fallback_w, min(fallback_n, max_threads // fallback_w)
+        else:
+            workers = available_licenses
+            nproc = min(fallback_n, max_threads // workers)
+    else:
+        max_w = int(spec.get("fluent_max_workers", spec.get("fluent_workers", 1)))
+        workers = max_w if available_licenses is None else min(max_w, available_licenses)
+        nproc = min(int(spec.get("fluent_nproc", max_threads)), max_threads // workers)
+    total = workers * nproc
+    if workers <= 0 or nproc <= 0 or total > max_threads:
+        raise ValueError(
+            f"Fluent plan {workers}*{nproc}={total} exceeds authorized cap {max_threads} on node {key}."
+        )
+    return {"workers": workers, "nproc": nproc, "total_threads": total}
+
+
+CH4_V2_STEP9_FLUENT_SPECS: dict[str, dict[str, Any]] = {
+    node: get_ch4_v2_fluent_node_spec(node) for node in CH4_V2_STEP9_FLUENT_NODES
 }
 
 

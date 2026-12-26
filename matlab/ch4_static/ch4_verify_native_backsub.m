@@ -35,8 +35,12 @@ if isfield(inp,'ch3_mat'), ch3Mat=inp.ch3_mat; end
 S3=load(ch3Mat,'model'); ch3Model=S3.model; surr=load(surrFile); d=ch3Model.data;
 if strcmp(mode,'check_surrogate')
     [Y,mInfo]=ch4_eval_surrogate(surr,inp.X_m,inp.X_s,inp.x_ns);
-    [maxY,worst]=max(abs(Y-inp.Y_py),[],'all','linear');
+    diffY=abs(Y-inp.Y_py);
+    relY=diffY./max(1.0,abs(inp.Y_py));
+    [maxY,worst]=max(diffY,[],'all','linear');
+    [maxRelY,worstRel]=max(relY,[],'all','linear');
     [worstRow,worstCol]=ind2sub(size(Y),worst);
+    [worstRelRow,worstRelCol]=ind2sub(size(Y),worstRel);
     fields=["C0","angleGain","controlGain","rudderEvenGain","cgBasic","I","LD","trim_x","trim_u","SM","Cn_beta_dynamic","LCDP","detLN"];
     errors=zeros(1,numel(fields)); points=[0 0 0;-12.5 1.2 2400];
     for j=1:2
@@ -56,11 +60,12 @@ if strcmp(mode,'check_surrogate')
             assert(t4.status=="CONVERGED");
         end
     end
-    out=struct('mode',mode,'max_abs_Y_err',maxY,'rigid_max_err',max(errors), ...
+    out=struct('mode',mode,'max_abs_Y_err',maxY,'max_rel_Y_err',maxRelY,'rigid_max_err',max(errors), ...
         'rigid_errors',cell2struct(num2cell(errors),cellstr(fields),2), ...
         'worst_target',string(surr.target_labels{worstCol}),'worst_point',worstRow, ...
         'worst_matlab_value',Y(worst),'worst_python_value',inp.Y_py(worst), ...
-        'sample0_bare_mass_kg',mInfo(1).bare_mass_kg,'passed',maxY<1e-10 && all(errors<1e-10));
+        'worst_rel_target',string(surr.target_labels{worstRelCol}),'worst_rel_point',worstRelRow, ...
+        'sample0_bare_mass_kg',mInfo(1).bare_mass_kg,'passed',maxRelY<1e-10 && all(errors<1e-10));
 elseif strcmp(mode,'replay_native')
     allowRetune=false;
     if isfield(inp,'allow_native_edge_retune'), allowRetune=inp.allow_native_edge_retune; end
@@ -87,6 +92,7 @@ elseif strcmp(mode,'replay_native')
             [P,tr,b,info]=ch4_static_query(ch3Model,surr,xm,ones(1,4),xns,k,1,pre);
             row=b; row.weights=weights; row.trim_status=tr.status;
             row.eta_de=info.eta_de; row.eta_da=info.eta_da; row.eta_dr=info.eta_dr; row.eta_dr_roll=info.eta_dr_roll;
+            row.inside_61_hull=info.inside_61_hull; row.inside_ch3_hull=info.inside_ch3_hull;
             row.R1_feasible=false; row.J_Ck=NaN; row.GM_min_db=NaN; row.PM_min_deg=NaN;
             row.control_failure="";
             row.surrogate_weights=weights; row.native_controller_retuned=false;

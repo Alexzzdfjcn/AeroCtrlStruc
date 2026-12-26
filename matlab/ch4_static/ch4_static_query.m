@@ -7,6 +7,9 @@ function [P, trim, base, sinfo] = ch4_static_query(ch3Model, surr, x_m, x_s, x_n
 % nativeEtaDr overrides raw dr increments with an intrinsic effectiveness ratio;
 % optional nativeEtaDrRoll overrides the effective roll ratio (zero scale gives 1).
 % Otherwise surrogate v(39), clamped to [0,1.5], scales the shielded rigid dr.
+% Optional pre.thermal_rE_target and pre.thermal_sigma_allow_mpa override the
+% elastic modulus ratio (uniform compliance + divergence scaling) and allowable
+% stress at Mach k; optional pre.hull61 or pre.in61/sd61 supply 61-config hull.
 if nargin<7 || isempty(elasticScale), elasticScale=1; end
 if nargin<8 || isempty(pre), pre=struct; end
 validateLayout(surr);
@@ -22,6 +25,7 @@ if isfield(pre,'Yel')
 else
     [Yel,mInfo]=ch4_eval_surrogate(surr,x_m,x_s,x_ns);
 end
+[in61,sd61]=resolveHull61(surr,ch3Model,x_m,pre);
 % Group TPS and Ch3 log-Cholesky UK differ; inherit Ch3's exact rigid limit.
 rigidLimit=elasticScale==0 && all(x_s==1) && ~isfield(pre,'nativeMass');
 if rigidLimit
@@ -35,7 +39,31 @@ end
 [A,even]=rtm_aero(Y3(12+(k-1)*21+(1:21)),Y3,mInfo.cg_total_basic(:)'-[Y3(2),cy,Y3(3)]);
 A=reshape(A,6,6); even=even(:); A_rig=A;
 v=Yel(1,(k-1)*45+(1:45)); b_half=Yel(1,226);
-D=elasticScale*[v(1:6)' v(7:12)' v(13:18)' v(19:24)' [0;v(25);0;v(26);0;v(27)]];
+gammaE=1.0;
+if isfield(pre,'thermal_rE_target') && ~isempty(pre.thermal_rE_target)
+    rENom=1.0;
+    if isfield(surr,'e_ratios') && numel(surr.e_ratios)>=k
+        rENom=double(surr.e_ratios(k));
+    end
+    gammaE=double(pre.thermal_rE_target)/max(rENom,1e-12);
+end
+lam0=max(0,v(36));
+if elasticScale>0 && abs(gammaE-1.0)>1e-12
+    if lam0>=0.99*gammaE
+        effScale=elasticScale*100.0/max(gammaE,1e-12);
+    else
+        effScale=elasticScale*(1.0-lam0)/(gammaE-lam0);
+    end
+    qOverQdiv=max(0,elasticScale*lam0/gammaE);
+else
+    effScale=elasticScale;
+    qOverQdiv=max(0,elasticScale*lam0);
+end
+sigAllow=double(surr.sigma_allow_mpa(k));
+if isfield(pre,'thermal_sigma_allow_mpa') && ~isempty(pre.thermal_sigma_allow_mpa)
+    sigAllow=double(pre.thermal_sigma_allow_mpa);
+end
+D=effScale*[v(1:6)' v(7:12)' v(13:18)' v(19:24)' [0;v(25);0;v(26);0;v(27)]];
 scale=[Y3(6);Y3(5);Y3(6)];
 if isfield(pre,'nativeD')
     D=pre.nativeD;
@@ -48,7 +76,7 @@ end
 if isfield(pre,'nativeEtaDr') || ~isfield(pre,'nativeD')
     etaDr=max(0,min(1.5,v(39)));
     if isfield(pre,'nativeEtaDr'), etaDr=double(pre.nativeEtaDr); end
-    etaDrEff=1+elasticScale*(etaDr-1); etaRollEff=etaDrEff;
+    etaDrEff=1+effScale*(etaDr-1); etaRollEff=etaDrEff;
     if isfield(pre,'nativeEtaDr') && isfield(pre,'nativeEtaDrRoll')
         etaRollEff=double(pre.nativeEtaDrRoll);
     end
@@ -109,14 +137,37 @@ rigC=A_rig(:,1)+A_rig(:,2)*(a-d.alpha(k))+A_rig(:,4:6)*u+even*(u(3)^2/deg2rad(15
 rigCla=A_rig(1,2)*sin(a)+rigC(1)*cos(a)-A_rig(3,2)*cos(a)+rigC(3)*sin(a);
 deltaSM=SM-(-A_rig(5,2)/rigCla);
 sinfo=struct('coverage',coverage,'mass',mInfo,'elastic_scale',elasticScale, ...
+    'effective_elastic_scale',effScale,'thermal_gamma_E',gammaE, ...
+    'inside_61_hull',logical(in61(1)),'inside_ch3_hull',logical(coverage.inside_training_hull(1)), ...
+    'hull_signed_dist',double(sd61(1)), ...
     'eta_de',1+D(5,3)/A_rig(5,4),'eta_da',1+D(4,4)/A_rig(4,5), ...
     'eta_dr',1+D(6,5)/A_rig(6,6),'eta_dr_roll',1+D(4,5)/A_rig(4,6), ...
     'delta_SM_el',deltaSM,'delta_x_np_el_m',deltaSM*Y3(5), ...
-    'w_tip_per_alpha',elasticScale*v(28),'w_tip_per_de',elasticScale*v(29), ...
-    'twist_per_alpha',elasticScale*v(30),'twist_per_de',elasticScale*v(31), ...
+    'w_tip_per_alpha',effScale*v(28),'w_tip_per_de',effScale*v(29), ...
+    'twist_per_alpha',effScale*v(30),'twist_per_de',effScale*v(31), ...
     'b_half_ref_m',b_half,'sigma_2p5g_mpa',max(0,v(32:35)), ...
-    'sigma_allow_mpa',surr.sigma_allow_mpa(k),'q_over_qdiv',max(0,elasticScale*v(36)), ...
+    'sigma_allow_mpa',sigAllow,'q_over_qdiv',qOverQdiv, ...
     'dC_a',D(:,1),'dC_b',D(:,2),'dC_de',D(:,3),'dC_da',D(:,4),'dC_dr',D(:,5));
+end
+
+function [in61,sd61]=resolveHull61(surr,ch3Model,x_m,pre)
+persistent hullCache keyCache
+if isfield(pre,'in61') && isfield(pre,'sd61')
+    in61=logical(pre.in61); sd61=double(pre.sd61); return;
+end
+if isfield(pre,'hull61') && ~isempty(pre.hull61)
+    [in61,sd61]=ch4_check_hull(pre.hull61,x_m); return;
+end
+if isfield(surr,'Um61') && ~isempty(surr.Um61)
+    key=double(surr.Um61);
+else
+    key=double(ch3Model.data.u(1:min(61,size(ch3Model.data.u,1)),:));
+end
+if isempty(hullCache) || ~isequal(key,keyCache)
+    hullCache=ch4_build_hull(surr,ch3Model,"surr_61");
+    keyCache=key;
+end
+[in61,sd61]=ch4_check_hull(hullCache,x_m);
 end
 
 function [a,u]=solveTrim(A,even,a0,target)

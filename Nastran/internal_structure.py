@@ -570,6 +570,126 @@ def _fuselage_outline_point(
     return longitudinal, center_lateral, center_vertical, projected_radius, nearest.xyz[longitudinal_index]
 
 
+def _build_outer_skin_margin_fn(
+    mesh: PreparedSurfaceMesh,
+    config: ProjectConfig,
+):
+    """Return signed outer-skin margin (positive inside), using exact 3D triangles when closed."""
+    from types import SimpleNamespace
+    from Nastran.fuselage_box import SurfaceSections
+    from Nastran.locked_morph_containment import ClosedSurfaceMargin
+
+    nodes = {
+        node.structural_nid: SimpleNamespace(xyz=np.asarray(node.xyz, dtype=float))
+        for node in mesh.nodes
+    }
+    elements = {
+        int(element.structural_eid): SimpleNamespace(
+            eid=int(element.structural_eid),
+            type=element.element_type,
+            pid=int(element.structural_pid),
+            node_ids=[mesh.node_by_ref(ref).structural_nid for ref in element.node_refs],
+        )
+        for element in mesh.elements
+    }
+    proxy = SimpleNamespace(nodes=nodes, elements=elements)
+    try:
+        return ClosedSurfaceMargin(proxy, config).margin
+    except ValueError as exc:
+        if "not a closed manifold" not in str(exc):
+            raise
+        return SurfaceSections(mesh, config).margin
+
+
+def _inset_scale_for_samples(
+    sample_specs: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]],
+    margin_fn,
+    required_margin: float,
+) -> float:
+    """Find the largest radial scale in [0, 1] keeping every interpolated sample inside margin."""
+    def all_inside(scale: float) -> bool:
+        for fixed_part, movable_part, center_part, _ in sample_specs:
+            candidate = fixed_part + center_part + scale * movable_part
+            if margin_fn(tuple(float(v) for v in candidate)) < required_margin:
+                return False
+        return True
+
+    if all_inside(1.0):
+        return 1.0
+    if not all_inside(0.0):
+        return 0.0
+    # Step down first so non-monotonic concave pockets yield the outermost feasible scale.
+    low, high = 0.0, 1.0
+    for step in range(1, 201):
+        scale = 1.0 - 0.005 * step
+        if all_inside(scale):
+            low = scale
+            high = min(1.0, scale + 0.005)
+            break
+    for _ in range(20):
+        mid = 0.5 * (low + high)
+        if all_inside(mid):
+            low = mid
+        else:
+            high = mid
+    return low
+
+
+def _inset_point_to_margin(
+    xyz: tuple[float, float, float],
+    center_xyz: tuple[float, float, float],
+    margin_fn,
+    required_margin: float,
+) -> tuple[float, float, float]:
+    """Radially inset a single point toward center_xyz until margin >= required_margin."""
+    point = np.asarray(xyz, dtype=float)
+    center = np.asarray(center_xyz, dtype=float)
+    if margin_fn(xyz) >= required_margin:
+        return xyz
+    if margin_fn(tuple(float(v) for v in center)) < required_margin:
+        return xyz
+    scale = _inset_scale_for_samples([(np.zeros(3), point - center, center, point)], margin_fn, required_margin)
+    return tuple(float(v) for v in (center + scale * (point - center)))
+
+
+def _inset_segment_to_margin(
+    pos_a: tuple[float, float, float],
+    center_a: tuple[float, float, float],
+    move_a: bool,
+    pos_b: tuple[float, float, float],
+    center_b: tuple[float, float, float],
+    move_b: bool,
+    margin_fn,
+    required_margin: float,
+    samples_per_beam: int,
+) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+    """Radially inset movable segment endpoints so all sampled chord points satisfy required_margin."""
+    if not (move_a or move_b):
+        return pos_a, pos_b
+    pa = np.asarray(pos_a, dtype=float)
+    pb = np.asarray(pos_b, dtype=float)
+    ca = np.asarray(center_a, dtype=float)
+    cb = np.asarray(center_b, dtype=float)
+    count = max(int(samples_per_beam), 2)
+    sample_specs = []
+    for ratio in np.linspace(0.0, 1.0, count):
+        wa = 1.0 - float(ratio)
+        wb = float(ratio)
+        fixed_part = np.zeros(3) if move_a else wa * pa
+        if not move_b:
+            fixed_part = fixed_part + wb * pb
+        center_part = (wa * ca if move_a else np.zeros(3)) + (wb * cb if move_b else np.zeros(3))
+        movable_part = (wa * (pa - ca) if move_a else np.zeros(3)) + (wb * (pb - cb) if move_b else np.zeros(3))
+        sample_specs.append((fixed_part, movable_part, center_part, wa * pa + wb * pb))
+    scale = _inset_scale_for_samples(sample_specs, margin_fn, required_margin)
+    if scale >= 1.0:
+        return pos_a, pos_b
+    new_a = tuple(float(v) for v in (ca + scale * (pa - ca))) if move_a else pos_a
+    new_b = tuple(float(v) for v in (cb + scale * (pb - cb))) if move_b else pos_b
+    return new_a, new_b
+
+
+
 def augment_with_internal_structure(
     mesh: PreparedSurfaceMesh,
     beam_model: EquivalentBeamModel | None,
@@ -2747,10 +2867,27 @@ def augment_with_internal_structure(
                 )
                 if eid is not None:
                     support_element_ids.append(eid)
+        containment_tol = max(float(config.internal_structure_containment_tolerance), 0.0)
+        # Target 2x tolerance so subsequent body-mapping shrinkage retains >= 1x tolerance inside.
+        required_margin = 2.0 * containment_tol if containment_tol > 0.0 else 0.0
+        samples_per_beam = max(int(config.internal_structure_containment_samples_per_beam), 2)
+        fuselage_margin_fn = _build_outer_skin_margin_fn(mesh, config)
         all_longeron_rows: list[tuple[float, list[BeamNode]]] = [
             (metadata["longitudinal"], row)
             for metadata, row in zip(frame_metadata, frame_rows)
         ]
+        node_center_by_nid: dict[int, tuple[float, float, float]] = {
+            node.nid: _axis_xyz(
+                metadata["longitudinal"],
+                metadata["center_lateral"],
+                metadata["center_vertical"],
+                config,
+            )
+            for metadata, row in zip(frame_metadata, frame_rows)
+            for node in row
+        }
+        movable_secondary_nids: set[int] = set()
+        secondary_frame_rows_for_recheck: list[tuple[list[BeamNode], tuple[float, float, float]]] = []
         if config.fuselage_secondary_frame_midbay_enabled:
             for secondary_index, (left_fraction, right_fraction) in enumerate(
                 zip(config.fuselage_frame_x_fractions, config.fuselage_frame_x_fractions[1:])
@@ -2759,7 +2896,10 @@ def augment_with_internal_structure(
                 x, center_lateral, center_vertical, _, _ = _fuselage_station_geometry(
                     fuselage_nodes, x_fraction, config
                 )
-                secondary_row: list[BeamNode] = []
+                if abs(center_lateral) <= 1.0e-3:
+                    center_lateral = 0.0
+                secondary_center = _axis_xyz(x, center_lateral, center_vertical, config)
+                secondary_positions: list[tuple[float, float, float]] = []
                 for angle in angles:
                     _, _, _, surface_radius, _ = _fuselage_outline_point(
                         fuselage_nodes, x, angle, config
@@ -2769,19 +2909,45 @@ def augment_with_internal_structure(
                         config.internal_structure_min_clearance,
                         0.5 * component_by_name[component_name].thickness,
                     )
-                    secondary_row.append(
-                        add_node(
-                            _axis_xyz(
-                                x,
-                                center_lateral + (surface_radius - clearance) * cos(angle),
-                                center_vertical + (surface_radius - clearance) * sin(angle),
-                                config,
-                            ),
-                            "internal_fuselage_secondary_frame",
-                            secondary_index,
-                            component_name,
-                        )
+                    raw_xyz = _axis_xyz(
+                        x,
+                        center_lateral + (surface_radius - clearance) * cos(angle),
+                        center_vertical + (surface_radius - clearance) * sin(angle),
+                        config,
                     )
+                    # Run convex-hull projection before exact skin inset so add_node won't shift afterward.
+                    projected_xyz = project_inside_envelope(raw_xyz, [component_name])
+                    secondary_positions.append(
+                        _inset_point_to_margin(projected_xyz, secondary_center, fuselage_margin_fn, required_margin)
+                    )
+                for _ in range(10):
+                    changed = False
+                    for index in range(frame_divisions):
+                        next_index = (index + 1) % frame_divisions
+                        new_a, new_b = _inset_segment_to_margin(
+                            secondary_positions[index], secondary_center, True,
+                            secondary_positions[next_index], secondary_center, True,
+                            fuselage_margin_fn, required_margin, samples_per_beam,
+                        )
+                        if new_a != secondary_positions[index] or new_b != secondary_positions[next_index]:
+                            secondary_positions[index] = new_a
+                            secondary_positions[next_index] = new_b
+                            changed = True
+                    if not changed:
+                        break
+                secondary_row: list[BeamNode] = []
+                for xyz in secondary_positions:
+                    node = add_node(
+                        xyz,
+                        "internal_fuselage_secondary_frame",
+                        secondary_index,
+                        component_name,
+                    )
+                    if fuselage_margin_fn(node.xyz) < required_margin:
+                        node.xyz = _inset_point_to_margin(node.xyz, secondary_center, fuselage_margin_fn, required_margin)
+                    node_center_by_nid[node.nid] = secondary_center
+                    movable_secondary_nids.add(node.nid)
+                    secondary_row.append(node)
                 for index, node_a in enumerate(secondary_row):
                     eid = add_element(
                         secondary_frame_pid,
@@ -2791,6 +2957,7 @@ def augment_with_internal_structure(
                     )
                     if eid is not None:
                         support_element_ids.append(eid)
+                secondary_frame_rows_for_recheck.append((secondary_row, secondary_center))
                 all_longeron_rows.append((x, secondary_row))
 
         all_longeron_rows.sort(key=lambda item: item[0])
@@ -2798,31 +2965,109 @@ def augment_with_internal_structure(
         secondary_indices = [
             index for index in range(frame_divisions) if index not in primary_index_set
         ][: config.fuselage_secondary_longeron_count]
+        touched_secondary_nids: set[int] = set()
         for angle_index, pid, element_name in (
             *[(index, longeron_pid, "internal_fuselage_longeron") for index in longeron_indices],
             *[(index, secondary_longeron_pid, "internal_fuselage_secondary_longeron") for index in secondary_indices],
         ):
             longeron_nodes = [row[angle_index] for _, row in all_longeron_rows]
             for interval_index, (node_a, node_b) in enumerate(zip(longeron_nodes, longeron_nodes[1:])):
-                segment_nodes = [node_a]
+                center_a = node_center_by_nid[node_a.nid]
+                center_b = node_center_by_nid[node_b.nid]
+                sub_items: list[tuple[tuple[float, float, float], tuple[float, float, float], bool]] = [
+                    (node_a.xyz, center_a, node_a.nid in movable_secondary_nids)
+                ]
                 for subdivision in range(1, config.fuselage_longeron_skin_support_subdivisions):
                     ratio = subdivision / config.fuselage_longeron_skin_support_subdivisions
-                    segment_nodes.append(
-                        add_node(
-                            tuple(
-                                node_a.xyz[axis] + ratio * (node_b.xyz[axis] - node_a.xyz[axis])
-                                for axis in range(3)
-                            ),
-                            f"{element_name}_support",
-                            interval_index,
-                            component_name,
-                        )
+                    sub_center = tuple(
+                        center_a[axis] + ratio * (center_b[axis] - center_a[axis])
+                        for axis in range(3)
                     )
+                    raw_sub = tuple(
+                        node_a.xyz[axis] + ratio * (node_b.xyz[axis] - node_a.xyz[axis])
+                        for axis in range(3)
+                    )
+                    projected_sub = project_inside_envelope(raw_sub, [component_name])
+                    inset_sub = _inset_point_to_margin(
+                        projected_sub, sub_center, fuselage_margin_fn, required_margin
+                    )
+                    sub_items.append((inset_sub, sub_center, True))
+                sub_items.append((node_b.xyz, center_b, node_b.nid in movable_secondary_nids))
+                for _ in range(10):
+                    changed = False
+                    for seg_idx in range(len(sub_items) - 1):
+                        pos_a, ctr_a, mov_a = sub_items[seg_idx]
+                        pos_b, ctr_b, mov_b = sub_items[seg_idx + 1]
+                        is_sub_a = 0 < seg_idx < len(sub_items) - 1
+                        is_sub_b = 0 < seg_idx + 1 < len(sub_items) - 1
+                        # Prefer adjusting subdivision nodes first so frame endpoints only move when required.
+                        new_a, new_b = _inset_segment_to_margin(
+                            pos_a, ctr_a, is_sub_a,
+                            pos_b, ctr_b, is_sub_b,
+                            fuselage_margin_fn, required_margin, samples_per_beam,
+                        )
+                        if any(
+                            fuselage_margin_fn(tuple(
+                                new_a[k] + float(t) * (new_b[k] - new_a[k]) for k in range(3)
+                            )) < required_margin
+                            for t in np.linspace(0.0, 1.0, samples_per_beam)
+                        ):
+                            new_a, new_b = _inset_segment_to_margin(
+                                pos_a, ctr_a, mov_a,
+                                pos_b, ctr_b, mov_b,
+                                fuselage_margin_fn, required_margin, samples_per_beam,
+                            )
+                        if new_a != pos_a or new_b != pos_b:
+                            sub_items[seg_idx] = (new_a, ctr_a, mov_a)
+                            sub_items[seg_idx + 1] = (new_b, ctr_b, mov_b)
+                            changed = True
+                    if not changed:
+                        break
+                if sub_items[0][0] != node_a.xyz and node_a.nid in movable_secondary_nids:
+                    node_a.xyz = sub_items[0][0]
+                    touched_secondary_nids.add(node_a.nid)
+                if sub_items[-1][0] != node_b.xyz and node_b.nid in movable_secondary_nids:
+                    node_b.xyz = sub_items[-1][0]
+                    touched_secondary_nids.add(node_b.nid)
+                segment_nodes = [node_a]
+                for sub_xyz, sub_center, _ in sub_items[1:-1]:
+                    sub_node = add_node(
+                        sub_xyz,
+                        f"{element_name}_support",
+                        interval_index,
+                        component_name,
+                    )
+                    if fuselage_margin_fn(sub_node.xyz) < required_margin:
+                        sub_node.xyz = _inset_point_to_margin(sub_node.xyz, sub_center, fuselage_margin_fn, required_margin)
+                    node_center_by_nid[sub_node.nid] = sub_center
+                    segment_nodes.append(sub_node)
                 segment_nodes.append(node_b)
                 for segment_a, segment_b in zip(segment_nodes, segment_nodes[1:]):
                     eid = add_element(pid, segment_a, segment_b, element_name)
                     if eid is not None:
                         support_element_ids.append(eid)
+        # Re-check any secondary frame ring whose vertex was pulled inward by a longeron chord.
+        if touched_secondary_nids:
+            for secondary_row, secondary_center in secondary_frame_rows_for_recheck:
+                if not any(node.nid in touched_secondary_nids for node in secondary_row):
+                    continue
+                for _ in range(10):
+                    changed = False
+                    for index in range(frame_divisions):
+                        next_index = (index + 1) % frame_divisions
+                        node_a = secondary_row[index]
+                        node_b = secondary_row[next_index]
+                        new_a, new_b = _inset_segment_to_margin(
+                            node_a.xyz, secondary_center, True,
+                            node_b.xyz, secondary_center, True,
+                            fuselage_margin_fn, required_margin, samples_per_beam,
+                        )
+                        if new_a != node_a.xyz or new_b != node_b.xyz:
+                            node_a.xyz = new_a
+                            node_b.xyz = new_b
+                            changed = True
+                    if not changed:
+                        break
 
         if config.fuselage_structure_refinement_enabled:
             assert fuselage_bulkhead_pid is not None

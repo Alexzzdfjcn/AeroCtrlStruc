@@ -85,8 +85,17 @@ for k=1:5
 end
 fprintf('INHERITED_JC %s\n',jsonencode(cellfun(@(e)e.J_Ck,recs)));
 ka=mean(cellfun(@(e)e.LD_ratio,recs)); jc=mean(cellfun(@(e)e.J_Ck,recs));
-assert(all(cellfun(@(e)e.R1_feasible,recs)),'Ch4:R1','Inherited R1 replay failed.');
+expectedR1=logical([st.per_mach.all_feasible]);
+assert(isequal(cellfun(@(e)e.R1_feasible,recs),expectedR1),'Ch4:R1','Inherited R1 replay disagrees with Ch3 handoff.');
 assert(abs(ka-st.K_A)<1e-10 && abs(jc-st.J_C)<1e-10,'Ch4:ClosedLoopParity','Inherited aggregate differs.');
+% Also confirm a 5/5-feasible Ch3 strategy (P_F_R_star_knee) replays 5/5 R1 cleanly.
+stPF=h.strategies.P_F_R_star_knee; pfRecs=cell(1,5);
+for k=1:5
+    ep=stPF.per_mach(k); xmp=[ep.x_m.m_wing_SF_deg,ep.x_m.m_wing_TW_deg,ep.x_m.m_wing_HL];
+    pfRecs{k}=ch4_static_eval_point(model,s,xmp,ones(1,4),8.55,k,"fixed_xc",reshape(ep.weights,1,8),0);
+end
+assert(all(cellfun(@(e)e.R1_feasible,pfRecs)),'Ch4:R1PF','Ch3 P_F_R_star_knee R1 replay failed.');
+assert(abs(mean(cellfun(@(e)e.LD_ratio,pfRecs))-stPF.K_A)<1e-10 && abs(mean(cellfun(@(e)e.J_Ck,pfRecs))-stPF.J_C)<1e-10);
 % Deliberately singular native increment tests candidate failure handling.
 [Y,~,cy]=rtm_predict(model,[0 0 0],"smooth"); [~,mi0]=ch4_eval_surrogate(s,[0 0 0],ones(1,4),8.55);
 [A,~]=rtm_aero(Y(13:33),Y,mi0.cg_total_basic'-[Y(2) cy Y(3)]); A=reshape(A,6,6);
@@ -120,7 +129,8 @@ payload=struct('strategies',struct('zero_native',struct('per_mach',[entries{:}])
     'step3_native',struct('per_mach',[nativeEntries{:}])));
 nativeJson=fullfile(folder,'native.json'); writeJson(nativeJson,payload); trajPath=fullfile(folder,'trajectory.csv');
 native=ch4_verify_native_backsub('replay_native',nativeJson,fullfile(folder,'native_out.json'),trajPath);
-assert(native.strategies.zero_native.R1_all_ok);
+assert(native.strategies.zero_native.R1_all_ok==all(expectedR1));
+assert(isequal(cellfun(@(e)e.R1_feasible,native.strategies.zero_native.per_mach),expectedR1));
 actual=native.strategies.step3_native.per_mach;
 assert(all(cellfun(@(e)e.trim_status=="CONVERGED" && e.control_failure=="",actual)));
 fprintf('NATIVE_JC %s\n',jsonencode(cellfun(@(e)e.J_Ck,actual)));
@@ -148,7 +158,8 @@ for k=1:5
     end
 end
 results=struct('max_abs_Y_err',r.max_abs_Y_err,'rigid_max_err',r.rigid_max_err, ...
-    'max_scalar_odd_batch_error',tailErr,'relative_mass_inertia_error',massErr,'K_A',ka,'J_C',jc,'R1_passes',5,'trajectory_rows',height(T), ...
+    'max_scalar_odd_batch_error',tailErr,'relative_mass_inertia_error',massErr,'K_A',ka,'J_C',jc, ...
+    'R1_passes',sum(cellfun(@(e)e.R1_feasible,recs)),'PF_R1_passes',sum(cellfun(@(e)e.R1_feasible,pfRecs)),'trajectory_rows',height(T), ...
     'native_J_C',native.strategies.step3_native.J_C, ...
     'native_J_C_per_mach',cellfun(@(e)e.J_Ck,actual), ...
     'native_eta_dr',nativeEta,'native_eta_dr_roll',nativeRoll,'rudder_fusion',fusion, ...
@@ -163,15 +174,22 @@ results=struct('max_abs_Y_err',r.max_abs_Y_err,'rigid_max_err',r.rigid_max_err, 
     'native_min_GM_db',native.strategies.step3_native.min_GM_db, ...
     'native_min_PM_deg',native.strategies.step3_native.min_PM_deg, ...
     'inherited_K_A_error',abs(ka-st.K_A),'inherited_J_C_error',abs(jc-st.J_C));
-% Full-budget elastic retuning uses the same two warm rows as production.
+% Full-budget elastic retuning uses the same warm rows as production.
+% For any Mach where baseline M00_ref is already R1-infeasible in Ch3 rigid flight,
+% evaluate full-budget elastic recovery on the 5/5-feasible Ch3 P_F_R_star_knee shape.
 fullModel=model; fullModel.data.options.smoke_mode=false; tuned=cell(1,3); times=zeros(1,3);
 retuneMachs=[2 4 5];
 for i=1:3
     k=retuneMachs(i);
+    xmRetune=[0 0 0];
+    if ~expectedR1(k)
+        ep=stPF.per_mach(k); xmRetune=[ep.x_m.m_wing_SF_deg,ep.x_m.m_wing_TW_deg,ep.x_m.m_wing_HL];
+    end
     warm=[reshape(h.strategies.P_F_A_R_star_retuned.per_mach(k).weights,1,8); ...
+        reshape(stPF.per_mach(k).weights,1,8); ...
         reshape(h.strategies.P_M_R_star_knee.per_mach(k).weights,1,8)];
     started=tic;
-    tuned{i}=ch4_static_eval_point(fullModel,s,[0 0 0],ones(1,4),8.55,k,"opt_xc",warm,1);
+    tuned{i}=ch4_static_eval_point(fullModel,s,xmRetune,ones(1,4),8.55,k,"opt_xc",warm,1);
     times(i)=toc(started);
     assert(tuned{i}.control_failure=="" && isequal(size(tuned{i}.weights),[1 8]));
     assert(tuned{i}.pitch_decoupling_pass && tuned{i}.controller_evaluations>=50);
