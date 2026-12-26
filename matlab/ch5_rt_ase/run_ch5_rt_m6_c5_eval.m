@@ -9,6 +9,8 @@ arguments
     options.Zetas (1,:) double = [0, 0.01]
     options.Budget (1,1) double {mustBeInteger,mustBePositive} = 64
     options.ThermalReductionPct (1,:) double = []
+    options.DecoupleSigmaAllow (1,1) logical = true
+    options.SigmaAllowMPa (1,1) double = NaN
     options.SaveTimeHistoryDir (1,1) string = ""
     options.CommandShape (1,1) string {mustBeMember(options.CommandShape,["step","pulse"])} = "step"
     options.ReplaySummaryJson (1,1) string = ""
@@ -71,7 +73,15 @@ for ic = 1:numel(options.Cases)
         packet = scale_packet_modulus(basePacket, redPct);
         refCur = ref;
         refCur.condition.E_GPa = 70.0 * (1.0 - redPct / 100.0);
-        refCur.condition.sigma_allow_MPa = 233.333333 * (1.0 - redPct / 100.0);
+        if isfinite(options.SigmaAllowMPa)
+            refCur.condition.sigma_allow_MPa = double(options.SigmaAllowMPa);
+        elseif options.DecoupleSigmaAllow
+            if isfield(ref.condition, 'sigma_allow_nominal_MPa')
+                refCur.condition.sigma_allow_MPa = double(ref.condition.sigma_allow_nominal_MPa);
+            end
+        else
+            refCur.condition.sigma_allow_MPa = (350.0 / 1.5) * (1.0 - redPct / 100.0);
+        end
 
         for iz = 1:numel(options.Zetas)
             zeta = options.Zetas(iz);
@@ -119,7 +129,7 @@ for ic = 1:numel(options.Cases)
                     end
                 end
                 elapsed = toc(t0);
-                rec = summarize_result(shape, mach, redPct, zeta, label, opt, fullRes, elapsed, options.CommandShape);
+                rec = summarize_result(shape, mach, redPct, zeta, label, opt, fullRes, elapsed, options.CommandShape, refCur.condition.sigma_allow_MPa);
                 rows{end+1} = rec; %#ok<AGROW>
                 if rec.pass
                     fprintf('M6 %-18s Ma=%-4.1f red=%2d%% z=%.2f %-3s pass=1 sig=%+.3f Lpk=%+.2f GM=%.1f PM=%.1f pt90=%.2f rt90=%.2f dr=%.3f qF=%.2f JC=%.3f (%.1fs)\n', ...
@@ -202,7 +212,7 @@ if abs(eNew - eBase) > 1e-9
 end
 end
 
-function rec = summarize_result(shape, mach, redPct, zeta, label, opt, res, elapsed, commandShape)
+function rec = summarize_result(shape, mach, redPct, zeta, label, opt, res, elapsed, commandShape, sigmaAllowMPa)
 fq = struct();
 if isfield(res, 'flight_quality'), fq = res.flight_quality; end
 pt90 = NaN; rt90 = NaN; pOS = NaN; rOS = NaN; pBeta = NaN; rBeta = NaN;
@@ -271,6 +281,7 @@ if isfield(res, 'modal_closed') && isfield(res.modal_closed, 'mac') && ~isempty(
 end
 rec = struct( ...
     'shape', char(shape), 'mach', double(mach), 'reduction_pct', double(redPct), 'E_GPa', 70.0*(1-redPct/100.0), ...
+    'sigma_allow_MPa', double(sigmaAllowMPa), ...
     'command_shape', char(commandShape), ...
     'zeta_s', double(zeta), 'label', char(label), 'pass', logical(res.pass), 'r1_pass', r1Pass, ...
     'sigma_max', sigmaMax, ...

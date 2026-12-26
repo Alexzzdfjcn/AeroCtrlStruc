@@ -14,9 +14,11 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from Nastran.ch5_rt_ase.config import ROOT, require
+from Nastran.rt_common.baseline import get_flight_conditions
 
 ALLOW_E0_MPA = 233.33333333333334
 REFERENCE_E0_GPA = 70.0
+DEFAULT_T177_SIGMA_RATIO = 0.85
 REDUCTION_GRID = (0, 10, 20, 30, 40, 50)
 MACHS_TARGET = (4.0, 8.0, 12.0)
 CONTROLLERS_ORDER = ("C1_opt", "C4", "C4p")
@@ -31,15 +33,32 @@ def scale_thermal_modulus_parameters(
     *,
     allow_e0_mpa: float = ALLOW_E0_MPA,
     reference_e0_gpa: float = REFERENCE_E0_GPA,
+    sigma_ratio: float | None = None,
+    sigma_allow_mpa: float | None = None,
+    decouple_sigma_allow: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, float]:
-    """Scale frequencies by sqrt(E/E_orig), WRBM by E/E_orig, and allowable stress by E/E0."""
+    """Scale frequencies by sqrt(E/E_orig), WRBM by E/E_orig, and resolve allowable stress.
+
+    When sigma_allow_mpa or sigma_ratio is provided (or decouple_sigma_allow=True),
+    the allowable stress is decoupled from the scanned modulus e_new_gpa.
+    Legacy callers omitting those arguments preserve allow_e0_mpa * (e_new_gpa / reference_e0_gpa).
+    """
     require(e_orig_gpa > 0 and e_new_gpa > 0 and reference_e0_gpa > 0, "Elastic moduli must be positive.")
     ratio_orig = float(e_new_gpa) / float(e_orig_gpa)
-    ratio_e0 = float(e_new_gpa) / float(reference_e0_gpa)
     freq_scaled = np.asarray(frequency_hz, dtype=float) * math.sqrt(ratio_orig)
     wrbm_scaled = np.asarray(wrbm_nm, dtype=float) * ratio_orig
-    sigma_allow_mpa = float(allow_e0_mpa) * ratio_e0
-    return freq_scaled, wrbm_scaled, sigma_allow_mpa
+    if sigma_allow_mpa is not None:
+        resolved_allow_mpa = float(sigma_allow_mpa)
+        require(resolved_allow_mpa > 0, "sigma_allow_mpa must be positive.")
+    elif sigma_ratio is not None:
+        require(float(sigma_ratio) > 0, "sigma_ratio must be positive.")
+        resolved_allow_mpa = float(allow_e0_mpa) * float(sigma_ratio)
+    elif decouple_sigma_allow:
+        resolved_allow_mpa = float(allow_e0_mpa) * DEFAULT_T177_SIGMA_RATIO
+    else:
+        ratio_e0 = float(e_new_gpa) / float(reference_e0_gpa)
+        resolved_allow_mpa = float(allow_e0_mpa) * ratio_e0
+    return freq_scaled, wrbm_scaled, resolved_allow_mpa
 
 
 def _safe_float(val: Any) -> float | None:
@@ -78,10 +97,23 @@ def build_ch4_stress_linkage(
     step4_path: Path,
     step8_path: Path,
     reduction_pcts: tuple[int, ...] = REDUCTION_GRID,
+    *,
+    sigma_allow_mpa_by_mach: dict[float, float] | None = None,
+    decouple_sigma_allow: bool = True,
+    thermal_profile: str = "T177_2024T3",
 ) -> dict[str, Any]:
-    """Link 0%-50% thermal modulus reduction to Chapter 4 2.5g trim stress ratios."""
+    """Link 0%-50% thermal modulus reduction to Chapter 4 2.5g trim stress ratios.
+
+    By default decouple_sigma_allow=True holds sigma_allow_MPa at the nominal thermal_profile
+    allowable (independent of scanned E_GPa) while also logging legacy coupled values.
+    """
     s4 = json.loads(step4_path.read_text(encoding="utf-8"))
     s8 = json.loads(step8_path.read_text(encoding="utf-8"))
+    profile_allow = {
+        fc.mach: fc.sigma_allow_pa / 1e6 for fc in get_flight_conditions(thermal_profile)
+    }
+    if sigma_allow_mpa_by_mach is not None:
+        profile_allow.update({float(k): float(v) for k, v in sigma_allow_mpa_by_mach.items()})
 
     # Map representative Ch3 (Step 4) and Ch4 (Step 8) configurations at Ma=4, 8, 12.
     pairs = [
@@ -101,15 +133,19 @@ def build_ch4_stress_linkage(
             cfg_key = fixed_key if fixed_key is not None else pattern.format(tag=tag)
             st = per_mach_src[cfg_key]["per_mach"][f"Ma{tag}"]["maneuver_2p5g_stress"]
             p995 = float(st["lifting_surface_max_p995_mpa"])
+            nominal_allow = float(profile_allow[mach])
             by_red: dict[str, dict[str, Any]] = {}
             for red in reduction_pcts:
                 e_new = REFERENCE_E0_GPA * (1.0 - red / 100.0)
-                allow_mpa = ALLOW_E0_MPA * (e_new / REFERENCE_E0_GPA)
+                coupled_allow = ALLOW_E0_MPA * (e_new / REFERENCE_E0_GPA)
+                allow_mpa = nominal_allow if decouple_sigma_allow else coupled_allow
                 ratio = p995 / allow_mpa
                 by_red[str(red)] = {
                     "E_GPa": round(e_new, 4),
                     "sigma_allow_MPa": allow_mpa,
+                    "sigma_allow_legacy_coupled_MPa": coupled_allow,
                     "stress_ratio_p995": ratio,
+                    "stress_ratio_legacy_coupled": p995 / coupled_allow,
                     "pass_2p5g": ratio <= 1.0,
                 }
             entries.append(
@@ -120,11 +156,16 @@ def build_ch4_stress_linkage(
                     "mach": mach,
                     "p995_mpa": p995,
                     "baseline_allow_mpa": float(st["sigma_allow_mpa"]),
+                    "nominal_allow_mpa": nominal_allow,
                     "baseline_ratio": float(st["stress_ratio_p995"]),
                     "by_reduction": by_red,
                 }
             )
-    return {"entries": entries}
+    return {
+        "decouple_sigma_allow": bool(decouple_sigma_allow),
+        "thermal_profile": thermal_profile,
+        "entries": entries,
+    }
 
 
 def normalize_sweep_record(row: dict[str, Any]) -> dict[str, Any]:

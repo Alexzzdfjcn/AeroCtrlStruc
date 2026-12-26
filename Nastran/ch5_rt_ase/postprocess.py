@@ -57,41 +57,59 @@ def native_modal_stress(config,name):
     return dict(case=name,stress_points=len(ids),elastic_modes=12,static_subcases=len(trims))
 
 
+_PROJECTION_BASIS_CACHE: dict[tuple, tuple] = {}
+
+
+def _cached_modal_projection_basis(case: Path):
+    bdf = case / 'structure.bdf'
+    op2 = case / 'sol103/main_sol103.op2'
+    mat = case / 'results_analysis/modal_basis.mat'
+    key = (str(case.resolve()), bdf.stat().st_mtime_ns, op2.stat().st_mtime_ns, mat.stat().st_mtime_ns)
+    cached = _PROJECTION_BASIS_CACHE.get(key)
+    if cached is not None:
+        return cached
+    model = read_bdf_no_xref(bdf, punch=True)
+    table = next(iter(_op2(op2, ['eigenvectors']).eigenvectors.values()))
+    selected = loadmat(mat)
+    require(bool(selected['native_basis_valid'].item()), 'Physical GAF projection requires an accepted mass/modal basis.')
+    dependent = {(int(r.refgrid), int(j)) for r in model.rigid_elements.values() for j in str(r.refc)}
+    lookup = {int(n): i for i, (n, kind) in enumerate(table.node_gridtype) if kind == 1}
+    dofs = [(n, j) for n in sorted(model.nodes) for j in range(1, 7) if (n, j) not in dependent]
+    raw = np.array([table.data[:, lookup[n], j - 1] for n, j in dofs], dtype=float)
+    active = np.flatnonzero(~np.all(raw == 0, axis=1))
+    raw = raw[active]
+    dofs = [dofs[i] for i in active]
+    sample = np.linspace(0, len(raw) - 1, min(12000, len(raw)), dtype=int)
+    cg = selected['cg_basic_m'].ravel()
+    physical = np.zeros((len(sample), 6))
+    for row, idx in enumerate(sample):
+        n, j = dofs[idx]
+        arm = model.nodes[n].xyz - cg
+        skew = np.array([[0, -arm[2], arm[1]], [arm[2], 0, -arm[0]], [-arm[1], arm[0], 0]])
+        physical[row] = np.r_[T_FRD[j - 1], (-skew @ T_FRD)[j - 1]] if j <= 3 else np.r_[np.zeros(3), T_FRD[j - 4]]
+    mode_ids = selected['mode_ids'].ravel().copy()
+    result = (raw, sample, physical, mode_ids)
+    _PROJECTION_BASIS_CACHE[key] = result
+    return result
+
+
 def projection(config,name,directory):
     read = chapter4_module(config,'ch4_aero_static').read_op4_numpy
     matrices = read(Path(directory)/'native_basis.op4')
     case = Path(config['m2_output_dir'])/name
-    model = read_bdf_no_xref(case/'structure.bdf',punch=True)
-    table = next(iter(_op2(case/'sol103/main_sol103.op2',['eigenvectors']).eigenvectors.values()))
-    selected = loadmat(case/'results_analysis/modal_basis.mat')
-    require(bool(selected['native_basis_valid'].item()),'Physical GAF projection requires an accepted mass/modal basis.')
-    dependent = {(int(r.refgrid),int(j)) for r in model.rigid_elements.values() for j in str(r.refc)}
-    lookup = {int(n):i for i,(n,kind) in enumerate(table.node_gridtype) if kind==1}
-    dofs = [(n,j) for n in sorted(model.nodes) for j in range(1,7) if (n,j) not in dependent]
-    raw = np.array([table.data[:,lookup[n],j-1] for n,j in dofs],dtype=float)
-    active = np.flatnonzero(~np.all(raw==0,axis=1))
-    raw = raw[active]
-    dofs = [dofs[i] for i in active]
+    raw, sample, physical, mode_ids = _cached_modal_projection_basis(case)
     phdh = matrices['PHDH']
     erows = np.flatnonzero(np.any(abs(phdh[:,36:])>1e-10,axis=1))
     require(len(erows)==3,'Native three EPOINT map differs.')
     native = np.delete(phdh[:,:36],erows,axis=0)
     require(raw.shape==native.shape,'Native physical d-set maps differ.')
-    sample = np.linspace(0,len(raw)-1,min(12000,len(raw)),dtype=int)
     alignment = np.linalg.lstsq(raw[sample],native[sample],rcond=1e-12)[0]
     error = np.linalg.norm(raw[sample]@alignment-native[sample])/np.linalg.norm(native[sample])
     require(error<1e-6,'SOL103/SOL145 native modal alignment failed.')
-    cg = selected['cg_basic_m'].ravel()
-    physical = np.zeros((len(sample),6))
-    for row,idx in enumerate(sample):
-        n,j = dofs[idx]
-        arm = model.nodes[n].xyz-cg
-        skew = np.array([[0,-arm[2],arm[1]],[arm[2],0,-arm[0]],[-arm[1],arm[0],0]])
-        physical[row] = np.r_[T_FRD[j-1],(-skew@T_FRD)[j-1]] if j<=3 else np.r_[np.zeros(3),T_FRD[j-4]]
     rr = np.linalg.lstsq(native[sample,:6],physical,rcond=1e-12)[0]
     transform = np.zeros((36,18))
     transform[:6,:6] = rr
-    for col,mode in enumerate(selected['mode_ids'].ravel()):
+    for col,mode in enumerate(mode_ids):
         source = np.zeros(36)
         source[int(mode)-1] = 1
         transform[:,6+col] = np.linalg.solve(alignment,source)

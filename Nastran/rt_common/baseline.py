@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 # Current worktree root (for local outputs and in-repo code).
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -82,6 +82,47 @@ GROUP_BASE_MASS_KG: dict[str, float] = {
 
 
 @dataclass(frozen=True)
+class ThermalProfile:
+    name: str
+    material: str
+    description: str
+    e_ratios: tuple[float, ...]
+    sigma_ratios: tuple[float, ...]
+    temperature_c: tuple[float, ...]
+
+
+THERMAL_PROFILE_DEFAULT_CH4_V2 = "T177_2024T3"
+THERMAL_PROFILE_LEGACY = "LEGACY_RE05"
+
+THERMAL_PROFILES: dict[str, ThermalProfile] = {
+    "T177_2024T3": ThermalProfile(
+        name="T177_2024T3",
+        material="2024-T3",
+        description="2024-T3 @ 177C (350F) MMPDS short-term retention (Ma=0.6/1.4 RT; Ma=4/8/12 177C)",
+        e_ratios=(1.00, 1.00, 0.85, 0.85, 0.85),
+        sigma_ratios=(1.00, 1.00, 0.85, 0.85, 0.85),
+        temperature_c=(20.0, 20.0, 177.0, 177.0, 177.0),
+    ),
+    "ALL_MACH_T177": ThermalProfile(
+        name="ALL_MACH_T177",
+        material="2024-T3",
+        description="2024-T3 @ 177C (350F) all-Mach thermal-soak sensitivity",
+        e_ratios=(0.85, 0.85, 0.85, 0.85, 0.85),
+        sigma_ratios=(0.85, 0.85, 0.85, 0.85, 0.85),
+        temperature_c=(177.0, 177.0, 177.0, 177.0, 177.0),
+    ),
+    "LEGACY_RE05": ThermalProfile(
+        name="LEGACY_RE05",
+        material="2024-T3_legacy_envelope",
+        description="Legacy Ch4/Ch5 thermal envelope (r_E = r_sigma = [1.0, 1.0, 0.8, 0.5, 0.5])",
+        e_ratios=(1.00, 1.00, 0.80, 0.50, 0.50),
+        sigma_ratios=(1.00, 1.00, 0.80, 0.50, 0.50),
+        temperature_c=(20.0, 20.0, 177.0, 260.0, 260.0),
+    ),
+}
+
+
+@dataclass(frozen=True)
 class FlightCondition:
     index: int
     name: str
@@ -94,6 +135,17 @@ class FlightCondition:
     alpha_ref_deg: float
     rho_kg_m3: float
     sound_speed_m_s: float
+    sigma_ratio: float | None = None
+
+    def __post_init__(self) -> None:
+        e_val = float(self.e_ratio)
+        s_val = e_val if self.sigma_ratio is None else float(self.sigma_ratio)
+        if e_val <= 0.0:
+            raise ValueError(f"e_ratio must be positive, got {self.e_ratio!r}")
+        if s_val <= 0.0:
+            raise ValueError(f"sigma_ratio must be positive, got {self.sigma_ratio!r}")
+        object.__setattr__(self, "e_ratio", e_val)
+        object.__setattr__(self, "sigma_ratio", s_val)
 
     @property
     def speed_m_s(self) -> float:
@@ -108,18 +160,75 @@ class FlightCondition:
         return E0_PA * self.e_ratio
 
     @property
+    def e_gpa(self) -> float:
+        return self.e_pa / 1.0e9
+
+    @property
     def sigma_allow_pa(self) -> float:
-        return (SIGMA_YIELD_RT_PA / SAFETY_FACTOR) * self.e_ratio
+        return (SIGMA_YIELD_RT_PA / SAFETY_FACTOR) * float(self.sigma_ratio)
+
+    @property
+    def sigma_allow_mpa(self) -> float:
+        return self.sigma_allow_pa / 1.0e6
 
 
 # Atmosphere matches the RT Fluent manifest; alpha is the shape-0 CBAERO reference.
-FLIGHT_CONDITIONS: tuple[FlightCondition, ...] = (
-    FlightCondition(0, "Ma0p6", 0.6, 5.0, 1.00, 1.0, "dlm", -0.15, 4.540418788791342, 0.7361155473991516, 320.5293944425378),
-    FlightCondition(1, "Ma1p4", 1.4, 13.0, 1.00, 1.0, "zona51", 0.02, 3.3956515282882553, 0.2654829319102694, 295.0694935090715),
-    FlightCondition(2, "Ma4p0", 4.0, 29.0, 1.00, 0.8, "zona51", 0.02, 11.994155847358527, 0.021041955420462832, 301.13596955810505),
-    FlightCondition(3, "Ma8p0", 8.0, 44.0, 0.89, 0.5, "piston", 0.02, 21.299964945170572, 0.0021644194425935108, 324.640510750738),
-    FlightCondition(4, "Ma12p0", 12.0, 52.0, 0.75, 0.5, "piston", 0.00, 21.911475324978525, 0.0007668626357377703, 328.0883352411359),
+_BASE_FLIGHT_POINTS: tuple[tuple[Any, ...], ...] = (
+    (0, "Ma0p6", 0.6, 5.0, 1.00, "dlm", -0.15, 4.540418788791342, 0.7361155473991516, 320.5293944425378),
+    (1, "Ma1p4", 1.4, 13.0, 1.00, "zona51", 0.02, 3.3956515282882553, 0.2654829319102694, 295.0694935090715),
+    (2, "Ma4p0", 4.0, 29.0, 1.00, "zona51", 0.02, 11.994155847358527, 0.021041955420462832, 301.13596955810505),
+    (3, "Ma8p0", 8.0, 44.0, 0.89, "piston", 0.02, 21.299964945170572, 0.0021644194425935108, 324.640510750738),
+    (4, "Ma12p0", 12.0, 52.0, 0.75, "piston", 0.00, 21.911475324978525, 0.0007668626357377703, 328.0883352411359),
 )
+
+
+def get_thermal_profile(profile: str = THERMAL_PROFILE_DEFAULT_CH4_V2) -> ThermalProfile:
+    """Look up a named thermal material retention profile."""
+    key = str(profile).strip()
+    if key not in THERMAL_PROFILES:
+        valid = ", ".join(sorted(THERMAL_PROFILES))
+        raise ValueError(f"Unknown thermal profile {profile!r}; expected one of: {valid}")
+    return THERMAL_PROFILES[key]
+
+
+def get_flight_conditions(
+    profile: str = THERMAL_PROFILE_DEFAULT_CH4_V2,
+    *,
+    e_ratios: Sequence[float] | None = None,
+    sigma_ratios: Sequence[float] | None = None,
+) -> tuple[FlightCondition, ...]:
+    """Build the 5-Mach FlightCondition tuple for a thermal profile with optional decoupled overrides."""
+    spec = get_thermal_profile(profile)
+    n = len(_BASE_FLIGHT_POINTS)
+    er = tuple(float(v) for v in (spec.e_ratios if e_ratios is None else e_ratios))
+    sr = tuple(float(v) for v in (spec.sigma_ratios if sigma_ratios is None else sigma_ratios))
+    if len(er) != n or len(sr) != n:
+        raise ValueError(f"e_ratios ({len(er)}) and sigma_ratios ({len(sr)}) must each have length {n}.")
+    return tuple(
+        FlightCondition(
+            index=idx,
+            name=name,
+            mach=mach,
+            height_km=height_km,
+            n_z=n_z,
+            e_ratio=er[i],
+            aero_method=aero_method,
+            sm_min=sm_min,
+            alpha_ref_deg=alpha_ref_deg,
+            rho_kg_m3=rho_kg_m3,
+            sound_speed_m_s=sound_speed_m_s,
+            sigma_ratio=sr[i],
+        )
+        for i, (idx, name, mach, height_km, n_z, aero_method, sm_min, alpha_ref_deg, rho_kg_m3, sound_speed_m_s) in enumerate(_BASE_FLIGHT_POINTS)
+    )
+
+
+# FLIGHT_CONDITIONS keeps LEGACY_RE05 for backward compatibility with frozen v1/Ch5 scripts;
+# Ch4 v2 code uses FLIGHT_CONDITIONS_V2 or get_flight_conditions("T177_2024T3").
+FLIGHT_CONDITIONS: tuple[FlightCondition, ...] = get_flight_conditions(THERMAL_PROFILE_LEGACY)
+FLIGHT_CONDITIONS_LEGACY: tuple[FlightCondition, ...] = FLIGHT_CONDITIONS
+FLIGHT_CONDITIONS_V2: tuple[FlightCondition, ...] = get_flight_conditions(THERMAL_PROFILE_DEFAULT_CH4_V2)
+FLIGHT_CONDITIONS_ALL_MACH_T177: tuple[FlightCondition, ...] = get_flight_conditions("ALL_MACH_T177")
 
 CONSTRAINTS: dict[str, Any] = {
     "mass_struct_max_kg": BARE_MASS_BASE_KG,

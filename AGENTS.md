@@ -18,16 +18,17 @@
 - **结论先行、自然成文**：计算分析报告开篇直接呈现核心研究发现、创新结论与可沉淀观点，主体按“规律发现—定量依据—物理机理”连贯展开，便于后续整理入大论文；方法与口径紧凑交代影响结论的关键前提，详尽校验明细与状态标识归入 `analysis_summary.json` 或正文一笔带过。对话任务汇报先述研究结论、定量依据、可沉淀观点及报告/图表链接，工程改动、产物与自检压成末尾 1～2 行简报。
 - **诚实但不防御（单次精简边界）**：坚守不虚构结果、不将失败或未运行项写成通过的底线，消除防御性写作与重复免责声明。同一局限性或边界全文最多提及一次，仅用 1～2 句简明交代边界或对结论的影响，默认不单设“局限性与结论边界”章节。项目公共前提（如无动力冻结点内环口径、离散构型未做连续过渡、只读复用历史数据、零外部求解器调用）改用正向精准表述自然界定，禁止开篇堆砌状态枚举（如 `COMPLETED_WITH_...`）或反复出现“不代表 / 不证明 / 不宣称 / 未覆盖旧文件”等审计免责套话。下文建模口径中的适用范围约束用于守住结论真实性，不构成每份报告重复免责的依据。
 - **VNote 兼容 LaTeX 格式**：所有数学公式、变量符号、希腊字母、上下标、运算符、不等式及表格符号列统一使用 VNote 可渲染的 LaTeX——行内 `$...$`（定界符内首尾无空格），独立公式 `$$` 独占首尾行；禁止 `\(...\)`、`\[...\]` 及用反引号或 Unicode 拼凑数学式（如以 `$x_{\mathrm{ns}}$`、`$\delta_e$`、`$T \equiv 0$`、`$C_{n\beta,\mathrm{dyn}}$`、`$K_A$`、`$Q^2_{\mathrm{LOOCV}}$` 替代 `` `x_ns` ``、`δe`、`R²`）。正文独立纯数值与单位（如 30 km、4000 kg、95%）保持常规文本，涉及变量、范围、角度比较或科学计数法时整体写入 `$...$`（如 `$x_{\mathrm{ns}}^* = 7.489\ \mathrm{m}$`、`$\lvert\delta_e\rvert \le 15^\circ$`）。多字母正体下标用 `\mathrm{...}`，表格内绝对值用 `\lvert\cdot\rvert` 避免切列；反引号仅用于文件路径、脚本名、CLI 参数、JSON/CSV 键名及离散算例编号。
+- **统一符号与代号真源（先查后用、新增必登）**：全项目数学符号、工程代号、专业缩写与报告/交接高频字段键名以[设计工作流程第八章总词典](E:/Project/PanxDissertation/大论文/大论文笔记本/气动-结构-控制一体化设计工作流程.md)为唯一检索真源（细则见 `docs/reporting_and_writing_rules.md`）。任何任务及 Codex/Swarm 子任务须先查词典复用既有记号，禁止随口新造缩写或裸用易撞车短码（`R*/S*/G*/M*/P*/Stage A–B`）；引用历史重名码须加语境限定；凡新增任何符号或代号，交付前须同步登记回总词典并以 `check_glossary_coverage.py` 校验覆盖，汇报末尾简报注明“词典同步：无新增 / 已登记 N 项”。
 - **按需调用润色技能**：常规报告与对话汇报直接按本节及 `docs/reporting_and_writing_rules.md` 执行；仅在用户明确要求按大论文成稿标准润色/重写，或撰写整章级综合报告时，按需调用 `scientific-manuscript-editor`。
 
-## 论文总流程与项目建模约定（2026-12-15）
+## 论文总流程与项目建模约定（2026-12-24）
 
-章节分工、科学问题及拟检验贡献以[大论文框架1215](E:/Project/PanxDissertation/大论文/大论文笔记本/大论文框架1215.md)为准（旧版 `大论文框架1202.md` 已废止），计算步骤、数据接口、指标约束与验证依赖按[设计工作流程](E:/Project/PanxDissertation/大论文/大论文笔记本/气动-结构-控制一体化设计工作流程.md)及[优化指标和约束选择](E:/Project/PanxDissertation/大论文/大论文笔记本/优化指标和约束选择.md)执行。流程沿用 P／G／R／S／D／C 编号，第 4、5 章保留结构与质量硬件设计并采用分步闭环修正（路线 A）。文档规划与基准锚定不构成新增求解授权，不改变历史归档任务或已取消任务的状态。
+章节分工、科学问题及拟检验贡献以[大论文框架1215](E:/Project/PanxDissertation/大论文/大论文笔记本/大论文框架1215.md)为准（旧版 `大论文框架1202.md` 已废止），计算步骤、数据接口、指标约束与验证依赖按[设计工作流程](E:/Project/PanxDissertation/大论文/大论文笔记本/气动-结构-控制一体化设计工作流程.md)及[优化指标和约束选择](E:/Project/PanxDissertation/大论文/大论文笔记本/优化指标和约束选择.md)执行。流程沿用 P／G／R／S／D／C 编号，第 4、5 章保留结构与质量硬件设计并采用分步闭环修正（`Route-A`）。文档规划与基准锚定不构成新增求解授权，不改变历史归档任务或已取消任务的状态。
 
-2026-12-15 对齐 **12 分区三控制面—翼面三变形量构型（`MA37B_RT`）**，完整口径、第 2～6 章实施细则、跨章冻结交接真源及第 5 章 `m6_symmetric_c5_closing` 收尾增补见 [docs/ma37b_rt_modeling_conventions.md](docs/ma37b_rt_modeling_conventions.md)。要点如下：
+2026-12-24 对齐 **12 分区三控制面—翼面三变形量构型（`MA37B_RT`）**最新三章实算状态，完整口径、第 2～6 章实施细则与跨章冻结交接真源见 [docs/ma37b_rt_modeling_conventions.md](docs/ma37b_rt_modeling_conventions.md)。要点如下：
 
-- 无动力定位与统一配平：第 2～5 章均无推力（$T \equiv 0$），11 升力面三控制面 $[\delta_e, \delta_a, \delta_r]$ 共享 $L = n_z m g$、$C_l = C_m = C_n = 0$，代表工况 $\mathrm{Ma} \in \{0.6, 1.4, 4, 8, 12\}$、$H \in \{5, 13, 29, 44, 52\}\ \mathrm{km}$、$n_z = [1.0, 1.0, 1.0, 0.89, 0.75]$；冻结速压准定常内环，方向舵奇偶分解，接三路 20 Hz 舵机构成 14 态 BTT 闭环（8 维 Bryson 权重）。
-- 跨章冻结真源：第 3 章阶段 I（`output/MA37B_RT_Base_knee_backsubstitution/results_analysis/x_b_star_rt.json`）、阶段 II（`output/MA37B_RT_Morph_Ch3_AeroCtrl_CoOpt/results_analysis/chapter3_rt_adopted_morph_strategies.json`）、第 4 章交接（`output/MA37B_RT_Ch4_Static_Aeroelastic/results_analysis/ch4_to_ch5_rt_handoff.json`）；第 5 章承接该硬件开展全五马赫 ASE 与物理阵风协同及 `m6_symmetric_c5_closing` 对称化 `C5a` 收尾验证。
+- 无动力定位与统一配平：第 2～5 章均无推力（$T \equiv 0$），11 升力面三控制面 $[\delta_e, \delta_a, \delta_r]$ 共享 $L = n_z m g$、$C_l = C_m = C_n = 0$，代表工况 $\mathrm{Ma} \in \{0.6, 1.4, 4, 8, 12\}$、$H \in \{5, 13, 29, 44, 52\}\ \mathrm{km}$、$n_z = [1.0, 1.0, 1.0, 0.89, 0.75]$；冻结速压准定常内环，方向舵奇偶分解，接三路 20 Hz 舵机构成 14 态 BTT 闭环（8 维 Bryson 权重）；外翼后掠统一映射为前缘后掠角 $\Lambda_o(h_L)$，第 4、5 章采用严格 $y=0$ 镜像对称（`6S/6A/0MIXED`）与 `T177_2024T3` 名义热软化口径。
+- 跨章冻结真源：第 3 章阶段 I（`output/MA37B_RT_Base_knee_backsubstitution/results_analysis/x_b_star_rt.json`）、阶段 II 修复版（`output/MA37B_RT_Morph_Ch3_AeroCtrl_CoOpt/results_analysis/chapter3_rt_adopted_morph_strategies.json` 与 60 例回代摘要）、第 4 章 v2 交接（`output/MA37B_RT_Ch4_Static_Aeroelastic_v2/results_analysis/ch4_to_ch5_rt_handoff_v3.json`）；第 5 章 v2（`output/MA37B_RT_Ch5_ASE_v2`）已完成 D1–D3 12 硬件双阶段筛选，当前止步于硬件锁定评审（旧第 4 章 v1 与第 5 章 v1 `m6_symmetric_c5_closing` 均为只读历史归档）。
 - 复用与公平对照：新增 $x_g/x_m$ 外形从几何起算；仅改 $x_s/x_w$ 复用原参考点刚性气动并更新质量／惯量／模态／非定常 GAF 与 MS-RFA（ASE 层严禁跨硬件复用模态基底）；同章 $P_F/P_M$ 共享硬件、质量预算与整定机会。
 
 ## 实施流程

@@ -16,8 +16,8 @@ from Nastran.rt_common.baseline import REPO_ROOT
 DEFAULT_CLUSTER_NODES_JSON = REPO_ROOT / "cluster_nodes.json"
 DEFAULT_PASSWORD_ENVS = ("MA37B_SSH_PASSWORD", "CH4_SSH_PASSWORD")
 AUTHORIZED_NODE_THREAD_CAPS: dict[str, int] = {
-    "3389": 64,
-    "6002": 72,
+    "3389": 224,
+    "6002": 68,
     "6001": 56,
 }
 DEFAULT_MAX_PARALLEL_TOKENS = 32
@@ -159,8 +159,16 @@ def validate_node_budget(
     _require(1 <= smp <= max_total_threads, f"Invalid smp={smp} for node {node}.")
     _require(jobs >= 0, "jobs must be nonnegative.")
     cap_workers = int(spec["max_workers"]) if max_workers is None else min(max_workers, int(spec["max_workers"]))
-    if max_licenses is not None:
-        cap_workers = min(cap_workers, max_licenses)
+    spec_licenses = spec.get("max_licenses")
+    effective_licenses = max_licenses
+    if spec_licenses is not None:
+        _require(
+            isinstance(spec_licenses, int) and not isinstance(spec_licenses, bool) and spec_licenses > 0,
+            f"Invalid max_licenses={spec_licenses!r} for node {node}.",
+        )
+        effective_licenses = spec_licenses if effective_licenses is None else min(effective_licenses, spec_licenses)
+    if effective_licenses is not None:
+        cap_workers = min(cap_workers, effective_licenses)
     workers = min(jobs, cap_workers, max_total_threads // smp)
     max_tokens = effective_max_parallel_tokens(spec, default=default_max_parallel_tokens)
     if smp > 1 and max_tokens is not None:

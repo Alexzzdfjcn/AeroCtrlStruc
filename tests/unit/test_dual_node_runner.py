@@ -11,14 +11,16 @@ from Nastran.ch5_rt_ase.dual_node_runner import render_remote_worker, validate_n
 
 
 class DualNodeRunnerTests(unittest.TestCase):
-    def test_3389_budget_caps_at_64_threads(self) -> None:
+    def test_3389_budget_caps_at_224_threads_and_32_licenses(self) -> None:
+        b1 = validate_node_budget("3389", jobs=116, smp=1)
+        self.assertEqual(b1, {"workers": 32, "smp": 1, "total_threads": 32})
         b = validate_node_budget("3389", jobs=116, smp=3)
-        self.assertLessEqual(b["total_threads"], 64)
-        self.assertEqual(b, {"workers": 21, "smp": 3, "total_threads": 63})
+        self.assertLessEqual(b["total_threads"], 32)
+        self.assertEqual(b, {"workers": 10, "smp": 3, "total_threads": 30})
         b4 = validate_node_budget("3389", jobs=16, smp=4)
-        self.assertEqual(b4, {"workers": 16, "smp": 4, "total_threads": 64})
+        self.assertEqual(b4, {"workers": 8, "smp": 4, "total_threads": 32})
         b6 = validate_node_budget("3389", jobs=8, smp=6)
-        self.assertEqual(b6, {"workers": 8, "smp": 6, "total_threads": 48})
+        self.assertEqual(b6, {"workers": 5, "smp": 6, "total_threads": 30})
 
     def test_6002_budget_caps_at_32_tokens(self) -> None:
         b = validate_node_budget("6002", jobs=52, smp=3)
@@ -31,7 +33,8 @@ class DualNodeRunnerTests(unittest.TestCase):
         src = render_remote_worker("3389")
         self.assertIn("msc_nastran_2024_2.env", src)
         self.assertIn("/tmp/nastran_scr_panx", src)
-        self.assertIn("MAX_THREADS = 64", src)
+        self.assertIn("MAX_THREADS = 224", src)
+        self.assertIn("MAX_TOKENS = 32", src)
         compile(src, "dual_worker_3389.py", "exec")
         src6 = render_remote_worker("6002")
         self.assertIn("MAX_TOKENS = 32", src6)

@@ -19,9 +19,12 @@
       "license_server": "1055@192.168.110.5",
       "fluent_workers": 1,
       "fluent_nproc": 68,
+      "fluent_max_workers": 1,
+      "fluent_max_threads": 68,
       "fluent_reserve_cores": 4,
       "remote_roots": {
         "ch4": "/home/panx/Documents/MA37B_RT_Ch4_Static_Aeroelastic",
+        "ch4_v2": "/home/panx/Documents/MA37B_RT_Ch4_Static_Aeroelastic_v2",
         "ch5": "/home/panx/Documents/Nastran/MA37B_RT_Ch5_ASE",
         "ch5_sym": "/home/panx/Documents/Nastran/MA37B_RT_Ch5_ASE/m6_symmetric_c5_closing",
         "workspace": "/home/panx/Documents/Nastran/workspace",
@@ -29,13 +32,17 @@
         "fluent_base": "/home/panx/Documents/MA37B_RT_Base_Fluent_5Mach_6states",
         "fluent_morph_doe": "/home/panx/Documents/MA37B_RT_Morph_DOE_Fluent_5Mach_6states",
         "fluent_morph_knee": "/home/panx/Documents/MA37B_RT_Morph_Knee_Backsub_Fluent_60cases",
-        "fluent_ch4_step9": "/home/panx/Documents/MA37B_RT_Ch4_Static_Backsub_Fluent_60cases"
+        "fluent_ch4_step9": "/home/panx/Documents/MA37B_RT_Ch4_Static_Backsub_Fluent_60cases",
+        "fluent_ch4_v2_step9": "/home/panx/Documents/MA37B_RT_Ch4_v2_Backsub_Fluent_60cases",
+        "ch5_v2": "/home/panx/Documents/Nastran/MA37B_RT_Ch5_ASE_v2"
       },
       "scratch_roots": {
         "ch4": "/tmp/panx_ch4_rt_scratch",
-        "ch5": "/tmp/panx_ch5_rt_scratch"
+        "ch4_v2": "/tmp/panx_ch4_v2_scratch",
+        "ch5": "/tmp/panx_ch5_rt_scratch",
+        "ch5_v2": "/dev/shm/panx_ch5_v2_scratch"
       },
-      "max_total_threads": 72,
+      "max_total_threads": 68,
       "max_parallel_tokens": 32,
       "max_licenses": 32,
       "max_workers": 32,
@@ -77,25 +84,39 @@
       "nastran_bin": "/opt/msc/MSC_Nastran/2024.2/bin/nast20242",
       "fluent_bin": "/opt/ansys/24r1/ansys_inc/v241/fluent/bin/fluent",
       "matlab_bin": null,
-      "python_bin": "python3",
+      "python_bin": "/home/panx/.conda/envs/pyNastran/bin/python",
       "env_script": "/home/panx/Downloads/MSC.Nastran.2024.2.Linux64-SSQ/msc_nastran_2024_2.env",
       "fluent_workers": 3,
       "fluent_nproc": 72,
+      "fluent_max_workers_3389": 4,
+      "fluent_nproc_4w": 56,
+      "fluent_fallback_workers": 3,
+      "fluent_fallback_nproc": 72,
+      "fluent_max_threads": 224,
       "fluent_reserve_cores": 16,
       "remote_roots": {
+        "ch4_v2": "/home/panx/Documents/Nastran/MA37B_RT_Ch4_Static_Aeroelastic_v2",
         "ch5_sym": "/home/panx/Documents/Nastran/MA37B_RT_Ch5_ASE_sym",
         "fluent_base": "/home/panx/Documents/MA37B_RT_Base_Fluent_5Mach_6states",
         "fluent_base_knee": "/home/panx/Documents/MA37B_RT_Base_Knee_Fluent_5Mach_6states",
         "fluent_morph_doe": "/home/panx/Documents/MA37B_RT_Morph_DOE_Fluent_5Mach_6states",
         "fluent_morph_knee": "/home/panx/Documents/MA37B_RT_Morph_Knee_Backsub_Fluent_60cases",
-        "fluent_ch4_step9": "/home/panx/Documents/MA37B_RT_Ch4_Static_Backsub_Fluent_60cases"
+        "fluent_ch4_step9": "/home/panx/Documents/MA37B_RT_Ch4_Static_Backsub_Fluent_60cases",
+        "fluent_ch4_v2_step9": "/home/panx/Documents/MA37B_RT_Ch4_v2_Backsub_Fluent_60cases",
+        "ch5_v2": "/home/panx/Documents/Nastran/MA37B_RT_Ch5_ASE_v2"
       },
       "scratch_roots": {
-        "ch5_sym": "/tmp/nastran_scr_panx"
+        "ch4_v2": "/tmp/nastran_scr_panx_ch4_v2",
+        "ch5_sym": "/tmp/nastran_scr_panx",
+        "ch5_v2": "/tmp/nastran_scr_panx_ch5_v2"
       },
-      "max_total_threads": 64,
-      "max_parallel_tokens": 64,
+      "max_total_threads": 224,
+      "max_parallel_tokens": 32,
+      "max_licenses": 32,
       "max_workers": 32,
+      "smp_per_job": 1,
+      "memory_per_job": "10gb",
+      "timeout_seconds": 1800,
       "default_host_key_policy": "reject"
     }
   }

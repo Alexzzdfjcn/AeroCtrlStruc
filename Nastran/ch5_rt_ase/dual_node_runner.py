@@ -48,11 +48,19 @@ NODE_SPECS: dict[str, dict[str, Any]] = {
 }
 
 
-def validate_node_budget(node: str, jobs: int, smp: int, max_workers: int | None = None) -> dict[str, int]:
+def node_specs(profile: str = "ch5_sym") -> dict[str, dict[str, Any]]:
+    """Resolve an isolated profile without mutating legacy module constants."""
+    require(profile in ("ch5_sym", "ch5_v2"), "Unsupported Chapter 5 remote profile.")
+    if profile == "ch5_sym":
+        return NODE_SPECS
+    return {node: get_node_spec(node, profile=profile) for node in NODE_SPECS}
+
+
+def validate_node_budget(node: str, jobs: int, smp: int, max_workers: int | None = None, *, profile: str = "ch5_sym") -> dict[str, int]:
     """Validate and compute safe concurrent workers & thread count for a node."""
     require(node in NODE_SPECS, f"Unknown compute node: {node}")
     return _validate_node_budget(
-        NODE_SPECS[node],
+        node_specs(profile)[node],
         jobs,
         smp,
         max_workers=max_workers,
@@ -60,9 +68,9 @@ def validate_node_budget(node: str, jobs: int, smp: int, max_workers: int | None
     )
 
 
-def render_remote_worker(node: str) -> str:
+def render_remote_worker(node: str, *, profile: str = "ch5_sym") -> str:
     """Render a standalone stdlib worker script tailored to node 6002 or 3389."""
-    spec = NODE_SPECS[node]
+    spec = node_specs(profile)[node]
     max_threads = effective_max_threads(spec)
     max_tokens = effective_max_parallel_tokens(spec)
     env_line = (
@@ -80,6 +88,7 @@ def render_remote_worker(node: str) -> str:
         import os
         import re
         import shlex
+        import shutil
         import signal
         import subprocess
         import time
@@ -187,6 +196,8 @@ def render_remote_worker(node: str) -> str:
                     state.update(status="TIMEOUT", returncode=None)
                 except OSError as error:
                     state.update(status="FAIL", reason=str(error), returncode=None)
+                finally:
+                    shutil.rmtree(scratch, ignore_errors=True)
             state.update(
                 elapsed_s=time.time() - state["started_epoch"],
                 queued_s=state["started_epoch"] - started,
@@ -229,9 +240,9 @@ def render_remote_worker(node: str) -> str:
 class NodeClient(ClusterNodeClient):
     """SSH/SFTP client scoped to either node 6002 or 3389."""
 
-    def __init__(self, node: str, *, password_env: str = "MA37B_SSH_PASSWORD"):
+    def __init__(self, node: str, *, password_env: str = "MA37B_SSH_PASSWORD", profile: str = "ch5_sym"):
         require(node in NODE_SPECS, f"Unknown compute node: {node}")
-        spec = NODE_SPECS[node]
+        spec = node_specs(profile)[node]
         password = get_ssh_password((password_env,))
         super().__init__(
             spec,
@@ -240,7 +251,7 @@ class NodeClient(ClusterNodeClient):
             host_key_policy="auto",
             timeout=30,
             keepalive=30,
-            local_output_guard=output_path,
+            local_output_guard=(lambda p: output_path(p, {"schema": "ch5_rt_ase_v2"})) if profile == "ch5_v2" else output_path,
         )
         self.node = node
         self.spec = spec
@@ -248,6 +259,19 @@ class NodeClient(ClusterNodeClient):
 
 def _upload_deck_closure(client: NodeClient, local_root: Path, relative_prefix: str, deck_path: Path, seen: set[Path]) -> None:
     _rt_upload_deck_closure(client, local_root, relative_prefix, deck_path, seen)
+
+
+def _validate_v2_paths(local_root, relative_prefix, tasks):
+    root = output_path(local_root, {"schema": "ch5_rt_ase_v2"})
+    prefix = PurePosixPath(relative_prefix)
+    require(not prefix.is_absolute() and '..' not in prefix.parts, "Remote prefix escapes v2 root.")
+    for task in tasks:
+        rel = PurePosixPath(task['relative_case'])
+        require(not rel.is_absolute() and '..' not in rel.parts, "Task escapes v2 root.")
+        sub = rel.relative_to(prefix)
+        output_path(root.joinpath(*sub.parts), {"schema": "ch5_rt_ase_v2"})
+        names = [task['deck'], *task.get('required', [])]
+        require(all(PurePosixPath(n).name == n and '\\' not in n for n in names), "Task requires file basenames.")
 
 
 def submit_batch(
@@ -264,14 +288,17 @@ def submit_batch(
     skip_upload: bool = False,
     run: bool = False,
     solver_enabled: bool = True,
+    profile: str = "ch5_sym",
 ) -> dict[str, Any]:
     """Upload deck closures + worker script and launch a detached Nastran batch on node."""
     require(run and solver_enabled, "Remote Nastran submission requires explicit --run and solver_enabled=true.")
     require(bool(tasks), "At least one task is required for batch submission.")
     local_root = Path(local_root).resolve()
-    budget = validate_node_budget(node, len(tasks), smp, max_workers=max_workers)
-    spec = NODE_SPECS[node]
-    client = NodeClient(node)
+    if profile == "ch5_v2":
+        _validate_v2_paths(local_root, relative_prefix, tasks)
+    budget = validate_node_budget(node, len(tasks), smp, max_workers=max_workers, profile=profile)
+    spec = node_specs(profile)[node]
+    client = NodeClient(node, profile=profile) if profile != "ch5_sym" else NodeClient(node)
     try:
         if not skip_upload:
             seen: set[Path] = set()
@@ -289,7 +316,7 @@ def submit_batch(
                 for op4 in sorted(local_dir.glob("*_replay.op4")):
                     _upload_deck_closure(client, local_root, relative_prefix, op4, seen)
         worker_rel = posixpath.join(relative_prefix, f"dual_worker_{node}.py")
-        client.upload_text(render_remote_worker(node), worker_rel)
+        client.upload_text(render_remote_worker(node, profile=profile), worker_rel)
         manifest = {
             "node": node,
             "tasks": tasks,
@@ -333,10 +360,13 @@ def collect_batch(
     local_root: Path,
     relative_prefix: str,
     tasks: list[dict[str, Any]],
+    *, profile: str = "ch5_sym",
 ) -> list[dict[str, Any]]:
     """Query solver_state.json for tasks on node and download finished artifacts."""
     local_root = Path(local_root).resolve()
-    client = NodeClient(node)
+    if profile == "ch5_v2":
+        _validate_v2_paths(local_root, relative_prefix, tasks)
+    client = NodeClient(node, profile=profile) if profile != "ch5_sym" else NodeClient(node)
     results: list[dict[str, Any]] = []
     try:
         for task in tasks:

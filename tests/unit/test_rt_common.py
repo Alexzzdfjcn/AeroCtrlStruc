@@ -148,8 +148,15 @@ class ClusterRegistryTests(unittest.TestCase):
                 n6002["remote_roots"]["matlab_ws"],
                 "/home/panx/Documents/Nastran/workspace/AeroCtrlStruc",
             )
+            self.assertEqual(n6002["max_total_threads"], 68)
+            self.assertEqual(
+                n6002["remote_roots"]["ch4_v2"],
+                "/home/panx/Documents/MA37B_RT_Ch4_Static_Aeroelastic_v2",
+            )
             n3389 = cluster.get_node_spec("3389", profile="ch5_sym")
-            self.assertEqual(n3389["max_total_threads"], 64)
+            self.assertEqual(n3389["max_total_threads"], 224)
+            self.assertEqual(n3389["max_licenses"], 32)
+            self.assertEqual(n3389["max_parallel_tokens"], 32)
             self.assertEqual(n3389["remote_scratch_root"], "/tmp/nastran_scr_panx")
 
     def test_env_overrides_and_custom_registry_path(self) -> None:
@@ -197,10 +204,11 @@ class ClusterRegistryTests(unittest.TestCase):
                 self.assertEqual(cluster.get_node_spec("6002")["username"], "node_user")
 
     def test_validate_node_budget_caps(self) -> None:
-        self.assertEqual(cluster.validate_node_budget("3389", 100, 3), {"workers": 21, "smp": 3, "total_threads": 63})
+        self.assertEqual(cluster.validate_node_budget("3389", 100, 1), {"workers": 32, "smp": 1, "total_threads": 32})
+        self.assertEqual(cluster.validate_node_budget("3389", 100, 3), {"workers": 10, "smp": 3, "total_threads": 30})
         self.assertEqual(cluster.validate_node_budget("6002", 50, 3), {"workers": 10, "smp": 3, "total_threads": 30})
         self.assertEqual(cluster.validate_node_budget("6002", 50, 1, max_licenses=16)["workers"], 16)
-        for bad_jobs, bad_smp in ((True, 1), (1, True), (-1, 1), (1, 0), (1, 65)):
+        for bad_jobs, bad_smp in ((True, 1), (1, True), (-1, 1), (1, 0), (1, 65), (1, 225)):
             with self.assertRaises(ValueError):
                 cluster.validate_node_budget("3389", bad_jobs, bad_smp)
 
@@ -299,9 +307,9 @@ class WiringTests(unittest.TestCase):
         from DOE_Calcu_process import run_ma37b_rt_knee_backsubstitution as knee
         from DOE_Calcu_process import run_ma37b_rt_morph_knee_backsubstitution as mknee
 
-        ch4_remote.validate_thread_budget(24, 3)
+        ch4_remote.validate_thread_budget(22, 3)
         ch4_remote.validate_thread_budget(25, 1)
-        for bad_w, bad_s in ((True, 1), (0, 1), (1, 0), (24, 4), (33, 1)):
+        for bad_w, bad_s in ((True, 1), (0, 1), (1, 0), (24, 3), (24, 4), (33, 1)):
             with self.assertRaises(ValueError):
                 ch4_remote.validate_thread_budget(bad_w, bad_s)
 
@@ -394,10 +402,12 @@ class WiringTests(unittest.TestCase):
             self.assertEqual(captured, {"solution": "sol103", "sol103": True})
 
     def test_node_hard_caps_default_tokens_and_policy_from_registry(self) -> None:
-        custom_3389 = {"node": "3389", "max_total_threads": 128, "max_parallel_tokens": 128, "max_workers": 64}
-        budget = cluster.validate_node_budget(custom_3389, jobs=50, smp=4)
-        self.assertEqual(budget["total_threads"], 64)
-        self.assertEqual(budget["workers"], 16)
+        custom_3389 = {"node": "3389", "max_total_threads": 300, "max_parallel_tokens": 300, "max_workers": 100}
+        budget = cluster.validate_node_budget(custom_3389, jobs=80, smp=4)
+        self.assertEqual(budget["total_threads"], 224)
+        self.assertEqual(budget["workers"], 56)
+        custom_6002 = {"node": "6002", "max_total_threads": 72, "max_parallel_tokens": 72, "max_workers": 32}
+        self.assertEqual(cluster.validate_node_budget(custom_6002, jobs=30, smp=4)["total_threads"], 68)
         tightened = {"node": "3389", "max_total_threads": 32, "max_parallel_tokens": 32, "max_workers": 32}
         self.assertEqual(cluster.validate_node_budget(tightened, jobs=50, smp=4)["total_threads"], 32)
         omitted_tokens = {"node": "6002", "max_total_threads": 72, "max_workers": 32}

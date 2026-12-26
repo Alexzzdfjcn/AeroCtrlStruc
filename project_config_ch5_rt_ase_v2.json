@@ -1,0 +1,490 @@
+{
+  "schema": "ch5_rt_ase_v2",
+  "solver_enabled": false,
+  "flight_quality_overrides": {
+    "ma12": {
+      "roll_t90_max_s": 5.0,
+      "roll_beta_peak_max_deg": 1.5
+    }
+  },
+  "handoff": "output/MA37B_RT_Ch4_Static_Aeroelastic_v2/results_analysis/ch4_to_ch5_rt_handoff_v3.json",
+  "ch4_root": ".",
+  "source_case": "output/MA37B_RT_Ch4_Static_Aeroelastic_v2/step8_backsubstitution/M00_ref_S",
+  "output_dir": "output/MA37B_RT_Ch5_ASE_v2/m1_modal_baseline",
+  "local_scratch": "D:/SCRATCH/MA37B_RT_Ch5_ASE_v2",
+  "thermal_spec": {
+    "nominal_profile": "T177_2024T3",
+    "material": "2024-T3 @ 177C (350F) MMPDS short-term retention",
+    "robustness_boundary_profile": "r_E_robustness",
+    "robustness_boundary_role": "extreme_thermal_perturbation_check",
+    "robustness_min_e_ratio": 0.5,
+    "sigma_allow_decoupled_from_E_scan": true,
+    "E0_GPa": 70,
+    "sigma_allow_RT_MPa": 233.33333333333334
+  },
+  "conditions": [
+    {
+      "mach": 0.6,
+      "height_km": 5,
+      "n_z": 1,
+      "E_GPa": 70,
+      "E_nominal_GPa": 70,
+      "E_robustness_GPa": 70,
+      "e_ratio_nominal": 1,
+      "e_ratio_robustness": 1,
+      "sigma_ratio_nominal": 1,
+      "sigma_allow_MPa": 233.333333,
+      "sigma_allow_nominal_MPa": 233.333333,
+      "sigma_allow_legacy_coupled_MPa": 233.333333,
+      "thermal_profile_nominal": "T177_2024T3",
+      "aero_method": "dlm",
+      "rho_kg_m3": 0.7361155473991516,
+      "speed_m_s": 192.31763666552268,
+      "q_nom_Pa": 13613.011823412731,
+      "sigma_w_m_s": 3,
+      "U_ref_m_s": 14.7,
+      "profile_s": [
+        1,
+        1.5,
+        8,
+        8.5,
+        15
+      ]
+    },
+    {
+      "mach": 1.4,
+      "height_km": 13,
+      "n_z": 1,
+      "E_GPa": 70,
+      "E_nominal_GPa": 70,
+      "E_robustness_GPa": 70,
+      "e_ratio_nominal": 1,
+      "e_ratio_robustness": 1,
+      "sigma_ratio_nominal": 1,
+      "sigma_allow_MPa": 233.333333,
+      "sigma_allow_nominal_MPa": 233.333333,
+      "sigma_allow_legacy_coupled_MPa": 233.333333,
+      "thermal_profile_nominal": "T177_2024T3",
+      "aero_method": "zona51",
+      "rho_kg_m3": 0.2654829319102694,
+      "speed_m_s": 413.0972909127001,
+      "q_nom_Pa": 22652.24777166711,
+      "sigma_w_m_s": 2.2,
+      "U_ref_m_s": 15.5,
+      "profile_s": [
+        1,
+        1.5,
+        8,
+        8.5,
+        15
+      ]
+    },
+    {
+      "mach": 4,
+      "height_km": 29,
+      "n_z": 1,
+      "E_GPa": 59.5,
+      "E_nominal_GPa": 59.5,
+      "E_robustness_GPa": 56,
+      "e_ratio_nominal": 0.85,
+      "e_ratio_robustness": 0.8,
+      "sigma_ratio_nominal": 0.85,
+      "sigma_allow_MPa": 198.333333,
+      "sigma_allow_nominal_MPa": 198.333333,
+      "sigma_allow_legacy_coupled_MPa": 186.666667,
+      "thermal_profile_nominal": "T177_2024T3",
+      "aero_method": "zona51",
+      "rho_kg_m3": 0.021041955420462832,
+      "speed_m_s": 1204.5438782324202,
+      "q_nom_Pa": 15265.159627408166,
+      "sigma_w_m_s": 1.2,
+      "U_ref_m_s": 12,
+      "profile_s": [
+        1,
+        1.5,
+        8,
+        8.5,
+        15
+      ]
+    },
+    {
+      "mach": 8,
+      "height_km": 44,
+      "n_z": 0.89,
+      "E_GPa": 59.5,
+      "E_nominal_GPa": 59.5,
+      "E_robustness_GPa": 35,
+      "e_ratio_nominal": 0.85,
+      "e_ratio_robustness": 0.5,
+      "sigma_ratio_nominal": 0.85,
+      "sigma_allow_MPa": 198.333333,
+      "sigma_allow_nominal_MPa": 198.333333,
+      "sigma_allow_legacy_coupled_MPa": 116.666667,
+      "thermal_profile_nominal": "T177_2024T3",
+      "aero_method": "piston",
+      "rho_kg_m3": 0.0021644194425935108,
+      "speed_m_s": 2597.124086005904,
+      "q_nom_Pa": 7299.562487967689,
+      "sigma_w_m_s": 0.8,
+      "U_ref_m_s": 9,
+      "profile_s": [
+        1,
+        1.5,
+        10.5,
+        11,
+        20
+      ]
+    },
+    {
+      "mach": 12,
+      "height_km": 52,
+      "n_z": 0.75,
+      "E_GPa": 59.5,
+      "E_nominal_GPa": 59.5,
+      "E_robustness_GPa": 35,
+      "e_ratio_nominal": 0.85,
+      "e_ratio_robustness": 0.5,
+      "sigma_ratio_nominal": 0.85,
+      "sigma_allow_MPa": 198.333333,
+      "sigma_allow_nominal_MPa": 198.333333,
+      "sigma_allow_legacy_coupled_MPa": 116.666667,
+      "thermal_profile_nominal": "T177_2024T3",
+      "aero_method": "piston",
+      "rho_kg_m3": 0.0007668626357377703,
+      "speed_m_s": 3937.060022893631,
+      "q_nom_Pa": 5943.354759389122,
+      "sigma_w_m_s": 0.5,
+      "U_ref_m_s": 6,
+      "profile_s": [
+        1,
+        1.5,
+        10.5,
+        11,
+        20
+      ]
+    }
+  ],
+  "thrust_N": 0,
+  "modal": {
+    "rigid": 6,
+    "mirror_min": 0.95,
+    "mirror_area_min": 0.95,
+    "lifting_amplitude_min": 0.05,
+    "reference_E_GPa": 70,
+    "imu_targets_m": [
+      7,
+      16.5,
+      24
+    ],
+    "mass_relative_tolerance": 1e-06,
+    "inertia_norm_tolerance": 0.001,
+    "elastic_count": 12,
+    "selection": "lowest_global_elastic",
+    "lifting_area_norm_min": 0.1
+  },
+  "actuator": {
+    "labels": [
+      "ELEV",
+      "AIL",
+      "RUDDER"
+    ],
+    "frequency_Hz": 20,
+    "damping_ratio": 0.7,
+    "position_deg": [
+      40,
+      20,
+      30
+    ],
+    "rate_deg_s": [
+      60,
+      60,
+      60
+    ],
+    "trim_elevator_deg": 20,
+    "extrapolation_elevator_deg": 15
+  },
+  "command": {
+    "alpha_deg": 2,
+    "phi_deg": 5,
+    "CommandShape": "pulse",
+    "appendix_CommandShape": "step",
+    "pulse_duration_s": [
+      15,
+      15,
+      15,
+      20,
+      20
+    ],
+    "step_duration_s": [
+      10,
+      10,
+      10,
+      15,
+      15
+    ]
+  },
+  "gust": {
+    "L_w_m": 533.4,
+    "gradient_base_m": [
+      9,
+      25,
+      45,
+      75,
+      107
+    ],
+    "gradient_rule": "five fixed gradients plus V/(2*f1); preserve six values even if tuning falls outside [9,107]",
+    "x_ref_basic_m": 10,
+    "gust_input": "alpha_g=w_g/V; positive upward gust; delay along BASIC +x (aft)",
+    "normalization": "Q per dynamic pressure and unit alpha_g; B_g divided by V for m/s input"
+  },
+  "rfa": {
+    "form": "DECOUPLED_REAL_HC_STABLE_REAL_COMPLEX_GUST",
+    "gust_complex_blocks": [
+      2,
+      4,
+      6,
+      8,
+      10,
+      12,
+      16,
+      20,
+      24
+    ],
+    "gust_real_poles": 2,
+    "lag_counts": [
+      12,
+      16,
+      20,
+      24,
+      28,
+      32,
+      36
+    ],
+    "rms_tolerance": 0.01,
+    "point_tolerance": 0.05,
+    "structural_damping": [
+      0,
+      0.01
+    ],
+    "external_A2_zero": true,
+    "pk_frequency_relative_tolerance": 0.01,
+    "pk_damping_ratio_absolute_tolerance": 0.0001,
+    "pk_damping_ratio_relative_tolerance": 0.05,
+    "pk_growth_absolute_tolerance_per_s": 0.001,
+    "pk_growth_relative_tolerance": 0.05,
+    "pk_minimum_mac": 0.99
+  },
+  "hardware": {
+    "mass_struct_max_kg": 31665.30723232659,
+    "group_baseline_mass_kg": [
+      1803.4951947425518,
+      977.7046815582487,
+      313.8892635673989,
+      518.0964609933792
+    ],
+    "nonstructural_mass_kg": 4000,
+    "stations_m": [
+      6.6136,
+      7.5395,
+      8.4574,
+      9.3681
+    ],
+    "structures": {
+      "S0_v2": [
+        0.7892707702237618,
+        0.5138487927483933,
+        0.6306157226573814,
+        0.7882172598238828
+      ],
+      "S1_root_stiff": [
+        0.95,
+        0.5138487927483933,
+        0.6306157226573814,
+        1.0
+      ],
+      "S2_vtail_stiff": [
+        0.7892707702237618,
+        0.5138487927483933,
+        1.0,
+        0.7882172598238828
+      ],
+      "S3_min_mass": [
+        0.6,
+        0.5,
+        0.55,
+        0.65
+      ],
+      "S4_tip_heavy": [
+        0.7,
+        0.8,
+        0.6306157226573814,
+        0.7882172598238828
+      ],
+      "S_base_xs0": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "candidates": [
+      {
+        "id": "D3_01",
+        "structure": "S0_v2",
+        "x_w_m": 6.6136
+      },
+      {
+        "id": "D3_02",
+        "structure": "S0_v2",
+        "x_w_m": 7.5395
+      },
+      {
+        "id": "D3_03",
+        "structure": "S0_v2",
+        "x_w_m": 8.4574
+      },
+      {
+        "id": "D3_04",
+        "structure": "S0_v2",
+        "x_w_m": 9.3681
+      },
+      {
+        "id": "D3_05",
+        "structure": "S1_root_stiff",
+        "x_w_m": 6.6136
+      },
+      {
+        "id": "D3_06",
+        "structure": "S1_root_stiff",
+        "x_w_m": 8.4574
+      },
+      {
+        "id": "D3_07",
+        "structure": "S2_vtail_stiff",
+        "x_w_m": 6.6136
+      },
+      {
+        "id": "D3_08",
+        "structure": "S3_min_mass",
+        "x_w_m": 6.6136
+      },
+      {
+        "id": "D3_09",
+        "structure": "S3_min_mass",
+        "x_w_m": 8.4574
+      },
+      {
+        "id": "D3_10",
+        "structure": "S4_tip_heavy",
+        "x_w_m": 6.6136
+      },
+      {
+        "id": "D3_11",
+        "structure": "S_base_xs0",
+        "x_w_m": 6.6136
+      },
+      {
+        "id": "D3_12",
+        "structure": "S_base_xs0",
+        "x_w_m": 8.4574
+      }
+    ]
+  },
+  "objective": {
+    "w_k": [
+      0.2,
+      0.2,
+      0.2,
+      0.2,
+      0.2
+    ],
+    "omega_m": 0.4,
+    "omega_g": 0.6,
+    "gamma_M": 0.5,
+    "gamma_w": 0.5,
+    "normalization_status": "V2_D2_NATIVE_REFERENCES_REQUIRED"
+  },
+  "gates": {
+    "gm_min_dB": 6,
+    "pm_min_deg": 45,
+    "L_peak_el_max_dB": -6,
+    "q_flutter_ratio_min": 1.44,
+    "mode_damping_loss_max": 0.001,
+    "low_mach_damping_min": 0.005,
+    "lyapunov_residual_max": 1e-08,
+    "mesh_relative_max": 0.05
+  },
+  "aero": {
+    "subdivision": 7,
+    "pilot_subdivision": 6,
+    "frequency_count": 28,
+    "collocation_fraction": {
+      "dlm": 0.75,
+      "zona51": 0.95
+    },
+    "export_validation": "NATIVE_QHJ_J_BY_H_VERIFIED",
+    "ips_dedup_m": 0.005
+  },
+  "remote": {
+    "profile": "ch5_v2",
+    "nodes": [
+      "3389",
+      "6002"
+    ],
+    "password_environment": "MA37B_SSH_PASSWORD",
+    "smp_per_job": 1,
+    "max_workers": 32,
+    "memory_per_job": "10gb",
+    "timeout_seconds": 10800
+  },
+  "m2_output_dir": "output/MA37B_RT_Ch5_ASE_v2/m2_pilot_and_inheritance",
+  "static_surrogate": "output/MA37B_RT_Ch4_Static_Aeroelastic_v2/step5_doe_7d/ch4_static_surrogate.mat",
+  "piston_calibration": "output/MA37B_RT_Ch4_Static_Aeroelastic_v2/step9_aero_backsub/results_analysis/stage_b_shape_recalibration.json",
+  "m3_output_dir": "output/MA37B_RT_Ch5_ASE_v2/m3_hardware_screening",
+  "m4_output_dir": "output/MA37B_RT_Ch5_ASE_v2/m4_morph_coopt",
+  "controllers": {
+    "inheritance": [
+      "C1",
+      "C2",
+      "C3",
+      "C4",
+      "C4p",
+      "C5a"
+    ],
+    "screening": [
+      "C4",
+      "C4p",
+      "C5a"
+    ],
+    "primary": "C5a",
+    "optional_stage_b": "C5b",
+    "budget": 64
+  },
+  "symmetry": {
+    "strict_y0": true,
+    "selected_counts": {
+      "S": 6,
+      "A": 6,
+      "MIXED": 0
+    },
+    "frame_mirror_closed": true
+  },
+  "screening": {
+    "stage_a_geometry": "M00_ref_S",
+    "stage_a_subdivision": 4,
+    "stage_b_geometries": [
+      "M00_ref_S",
+      "PF_S_star"
+    ],
+    "stage_b_subdivision": 7,
+    "top_count": 2,
+    "ranking": [
+      "nominal_feasible_count",
+      "robustness_stable_feasible_count",
+      "sensitivity_feasible_count",
+      "J_S_D",
+      "J_C",
+      "bare_mass_kg"
+    ]
+  }
+}

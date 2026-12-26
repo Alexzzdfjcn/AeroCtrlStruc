@@ -5,6 +5,8 @@ arguments
     configPath (1,1) string
     options.Machs (1,:) double = [4 8 12]
     options.ReductionPct (1,:) double = [0 10 20 30 40 50]
+    options.DecoupleSigmaAllow (1,1) logical = true
+    options.SigmaAllowMPa (1,1) double = NaN
     options.Budget (1,1) double {mustBePositive,mustBeInteger} = 64
     options.Resume (1,1) logical = true
 end
@@ -83,7 +85,15 @@ for mIdx = 1:numel(options.Machs)
 
         refScaled = refBase;
         refScaled.condition.E_GPa = E_new;
-        refScaled.condition.sigma_allow_MPa = 233.33333333333334 * (E_new / 70.0);
+        if isfinite(options.SigmaAllowMPa)
+            refScaled.condition.sigma_allow_MPa = double(options.SigmaAllowMPa);
+        elseif options.DecoupleSigmaAllow
+            if isfield(refBase.condition, 'sigma_allow_nominal_MPa')
+                refScaled.condition.sigma_allow_MPa = double(refBase.condition.sigma_allow_nominal_MPa);
+            end
+        else
+            refScaled.condition.sigma_allow_MPa = (350.0 / 1.5) * (E_new / 70.0);
+        end
 
         cacheMat = fullfile(sweepDir, sprintf('%s_Ma%s_red%02d.mat', shape, tag, round(redPct)));
         if options.Resume && isfile(cacheMat)

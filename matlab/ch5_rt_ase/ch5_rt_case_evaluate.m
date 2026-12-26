@@ -16,6 +16,8 @@ arguments
     options.CommandShape (1,1) string {mustBeMember(options.CommandShape,["step","pulse"])} = "step"
 end
 % M3's three funnel stages share one candidate; cache only its linear assembly.
+fqOpts = struct();
+if isfield(reference,'ma12_fq_opts'), fqOpts = reference.ma12_fq_opts; end
 assert(any(numel(filterParameters)==[2 4 7]), ...
     'Ch5RT:FilterParams','filterParameters must have length 2, 4, or 7.');
 persistent cachedKey cachedModel cachedFilter cachedInfo cachedClosed cachedDiagnostics
@@ -147,16 +149,25 @@ end
 if cl.sigma_max < 0
     thermal = reference.condition.E_GPa/70;
     trimIndex = min(size(stress.TrimVM_by_subcase_Pa,2),find([.6 1.4 4 8 12]==reference.mach));
-    gust = ch5_rt_gust_lyapunov(cl,reference.condition.sigma_w_m_s, ...
-        StressTensorMap=double(stress.StressTensorMap_E0).*thermal, ...
-        TrimVM=stress.TrimVM_by_subcase_Pa(:,trimIndex),AllowStress=reference.condition.sigma_allow_MPa*1e6);
-    gust = rmfield(gust,{'A','B','C','P'});
-    result.gust = gust;
-    gates.gust_position = all(gust.position_3sigma_margin_rad>=0);
-    gates.gust_rate = all(gust.rate_3sigma_margin_rad_s>=0);
-    gates.stress = gust.stress_ratio<=1;
-    gates.lyapunov = gust.lyapunov_residual<1e-8;
-    result.score = result.score+max(gust.tip_rms_m)+max(gust.wrbm_rms_Nm)/1e6;
+    try
+        gust = ch5_rt_gust_lyapunov(cl,reference.condition.sigma_w_m_s, ...
+            StressTensorMap=double(stress.StressTensorMap_E0).*thermal, ...
+            TrimVM=stress.TrimVM_by_subcase_Pa(:,trimIndex),AllowStress=reference.condition.sigma_allow_MPa*1e6);
+        gust = rmfield(gust,{'A','B','C','P'});
+        result.gust = gust;
+        gates.gust_position = all(gust.position_3sigma_margin_rad>=0);
+        gates.gust_rate = all(gust.rate_3sigma_margin_rad_s>=0);
+        gates.stress = gust.stress_ratio<=1;
+        gates.lyapunov = gust.lyapunov_residual<1e-8;
+        result.score = result.score+max(gust.tip_rms_m)+max(gust.wrbm_rms_Nm)/1e6;
+    catch err
+        if ~strcmp(err.identifier,'Ch5RT:Lyapunov'), rethrow(err); end
+        gates.gust_position = false;
+        gates.gust_rate = false;
+        gates.stress = false;
+        gates.lyapunov = false;
+        result.gust = struct('evaluation_status',"lyapunov_residual_exceeded");
+    end
 else
     gates.gust_position = false;
     gates.gust_rate = false;
@@ -166,7 +177,7 @@ else
 end
 if options.FastBTT && ~options.Full && eligible
     proxy = linear_btt(cl,options.CommandShape);
-    quality = flight_quality(proxy,cl,reference.mach);
+    quality = flight_quality(proxy,cl,reference.mach,fqOpts);
     result.J_C = quality.J_Ck;result.flight_quality = quality;
     result.btt_proxy = true;
     result.maneuver = proxy;
@@ -191,7 +202,7 @@ if options.Full
     gates.pressure = pressure.pass_1p44;
     maneuver = ch5_rt_simulate(cl,Mode="btt",CommandShape=options.CommandShape);
     discrete = ch5_rt_simulate(cl,Mode="gust",Uref=reference.condition.U_ref_m_s);
-    quality = flight_quality(maneuver,cl,reference.mach);
+    quality = flight_quality(maneuver,cl,reference.mach,fqOpts);
     result.J_C = quality.J_Ck;
     result.flight_quality = quality;
     result.maneuver = maneuver;
@@ -324,7 +335,7 @@ end
 model.Cacc = model.Cacc+model.acceleration_map*(model.A-before);
 end
 
-function quality = flight_quality(sim,cl,mach)
+function quality = flight_quality(sim,cl,mach,fqOpts)
 isStep = isfield(sim,'command_shape') && string(sim.command_shape) == "step";
 stats = zeros(2,18);
 for trial = 1:2
@@ -372,7 +383,7 @@ betaLimit = 1.5;
 if mach == .6
     betaLimit = .99;
 end
-quality = rtm_metrics(stats,design,betaLimit,mach);
+quality = rtm_metrics(stats,design,betaLimit,mach,fqOpts);
 if isStep
     quality.roll_end_value_deg = (stats(2,18)+1)*5;
     quality.pitch_end_error_pct = abs(stats(1,18))*100;

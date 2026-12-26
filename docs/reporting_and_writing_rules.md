@@ -67,18 +67,39 @@ $$
 
 ### 4.3 本项目大论文高频标准符号速查
 
+> 全流程完整数学符号、工程代号、专业缩写、重名消歧与高频字段键名以[气动-结构-控制一体化设计工作流程.md 第八章总词典](E:/Project/PanxDissertation/大论文/大论文笔记本/气动-结构-控制一体化设计工作流程.md)为唯一真源；下表仅作 VNote LaTeX 排版对照示例。
+
 | 含义 | 推荐 VNote LaTeX 写法 | 渲染示例 | 避免写法 |
 | :--- | :--- | :--- | :--- |
 | 固定外形设计变量 | `$x_g = (L_{\mathrm{head}}, H_{\mathrm{body}}, W_{\mathrm{body}})$` | $x_g = (L_{\mathrm{head}}, H_{\mathrm{body}}, W_{\mathrm{body}})$ | `` `x_g=(Lhead,Hbody,Wbody)` `` |
-| 翼尾变构设计变量 | `$x_m = (\Lambda_o, \Gamma_o, \Gamma_t)$` | $x_m = (\Lambda_o, \Gamma_o, \Gamma_t)$ | `` `x_m=(Λo,Γo,Γt)` `` |
+| 翼面三维变构设计变量 | `$x_m = (\Gamma_o, \theta_{\mathrm{tw}}, \Lambda_o)$`（底层平移 `$h_L$`） | $x_m = (\Gamma_o, \theta_{\mathrm{tw}}, \Lambda_o)$ | `` `x_m=(Λo,Γo,Γt)` ``（旧 10 区已废止） |
 | 结构 / 质量 / 控制变量 | `$x_s$`, `$x_w$`, `$x_{\mathrm{ns}}$`, `$x_c$` | $x_s$, $x_w$, $x_{\mathrm{ns}}$, $x_c$ | `` `x_s` ``, `` `x_ns` `` |
-| 固定与变构方案 | `$P_F$`, `$P_M$`, `$P_F^R$`, `$P_M^R$` | $P_F$, $P_M$, $P_F^R$, $P_M^R$ | `` `P_F` ``, `` `P_M` `` |
+| 固定与变构方案 | `$P_F$`, `$P_M$`, `$P_F^{R*}$`, `$P_M^{S*}$` | $P_F$, $P_M$, $P_F^{R*}$, $P_M^{S*}$ | `` `P_F` ``, `` `P_M` ``（数学正文位） |
 | 无动力与载荷因子 | `$T \equiv 0$`, `$n_z \approx 1 - V^2/(g R_e)$` | $T \equiv 0$, $n_z \approx 1 - V^2/(g R_e)$ | `` `T ≡ 0` ``, `` `n_z` `` |
 | 马赫数与气动角 | `$\mathrm{Ma}=4$`, `$\alpha$`, `$\beta$`, `$\phi$` | $\mathrm{Ma}=4$, $\alpha$, $\beta$, $\phi$ | `Ma 4`（符号位）、`α`、`β` |
-| 舵偏与舵限 | `$\delta_e$`, `$\delta_a$`, `$\lvert\delta_e\rvert \le 15^\circ$` | $\delta_e$, $\delta_a$, $\lvert\delta_e\rvert \le 15^\circ$ | `|δe| ≤ 15°` |
-| 气动效率与静稳判据 | `$K_A$`, `$L/D$`, `$\mathrm{SM}$`, `$C_{n\beta,\mathrm{dyn}}$`, `$\mathrm{LCDP}$` | $K_A$, $L/D$, $\mathrm{SM}$, $C_{n\beta,\mathrm{dyn}}$, $\mathrm{LCDP}$ | `` `K_A` ``, `Cnβ,dynamic` |
-| 舵效导数与拟合精度 | `$C_{m\delta_e}$`, `$C_{l\delta_a}$`, `$R^2$`, `$Q^2_{\mathrm{LOOCV}}$` | $C_{m\delta_e}$, $C_{l\delta_a}$, $R^2$, $Q^2_{\mathrm{LOOCV}}$ | `` `Cm_δe` ``, `Q²_LOOCV` |
+| 三舵偏与舵限 | `$\delta_e$`, `$\delta_a$`, `$\delta_r$`, `$\lvert\delta_e\rvert \le 20^\circ$` | $\delta_e$, $\delta_a$, $\delta_r$, $\lvert\delta_e\rvert \le 20^\circ$ | `|δe| ≤ 20°` |
+| 气动效率与静稳判据 | `$K_A$`, `$L/D$`, `$\mathrm{SM}$`, `$C_{n\beta,\mathrm{dyn}}$`, `$\mathrm{LCDP}$`, `$\det(L,N)$` | $K_A$, $L/D$, $\mathrm{SM}$, $C_{n\beta,\mathrm{dyn}}$, $\mathrm{LCDP}$, $\det(L,N)$ | `` `K_A` ``, `Cnβ,dynamic` |
+| 静/动气弹指标与应力比 | `$J_S^S$`, `$J_S^D$`, `$\mathrm{SR}_{\mathrm{aw}}$`, `$L_{\mathrm{peak,el}}$`, `$q_F$` | $J_S^S$, $J_S^D$, $\mathrm{SR}_{\mathrm{aw}}$, $L_{\mathrm{peak,el}}$, $q_F$ | `` `J_S^D` ``, `SR_aw`（数学正文位） |
+| 舵效导数与拟合精度 | `$C_{m\delta_e}$`, `$C_{n\delta_r}$`, `$R^2$`, `$Q^2_{\mathrm{LOOCV}}$` | $C_{m\delta_e}$, $C_{n\delta_r}$, $R^2$, $Q^2_{\mathrm{LOOCV}}$ | `` `Cm_δe` ``, `Q²_LOOCV` |
 
-## 5. 生效范围
+## 5. 统一符号、代号登记与防失控硬规
+
+为杜绝跨章节、跨会话与多智能体协作过程中的符号漂移和未登记缩写扩散，所有后续研究任务、代码产出与文档汇报必须遵守以下闭环纪律：
+
+1. **唯一查询真源**：[气动-结构-控制一体化设计工作流程.md](E:/Project/PanxDissertation/大论文/大论文笔记本/气动-结构-控制一体化设计工作流程.md)第八章《全流程符号、代号与缩写统一检索词典》为全项目唯一词典真源，涵盖数学符号、专业缩写、方案/构型/硬件/控制器/网格/热层/流程代号、报告及交接文件高频字段键名与关键历史归档代号（明确排除算力节点号、单次会话临时 Swarm worker 名和 Git 分支/提交号）。
+2. **先查后用与防撞车命名**：
+   - 开始编码、命名新方案/新指标或撰写报告前，先检索总词典并优先复用既有记号，严禁随口自造临时英文缩写。
+   - 既有历史重名代号（`R1`、`S0–S6`、`G1–G6`、`M00..M60 / M6`、`PM`、`P0–P3`、`Stage A/B`、`C1–C2`）保留原名不断链，但在正文或汇报中引用时必须加语境限定词（如“`R1` 飞品门禁”“`D3 Stage B` 精核”）。
+   - 后续新增阶段、策略、硬件、控制器或约束代号禁止裸用上述易撞车短码，须采用“领域前缀+语义短词”命名。
+3. **新增必登与巡检闭环**：
+   - 凡本次任务在配置、结果表头、分析报告或对话汇报中引入任何未登记的新符号、新代号、新简称或高频字段键，须在任务交付前同步登记回工作流程文档第八章对应分表（5 列检索增强型：标准符号/代号、代码键与检索别名、所属章节/状态、详细含义+通俗一句话、单位/范围/门禁或换算），保证单点维护、VNote `Ctrl+F` 一次命中。
+   - 撰写或实质修改研究报告后，使用只读巡检脚本核验未登记词条（详见 [docs/check_glossary_coverage_README.md](check_glossary_coverage_README.md)）：
+     ```powershell
+     D:\anaconda3\envs\pyNastran\python.exe -X utf8 -B check_glossary_coverage.py <报告或文档路径...>
+     ```
+   - 派发 Codex 或 Swarm 子任务涉及新代号或报告写作时，须在 brief 中透传本节约束，由主控汇总新增词条统一回写工作流程文档。
+   - 对话任务汇报末尾 1～2 行工程简报须附带固定状态标记：`词典同步：无新增` 或 `词典同步：已登记 N 项（...）`。
+
+## 6. 生效范围
 
 本规范适用于即日起所有新增任务执行汇报、计算分析报告及新增或实质修订的说明文档，不要求批量改写历史报告与既有脚本模板。

@@ -39,7 +39,9 @@ if isfield(result,'gust') && isfield(result.gust,'stress_ratio')
     extra = [extra(:);min(g.position_3sigma_margin_rad(:));min(g.rate_3sigma_margin_rad_s(:));1-g.lyapunov_residual/1e-8];
 end
 if isfield(result,'flight_quality')
-    margins.margin_r1_quality = quality_margin(result.flight_quality,reference.mach);
+    fqOpts = struct();
+    if isfield(reference,'ma12_fq_opts'), fqOpts = reference.ma12_fq_opts; end
+    margins.margin_r1_quality = quality_margin(result.flight_quality,reference.mach,fqOpts);
 end
 values = [margins.margin_GM_dB/6;margins.margin_PM_deg/45;margins.margin_Lpk_dB/6; ...
     margins.margin_qF/1.44;margins.margin_damping/.005;margins.margin_stress; ...
@@ -60,7 +62,7 @@ if isempty(values), value = fallback;return;end
 values(isnan(values)) = fallback;value = min(max(lo,min(hi,values)),[],'all');
 end
 
-function value = quality_margin(q,mach)
+function value = quality_margin(q,mach,fqOpts)
 values = [1-q.pitch_t90_s/3,1-q.pitch_overshoot_pct/15,1-q.pitch_hold_error_pct/5, ...
     1-q.roll_hold_error_pct/3,1-q.roll_end_error_pct/3,1-q.roll_overshoot_pct/10, ...
     1-q.beta_peak_deg/q.beta_limit_deg, ...
@@ -71,8 +73,11 @@ if mach==8 || mach==12
     values(end+1) = 1-q.roll_undershoot_deg/.0005;
 end
 if mach==12
-    values = [values 1-q.roll_t90_s/4.5 1-q.roll_overshoot_pct/2 ...
-        1-q.roll_hold_error_pct/1.5 1-q.roll_end_error_pct/1.5 1-q.roll_beta_peak_deg/1.2];
+    ma12T90 = 4.5; ma12Beta = 1.2;
+    if isfield(fqOpts,'roll_t90_max_s'), ma12T90 = fqOpts.roll_t90_max_s; end
+    if isfield(fqOpts,'roll_beta_peak_max_deg'), ma12Beta = fqOpts.roll_beta_peak_max_deg; end
+    values = [values 1-q.roll_t90_s/ma12T90 1-q.roll_overshoot_pct/2 ...
+        1-q.roll_hold_error_pct/1.5 1-q.roll_end_error_pct/1.5 1-q.roll_beta_peak_deg/ma12Beta];
 end
 values(~isfinite(values)) = -5;value = max(-10,min(1,min(values)));
 if ~q.no_saturation || ~q.finite_bounded, value = min(value,-1);end
